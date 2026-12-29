@@ -483,14 +483,33 @@ int main(void) {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "ctgrind")
-	args := []string{"-O2", "-g", "-std=gnu17", "-fno-delete-null-pointer-checks", "-fno-shrink-wrap", "-DKARSIS_MAX_CPUS=4", "-DKARSIS_MAX_FDS=64", "-I" + dir, "-I" + incDir, driverPath}
+	args := []string{"-O2", "-g", "-std=gnu17", "-fno-delete-null-pointer-checks"}
+	if ccSupportsFlag("-fno-shrink-wrap") {
+		args = append(args, "-fno-shrink-wrap")
+	}
+	args = append(args, "-DKARSIS_MAX_CPUS=4", "-DKARSIS_MAX_FDS=64", "-I"+dir, "-I"+incDir, driverPath)
 	args = append(args, cFiles...)
 	args = append(args, "-pthread", "-lm", "-o", binPath)
 	if out, err := exec.Command("gcc", args...).CombinedOutput(); err != nil {
 		t.Fatalf("gcc build failed: %v\n%s", err, out)
 	}
 
-	vg := exec.Command("valgrind", "--error-exitcode=42", "--quiet", "--track-origins=yes", binPath)
+	// KARSIS_SCRUB_STACK intentionally wipes [sp_low, sp) (already-returned callee frames),
+	// which Valgrind reports as an invalid 1-byte write below the stack pointer.
+	// Suppress only that exact stack-scrubber write so any tainted branch, index, or
+	// uninitialized read anywhere else still fails CTGrind.
+	suppPath := filepath.Join(dir, "karsis_scrub_stack.supp")
+	suppContent := `{
+   karsis_scrub_stack_below_sp
+   Memcheck:Addr1
+   fun:KARSIS_SCRUB_STACK
+}
+`
+	if err := os.WriteFile(suppPath, []byte(suppContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	vg := exec.Command("valgrind", "--error-exitcode=42", "--quiet", "--track-origins=yes", "--suppressions="+suppPath, binPath)
 	out, err := vg.CombinedOutput()
 	if err != nil {
 		if strings.Contains(string(out), "Fatal error at startup: a function redirection") {
