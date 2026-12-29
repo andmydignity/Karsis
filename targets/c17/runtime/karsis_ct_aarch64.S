@@ -25,7 +25,8 @@ K_SYM(KARSIS_GET_SP):
     ret
 K_SIZE(KARSIS_GET_SP)
 
-/* void KARSIS_SCRUB_REGS(void) - clears caller-saved GPRs, V0..V31, and NZCV */
+/* void KARSIS_SCRUB_REGS(void) - clears caller-saved GPRs, V0..V7, V16..V31, and NZCV.
+ * V8..V15 (lower 64 bits d8..d15) are callee-saved in AAPCS64 and must not be clobbered. */
 .globl K_SYM(KARSIS_SCRUB_REGS)
 K_TYPE(KARSIS_SCRUB_REGS)
 K_SYM(KARSIS_SCRUB_REGS):
@@ -57,14 +58,6 @@ K_SYM(KARSIS_SCRUB_REGS):
     movi v5.16b, #0
     movi v6.16b, #0
     movi v7.16b, #0
-    movi v8.16b, #0
-    movi v9.16b, #0
-    movi v10.16b, #0
-    movi v11.16b, #0
-    movi v12.16b, #0
-    movi v13.16b, #0
-    movi v14.16b, #0
-    movi v15.16b, #0
     movi v16.16b, #0
     movi v17.16b, #0
     movi v18.16b, #0
