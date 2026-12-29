@@ -46,7 +46,6 @@ func runC23Program(t *testing.T, src string, opts ...testkit.Opt) (stdout string
 	args := []string{
 		"-std=gnu17", "-O2",
 		"-fno-delete-null-pointer-checks",
-		"-fno-shrink-wrap",
 		"-DKARSIS_MAX_CPUS=4",
 		"-DKARSIS_MAX_FDS=64",
 		"-I" + incDir,

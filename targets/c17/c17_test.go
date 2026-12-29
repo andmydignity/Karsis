@@ -68,7 +68,6 @@ func buildAndRunWithDriver(t *testing.T, src, driverC string, opts ...testkit.Op
 	args := []string{
 		"-std=gnu17", "-O2",
 		"-fno-delete-null-pointer-checks",
-		"-fno-shrink-wrap",
 		"-DKARSIS_MAX_CPUS=4",
 		"-DKARSIS_MAX_FDS=64",
 		"-Dmain=karsis_orig_main",

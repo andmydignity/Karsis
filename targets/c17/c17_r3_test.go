@@ -30,7 +30,7 @@ func r3CompileAndRunStdin(t *testing.T, src, stdin string) (int, string, string)
 		BuildBin:    bin,
 		OutDir:      t.TempDir(),
 		Mode:        "single",
-		Target:      "x86_64-linux-gnu",
+		Target:      "",
 		PointerTags: "none",
 		BackendName: "c17",
 		MaxStreams:  16,

@@ -14,12 +14,16 @@ jobs:
         include:
           - os: ubuntu-latest
             label: linux/amd64
+            full: true
           - os: ubuntu-24.04-arm
             label: linux/arm64
+            full: true
           - os: macos-latest
             label: darwin/arm64
+            full: true
           - os: windows-latest
             label: windows/amd64
+            full: false
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -30,12 +34,18 @@ jobs:
           cache: false
 
       - uses: oven-sh/setup-bun@v2
+        if: matrix.full
 
       - name: Vet
         run: go vet ./...
 
       - name: Test
+        if: matrix.full
         run: go test ./...
+
+      - name: Test (Windows pure-Go packages)
+        if: "!matrix.full"
+        run: go test ./analysis ./cmd/... ./diag ./ir ./sema ./syntax ./targets/shared ./targets/ts
 
       - name: Build binaries
         shell: bash

@@ -2,6 +2,7 @@ package c17
 
 import (
 	_ "embed"
+	"runtime"
 	"strings"
 )
 
@@ -23,6 +24,15 @@ var RuntimeCTRISCV64 string
 // RuntimeCTForTarget selects the constant-time assembly file matching a target triple.
 func RuntimeCTForTarget(triple string) (filename, content string) {
 	t := strings.ToLower(triple)
+	if t == "" {
+		if runtime.GOARCH == "arm64" {
+			return "karsis_ct_aarch64.S", RuntimeCTAArch64
+		}
+		if runtime.GOARCH == "riscv64" {
+			return "karsis_ct_riscv64.S", RuntimeCTRISCV64
+		}
+		return "karsis_ct_x86_64.S", RuntimeCTx8664
+	}
 	switch {
 	case strings.HasPrefix(t, "aarch64"), strings.HasPrefix(t, "arm64"):
 		return "karsis_ct_aarch64.S", RuntimeCTAArch64
@@ -35,7 +45,10 @@ func RuntimeCTForTarget(triple string) (filename, content string) {
 
 func isX86Target(triple string) bool {
 	t := strings.ToLower(triple)
-	return t == "" || strings.HasPrefix(t, "x86_64") || strings.HasPrefix(t, "amd64")
+	if t == "" {
+		return runtime.GOARCH == "amd64" || runtime.GOARCH == "386"
+	}
+	return strings.HasPrefix(t, "x86_64") || strings.HasPrefix(t, "amd64")
 }
 
 // RuntimeHeader returns karsis_runtime.h content.

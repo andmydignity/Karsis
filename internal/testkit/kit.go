@@ -41,7 +41,7 @@ func defaultCfg(t *testing.T, opts []Opt) cfg {
 			Mode:        "single",
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
-			Target:      "x86_64-linux-gnu",
+			Target:      "",
 			PointerTags: "none",
 			MaxStreams:  16,
 			MaxCPUs:     4,
