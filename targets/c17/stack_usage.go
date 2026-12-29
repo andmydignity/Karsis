@@ -251,6 +251,9 @@ func checkStackBudget(outDir, outBin string, cFiles []string, maxStack int) erro
 	if _, ok := frames[entry]; !ok {
 		entry = "karsis_user_main"
 	}
+	if _, ok := frames[entry]; !ok {
+		return fmt.Errorf("stack usage verification failed: no .su frame info found for entry %q (found %d frames)", entry, len(frames))
+	}
 	total, path, hasDyn := ComputeMaxStack(entry, frames, cg)
 	fmt.Fprintf(os.Stderr, "max stack: %d bytes (%s)\n", total, strings.Join(path, " -> "))
 	if hasDyn {

@@ -141,7 +141,7 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 	}
 
 	gccArgs := []string{
-		pickC23StdFlag(), "-O2",
+		pickC23StdFlag(), "-O3",
 		"-fno-delete-null-pointer-checks",
 		fmt.Sprintf("-DKARSIS_MAX_CPUS=%d", opts.MaxCPUs),
 		fmt.Sprintf("-DKARSIS_MAX_FDS=%d", opts.MaxFDs),
@@ -150,17 +150,6 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 	if gccSupportsFlag("-fno-shrink-wrap") {
 		gccArgs = append(gccArgs, "-fno-shrink-wrap")
 	}
-	gccArgs = append(gccArgs, cFiles...)
-	if rtC != "" {
-		gccArgs = append(gccArgs, rtC)
-	}
-	if asmFile != "" {
-		gccArgs = append(gccArgs, asmFile)
-	}
-	if !opts.Metal {
-		gccArgs = append(gccArgs, "-pthread", "-lm")
-	}
-	gccArgs = append(gccArgs, "-o", outBin)
 	if opts.Metal {
 		metalFlags := []string{"-DKARSIS_METAL", "-ffreestanding"}
 		if isX86Target(opts.Target) {
@@ -186,23 +175,68 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 	}
 
 	if opts.MaxStack > 0 {
-		gccArgs = append([]string{"-fstack-usage"}, gccArgs...)
+		// Compile each translation unit separately so Clang (which writes a single
+		// <out>.su per invocation) does not overwrite earlier TUs' .su files.
+		suDir, err := os.MkdirTemp(outDir, ".karsis-su-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(suDir)
+
+		allC := append([]string(nil), cFiles...)
+		if rtC != "" {
+			allC = append(allC, rtC)
+		}
+		var objs []string
+		for i, cf := range allC {
+			obj := filepath.Join(suDir, fmt.Sprintf("%d_%s.o", i, filepath.Base(cf)))
+			cArgs := append([]string{"-fstack-usage"}, gccArgs...)
+			cArgs = append(cArgs, "-c", cf, "-o", obj)
+			cmd := exec.Command("gcc", cArgs...)
+			cmd.Stdout = os.Stdout
+			cmd.Stderr = os.Stderr
+			if err := cmd.Run(); err != nil {
+				return fmt.Errorf("gcc failed: %w", err)
+			}
+			objs = append(objs, obj)
+		}
+		linkArgs := append([]string(nil), objs...)
+		if asmFile != "" {
+			linkArgs = append(linkArgs, asmFile)
+		}
+		if !opts.Metal {
+			linkArgs = append(linkArgs, "-pthread", "-lm")
+		}
+		linkArgs = append(linkArgs, "-o", outBin)
+		cmd := exec.Command("gcc", linkArgs...)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("gcc failed: %w", err)
+		}
+		if err := checkStackBudget(suDir, outBin, allC, opts.MaxStack); err != nil {
+			return err
+		}
+		return nil
 	}
+
+	gccArgs = append(gccArgs, cFiles...)
+	if rtC != "" {
+		gccArgs = append(gccArgs, rtC)
+	}
+	if asmFile != "" {
+		gccArgs = append(gccArgs, asmFile)
+	}
+	if !opts.Metal {
+		gccArgs = append(gccArgs, "-pthread", "-lm")
+	}
+	gccArgs = append(gccArgs, "-o", outBin)
 
 	cmd := exec.Command("gcc", gccArgs...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("gcc failed: %w", err)
-	}
-	if opts.MaxStack > 0 {
-		allC := append([]string(nil), cFiles...)
-		if rtC != "" {
-			allC = append(allC, rtC)
-		}
-		if err := checkStackBudget(outDir, outBin, allC, opts.MaxStack); err != nil {
-			return err
-		}
 	}
 	return nil
 }

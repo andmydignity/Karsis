@@ -227,11 +227,11 @@ int main(void) {
 }
 
 func TestC17CovCodegenStack_CheckStackBudget(t *testing.T) {
-	t.Run("missing_and_empty_dirs_zero_budget", func(t *testing.T) {
+	t.Run("missing_and_empty_dirs_fail_closed", func(t *testing.T) {
 		emptyDir := t.TempDir()
 		missingDir := filepath.Join(emptyDir, "does-not-exist")
-		if err := checkStackBudget(missingDir, filepath.Join(emptyDir, "bin"), nil, 0); err != nil {
-			t.Fatalf("expected nil for empty/missing dirs with zero budget, got %v", err)
+		if err := checkStackBudget(missingDir, filepath.Join(emptyDir, "bin"), nil, 0); err == nil || !strings.Contains(err.Error(), "no .su frame info found") {
+			t.Fatalf("expected fail-closed error for empty/missing dirs, got %v", err)
 		}
 	})
 
