@@ -73,4 +73,118 @@ func TestKarsisCLI(t *testing.T) {
 			t.Fatalf("unexpected stdout: %s", out)
 		}
 	})
+
+	t.Run("lib_and_dir_input", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "karsis.mod"), []byte("name = \"mylib\"\nkarsis = \"0.5\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "lib.krs"), []byte("package mylib\npublic int answer() { return 42 }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		outDir := filepath.Join(dir, "out")
+		cmd := exec.Command(bin, "--lib", "--emit-c", "--out-dir", outDir, dir)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("expected --lib dir success, got %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "transpiled 1 package(s)") || !strings.Contains(string(out), "mode=lib") {
+			t.Fatalf("unexpected stdout: %s", out)
+		}
+	})
+
+	t.Run("error_with_diagnostics", func(t *testing.T) {
+		dir := t.TempDir()
+		src := filepath.Join(dir, "bad.krs")
+		if err := os.WriteFile(src, []byte("void main() { i32 x = \"oops\" }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "--emit-c", "--out-dir", filepath.Join(dir, "out"), src)
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("expected non-zero exit for type error, got output: %s", out)
+		}
+		if !strings.Contains(string(out), "error:") {
+			t.Fatalf("expected error diagnostic in output, got %s", out)
+		}
+	})
+
+	t.Run("get_and_tidy", func(t *testing.T) {
+		noModDir := t.TempDir()
+
+		// karsis get without karsis.mod
+		cmd := exec.Command(bin, "get", "github.com/a/b")
+		cmd.Dir = noModDir
+		out, err := cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "no karsis.mod") {
+			t.Fatalf("expected no karsis.mod error for get, got err=%v out=%s", err, out)
+		}
+
+		// karsis tidy without karsis.mod
+		cmd = exec.Command(bin, "tidy")
+		cmd.Dir = noModDir
+		out, err = cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "no karsis.mod") {
+			t.Fatalf("expected no karsis.mod error for tidy, got err=%v out=%s", err, out)
+		}
+
+		// Valid project with karsis.mod
+		projDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		// karsis get with wrong arg count
+		cmd = exec.Command(bin, "get")
+		cmd.Dir = projDir
+		out, err = cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "usage: karsis get") {
+			t.Fatalf("expected usage error for get with no args, got err=%v out=%s", err, out)
+		}
+
+		// karsis get with invalid module path
+		cmd = exec.Command(bin, "get", "../bad")
+		cmd.Dir = projDir
+		out, err = cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "invalid module path") {
+			t.Fatalf("expected invalid module path error, got err=%v out=%s", err, out)
+		}
+
+		// karsis tidy with extra args
+		cmd = exec.Command(bin, "tidy", "extra")
+		cmd.Dir = projDir
+		out, err = cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "usage: karsis tidy") {
+			t.Fatalf("expected usage error for tidy with extra args, got err=%v out=%s", err, out)
+		}
+
+		// karsis tidy with missing module in deps/
+		if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n\nrequire github.com/a/b v0.1.0\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd = exec.Command(bin, "tidy")
+		cmd.Dir = projDir
+		out, err = cmd.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "missing from deps/") {
+			t.Fatalf("expected missing from deps/ error for tidy, got err=%v out=%s", err, out)
+		}
+
+		// karsis tidy with vendored module in deps/
+		depDir := filepath.Join(projDir, "deps", "github.com", "a", "b")
+		if err := os.MkdirAll(depDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(depDir, "b.krs"), []byte("package b\npublic int f() { return 1 }\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd = exec.Command(bin, "tidy")
+		cmd.Dir = projDir
+		out, err = cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("expected tidy success, got err=%v out=%s", err, out)
+		}
+		if !strings.Contains(string(out), "updated karsis.lock (1 module(s))") {
+			t.Fatalf("unexpected tidy stdout: %s", out)
+		}
+	})
 }

@@ -479,6 +479,10 @@ func (g *generator) emitBitsetShiftC(b *strings.Builder, t *sema.Type, isLeft bo
 		g.line(b, "if (%s < %du) { size_t KARSIS_BY = %s / 8u; size_t KARSIS_BI = %s %% 8u; for (size_t KARSIS_I = 0; KARSIS_I + KARSIS_BY < %du; KARSIS_I++) { uint8_t KARSIS_V = (uint8_t)(%s.bytes[KARSIS_I + KARSIS_BY] >> KARSIS_BI); if (KARSIS_BI != 0 && KARSIS_I + KARSIS_BY + 1u < %du) KARSIS_V |= (uint8_t)(%s.bytes[KARSIS_I + KARSIS_BY + 1u] << (8u - KARSIS_BI)); %s.bytes[KARSIS_I] = KARSIS_V; } }",
 			shTmp, t.Len, shTmp, shTmp, nb, inTmp, nb, inTmp, outTmp)
 	}
+	if t.IsSecret {
+		g.line(b, "KARSIS_WIPE_BYTES(&%s, sizeof(%s));", inTmp, inTmp)
+		g.registerCleanup(b, t, outTmp)
+	}
 	return outTmp, true
 }
 
@@ -742,13 +746,28 @@ func (g *generator) emitCompositeLitExprC(b *strings.Builder, ex *ir.CompositeLi
 			if r, ok := ex.Elems[0].(*ir.RangeExpr); ok {
 				lo := g.emitExprC(b, r.Low, t.Elem)
 				hi := g.emitExprC(b, r.High, t.Elem)
-				g.line(b, "for (size_t KARSIS_RI = 0; KARSIS_RI < %dULL; KARSIS_RI++) %s.data[KARSIS_RI] = (%s)((%s <= %s) ? (%s + KARSIS_RI) : (%s - KARSIS_RI));",
-					t.Len, tmp, g.cType(t.Elem), lo, hi, lo, lo)
+				elemC := g.cType(t.Elem)
+				loTmp := g.nextTmp("RLO")
+				hiTmp := g.nextTmp("RHI")
+				g.line(b, "%s %s = (%s)(%s);", elemC, loTmp, elemC, lo)
+				g.line(b, "%s %s = (%s)(%s);", elemC, hiTmp, elemC, hi)
+				valExpr := fmt.Sprintf("(%s)((%s <= %s) ? (%s + KARSIS_RI) : (%s - KARSIS_RI))", elemC, loTmp, hiTmp, loTmp, loTmp)
+				if t.Tiled {
+					g.line(b, "for (size_t KARSIS_RI = 0; KARSIS_RI < %dULL; KARSIS_RI++) KARSIS_%s_set(&%s, KARSIS_RI, %s);",
+						t.Len, t.Canonical(), tmp, valExpr)
+				} else {
+					g.line(b, "for (size_t KARSIS_RI = 0; KARSIS_RI < %dULL; KARSIS_RI++) %s.data[KARSIS_RI] = %s;",
+						t.Len, tmp, valExpr)
+				}
 				return tmp
 			}
 		}
 		for i, el := range ex.Elems {
-			g.line(b, "%s.data[%d] = %s;", tmp, i, g.emitExprC(b, el, t.Elem))
+			if t.Tiled {
+				g.line(b, "KARSIS_%s_set(&%s, %d, %s);", t.Canonical(), tmp, i, g.emitExprC(b, el, t.Elem))
+			} else {
+				g.line(b, "%s.data[%d] = %s;", tmp, i, g.emitExprC(b, el, t.Elem))
+			}
 		}
 		return tmp
 	}
@@ -818,6 +837,10 @@ func (g *generator) emitUnaryExprC(b *strings.Builder, ex *ir.UnaryExpr, hint *s
 				g.line(b, "for (size_t KARSIS_BI = 0; KARSIS_BI < %du; KARSIS_BI++) %s.bytes[KARSIS_BI] = (uint8_t)(~%s.bytes[KARSIS_BI]);", nb, outTmp, inTmp)
 				if rem != 0 {
 					g.line(b, "%s.bytes[%du] &= 0x%02Xu;", outTmp, nb-1, (1<<rem)-1)
+				}
+				if ot.IsSecret {
+					g.line(b, "KARSIS_WIPE_BYTES(&%s, sizeof(%s));", inTmp, inTmp)
+					g.registerCleanup(b, ot, outTmp)
 				}
 				return outTmp
 			}
@@ -993,11 +1016,26 @@ func (g *generator) emitBinaryExprC(b *strings.Builder, ex *ir.BinaryExpr, hint 
 			if rem != 0 {
 				g.line(b, "%s.bytes[%du] &= 0x%02Xu;", outTmp, nb-1, (1<<rem)-1)
 			}
+			if (lt != nil && lt.IsSecret) || (rt != nil && rt.IsSecret) {
+				g.line(b, "KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s));", lTmp, lTmp, rTmp, rTmp)
+				g.registerCleanup(b, lt, outTmp)
+			}
 			return outTmp
 		case syntax.EQ, syntax.NE:
 			lTmp := g.nextTmp("BSL")
 			rTmp := g.nextTmp("BSR")
 			eqTmp := g.nextTmp("BSEQ")
+			if (lt != nil && lt.IsSecret) || (rt != nil && rt.IsSecret) {
+				if ex.Op == syntax.NE {
+					g.line(b, "%s %s = %s; %s %s = %s; uint8_t %s = (uint8_t)(karsis_ct_eq_bytes(%s.bytes, %du, %s.bytes, %du, 1u) ^ 1u);",
+						g.cType(lt), lTmp, l, g.cType(lt), rTmp, r, eqTmp, lTmp, nb, rTmp, nb)
+				} else {
+					g.line(b, "%s %s = %s; %s %s = %s; uint8_t %s = karsis_ct_eq_bytes(%s.bytes, %du, %s.bytes, %du, 1u);",
+						g.cType(lt), lTmp, l, g.cType(lt), rTmp, r, eqTmp, lTmp, nb, rTmp, nb)
+				}
+				g.line(b, "KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s));", lTmp, lTmp, rTmp, rTmp)
+				return eqTmp
+			}
 			cmpOp := "=="
 			if ex.Op == syntax.NE {
 				cmpOp = "!="
@@ -1067,11 +1105,19 @@ func (g *generator) emitArrayCmpC(b *strings.Builder, op syntax.Kind, lt, rt *se
 	}
 	lElem := lTmp
 	if lIsArr {
-		lElem = lTmp + ".data[" + idxTmp + "]"
+		if lt.Tiled {
+			lElem = fmt.Sprintf("KARSIS_%s_get(&%s, %s)", lt.Canonical(), lTmp, idxTmp)
+		} else {
+			lElem = lTmp + ".data[" + idxTmp + "]"
+		}
 	}
 	rElem := rTmp
 	if rIsArr {
-		rElem = rTmp + ".data[" + idxTmp + "]"
+		if rt.Tiled {
+			rElem = fmt.Sprintf("KARSIS_%s_get(&%s, %s)", rt.Canonical(), rTmp, idxTmp)
+		} else {
+			rElem = rTmp + ".data[" + idxTmp + "]"
+		}
 	}
 	if widenT != "" {
 		lElem = fmt.Sprintf("((%s)(%s))", widenT, lElem)
@@ -1088,6 +1134,9 @@ func (g *generator) emitArrayCmpC(b *strings.Builder, op syntax.Kind, lt, rt *se
 	}
 	g.indent--
 	g.line(b, "}")
+	if isSec {
+		g.line(b, "KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s));", lTmp, lTmp, rTmp, rTmp)
+	}
 	return resTmp
 }
 
@@ -1096,9 +1145,21 @@ func (g *generator) emitIndexExprC(b *strings.Builder, ex *ir.IndexExpr) string 
 	tC := g.emitExprC(b, ex.Target, nil)
 	iC := g.emitExprC(b, ex.Index, sema.TSizeT)
 	if tt.Kind == sema.Array && tt.Tiled {
+		if g.opts.Hardened {
+			ti := g.nextTmp("TIDX")
+			g.line(b, "size_t %s = (size_t)(%s);", ti, iC)
+			g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, tt.Len)
+			iC = ti
+		}
 		return fmt.Sprintf("%s_get(&%s, %s)", "KARSIS_"+tt.Canonical(), tC, iC)
 	}
 	if tt.Kind == sema.Pointer && tt.Elem != nil && tt.Elem.Kind == sema.Array && tt.Elem.Tiled {
+		if g.opts.Hardened {
+			ti := g.nextTmp("TIDX")
+			g.line(b, "size_t %s = (size_t)(%s);", ti, iC)
+			g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, tt.Elem.Len)
+			iC = ti
+		}
 		return fmt.Sprintf("%s_get(%s, %s)", "KARSIS_"+tt.Elem.Canonical(), tC, iC)
 	}
 	if tt.Kind == sema.Vec {

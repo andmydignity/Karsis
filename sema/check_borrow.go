@@ -249,6 +249,12 @@ func (c *Checker) extractBorrowRef(e syntax.Expr, sc *scope) (borrowRef, bool) {
 			}
 			revSegs = append(revSegs, borrowPathSeg{isIndex: true, text: text})
 			cur = x.Target
+		case *syntax.UnaryExpr:
+			if x.Op == syntax.STAR {
+				cur = x.Operand
+			} else {
+				goto done
+			}
 		default:
 			goto done
 		}
@@ -436,7 +442,23 @@ func (c *Checker) recordBorrow(holder string, init syntax.Expr, t *Type, isImmut
 	if sc == nil || holder == "" || holder == "_" || t == nil {
 		return
 	}
-	if t.Kind != View && t.Kind != Box {
+	if t.Kind != View && t.Kind != Box && t.Kind != Pointer {
+		return
+	}
+	if t.Kind == Pointer {
+		ref, ok := c.extractBorrowRef(init, sc)
+		if !ok || ref.root == holder {
+			return
+		}
+		b := sc.lookup(ref.root)
+		if b == nil || !b.NoEscape {
+			return
+		}
+		ref.holder = holder
+		ref.isMut = !isImmut && !t.IsImmut
+		ref.pos = pos
+		c.checkBorrowFreeze(pos, ref, ref.isMut, true, sc)
+		sc.borrows = append(sc.borrows, ref)
 		return
 	}
 	// For local box initialized with a composite literal, record borrow-freeze entries for each borrowed field (including nested box literals).
@@ -955,7 +977,7 @@ func (c *Checker) checkArgMoveAndIterLock(arg syntax.Expr, paramT *Type, sc *sco
 	}
 	if isRefKind(paramT.Kind) && !paramT.IsImmut {
 		if root := iterLockRoot(arg); root != "" && sc.isIterLocked(root) {
-			c.err(arg.GetPos(), "cannot pass %q as mutable argument while iterating over it)", root)
+			c.err(arg.GetPos(), "cannot pass %q as mutable argument while iterating over it", root)
 		}
 	}
 }

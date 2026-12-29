@@ -367,6 +367,10 @@ func (t *Type) IsFirstClass() bool {
 
 // ContainsSecret implements the recursive containsSecret(T) predicate.
 func (t *Type) ContainsSecret() bool {
+	return t.containsSecretVisited(nil)
+}
+
+func (t *Type) containsSecretVisited(visited map[*Type]bool) bool {
 	if t == nil {
 		return false
 	}
@@ -374,11 +378,17 @@ func (t *Type) ContainsSecret() bool {
 		return true
 	}
 	if t.Kind.meta().wrapElem {
-		return t.Elem.ContainsSecret()
+		return t.Elem.containsSecretVisited(visited)
 	}
 	if (t.Kind == Struct || t.Kind == Box) && t.StructInfo != nil {
+		if visited == nil {
+			visited = make(map[*Type]bool)
+		} else if visited[t] {
+			return false
+		}
+		visited[t] = true
 		for _, f := range t.StructInfo.Fields {
-			if f.Type.ContainsSecret() {
+			if f.Type.containsSecretVisited(visited) {
 				return true
 			}
 		}
@@ -500,7 +510,8 @@ func (t *Type) Canonical() string {
 	}
 }
 
-// EncodePkgPath encodes a package path like "net/http" into "<segCount>_<len1><seg1>_...").
+// EncodePkgPath encodes a slash-separated package path into an identifier-safe
+// length-prefixed form (e.g. "std/io" -> "2_3std_2io").
 func EncodePkgPath(pkgPath string) string {
 	if pkgPath == "" {
 		pkgPath = "main"
@@ -510,7 +521,37 @@ func EncodePkgPath(pkgPath string) string {
 	b.WriteString(strconv.Itoa(len(segs)))
 	for _, s := range segs {
 		b.WriteByte('_')
-		b.WriteString(LenPrefix(s))
+		b.WriteString(LenPrefix(sanitizePkgSeg(s)))
+	}
+	return b.String()
+}
+
+func sanitizePkgSeg(s string) string {
+	needsEscape := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			needsEscape = true
+			break
+		}
+	}
+	if !needsEscape {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s) + 8)
+	const hexChars = "0123456789abcdef"
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			b.WriteByte(c)
+		} else if c == '_' {
+			b.WriteString("__")
+		} else {
+			b.WriteString("_x")
+			b.WriteByte(hexChars[c>>4])
+			b.WriteByte(hexChars[c&0x0f])
+		}
 	}
 	return b.String()
 }

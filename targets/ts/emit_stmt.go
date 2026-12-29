@@ -51,15 +51,40 @@ func (e *emitter) flushDefersFrom(base int) {
 
 func (e *emitter) emitCompoundRHS(lhsVal string, op syntax.Kind, rhsVal string, lt, rt *sema.Type) string {
 	leftStr, rightStr, bigExpr := promoteBigInt(lhsVal, rhsVal, lt, rt)
-	if op == syntax.SLASH_EQ && !bigExpr && ((lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger())) {
-		return "Math.trunc((" + leftStr + ") / (" + rightStr + "))"
+	if op == syntax.SLASH_EQ || op == syntax.PCT_EQ {
+		if (lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger()) {
+			fn := "rt.karsisDiv"
+			if op == syntax.PCT_EQ {
+				fn = "rt.karsisMod"
+			}
+			suffix := "Int"
+			if bigExpr {
+				suffix = "Big"
+			}
+			callExpr := fmt.Sprintf("%s%s(%s, %s)", fn, suffix, leftStr, rightStr)
+			if lt != nil && (lt.IsInteger() || lt.Kind == sema.Char || lt.Kind == sema.Bitset) {
+				return maskInt(callExpr, lt, bigExpr)
+			}
+			return callExpr
+		}
+	}
+	if bigExpr && (op == syntax.SHL_EQ || op == syntax.SHR_EQ) {
+		if lt == nil || lt.Kind != sema.Bitset || lt.Len <= 64 {
+			rightStr = "(" + rightStr + " & 63n)"
+		}
+		if op == syntax.SHR_EQ && lt != nil && (lt.Kind == sema.UI64 || (lt.Kind == sema.Bitset && lt.Len > 32 && lt.Len <= 64)) {
+			leftStr = "BigInt.asUintN(64, " + leftStr + ")"
+		}
 	}
 	exprStr := "(" + leftStr + " " + assignOpToBinOp(op, lt) + " " + rightStr + ")"
 	if op == syntax.STAR_EQ && !bigExpr && lt != nil && (lt.IsInteger() || lt.Kind == sema.Char) {
 		exprStr = "Math.imul(" + leftStr + ", " + rightStr + ")"
 	}
-	if lt != nil && (lt.IsInteger() || lt.Kind == sema.Char) {
+	if lt != nil && (lt.IsInteger() || lt.Kind == sema.Char || lt.Kind == sema.Bitset) {
 		return maskInt(exprStr, lt, bigExpr)
+	}
+	if lt != nil && lt.Kind == sema.Float {
+		return "Math.fround(" + exprStr + ")"
 	}
 	return exprStr
 }
@@ -438,7 +463,7 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 			tgt, idxExpr, rhs := e.emitExpr(idx.Target), e.emitExpr(idx.Index), e.emitExpr(s.RHS)
 			mask, wrap := "(1 << ("+idxExpr+"))", func(ex string) string { return "(" + ex + ") >>> 0" }
 			if tt != nil && tt.Len > 32 {
-				mask, wrap = "(1n << BigInt("+idxExpr+"))", func(ex string) string { return "BigInt.asUintN(64, " + ex + ")" }
+				mask, wrap = "(1n << BigInt("+idxExpr+"))", func(ex string) string { return fmt.Sprintf("BigInt.asUintN(%d, %s)", tt.Len, ex) }
 			}
 			if bl, ok := s.RHS.(*ir.LitExpr); ok && bl.Kind == ir.LitBool {
 				op := "& ~"
@@ -479,7 +504,7 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 		lt = lt.Elem
 	}
 	rhs := e.emitExpr(s.RHS)
-	if (lt != nil && (lt.IsInteger() || lt.Kind == sema.Char)) || isBigIntType(lt) != isBigIntType(rt) {
+	if (lt != nil && (lt.IsInteger() || lt.Kind == sema.Char || lt.Kind == sema.Float || lt.Kind == sema.Bitset)) || isBigIntType(lt) != isBigIntType(rt) {
 		acc := e.emitBindLHS(s.LHS[0])
 		e.line("%s = %s;", acc, e.emitCompoundRHS(acc, s.Op, rhs, lt, rt))
 		return

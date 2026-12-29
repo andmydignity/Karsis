@@ -1210,7 +1210,7 @@ func (c *Checker) isVecOrSlotElem(e syntax.Expr) bool {
 					return true
 				}
 			}
-			return false
+			e = ex.Target
 		case *syntax.MemberExpr:
 			e = ex.Target
 		default:
@@ -1229,7 +1229,7 @@ func (c *Checker) isTiledElem(e syntax.Expr) bool {
 					return true
 				}
 			}
-			return false
+			e = ex.Target
 		case *syntax.MemberExpr:
 			e = ex.Target
 		default:
@@ -1237,6 +1237,26 @@ func (c *Checker) isTiledElem(e syntax.Expr) bool {
 		}
 	}
 	return false
+}
+
+func (c *Checker) checkSubstTiled(pos syntax.Pos, t *Type) {
+	if t == nil || t.Elem == nil {
+		return
+	}
+	if t.Tiled && t.Elem.Kind != GenericParam {
+		switch t.Kind {
+		case Array:
+			c.validateTiledElem(pos, t.Elem, "array")
+		case Vec:
+			c.validateTiledElem(pos, t.Elem, "vec")
+		case Slot:
+			c.validateTiledElem(pos, t.Elem, "slot")
+		}
+	}
+	switch t.Kind {
+	case Pointer, View, Nullable, Array, Vec, Slot:
+		c.checkSubstTiled(pos, t.Elem)
+	}
 }
 
 func (c *Checker) validateTiledElem(pos syntax.Pos, elem *Type, container string) {
@@ -1248,14 +1268,52 @@ func (c *Checker) validateTiledElem(pos syntax.Pos, elem *Type, container string
 		c.err(pos, "tiled %s cannot hold struct %s containing secret fields", container, elem)
 		return
 	}
-	for _, f := range elem.StructInfo.Fields {
-		if f.Type == nil {
+	visited := make(map[*Type]bool)
+	c.validateTiledStructFields(pos, elem, elem, container, visited)
+}
+
+func (c *Checker) validateTiledStructFields(pos syntax.Pos, root, cur *Type, container string, visited map[*Type]bool) {
+	if cur == nil || cur.Kind != Struct || cur.StructInfo == nil || visited[cur] {
+		return
+	}
+	visited[cur] = true
+	for _, f := range cur.StructInfo.Fields {
+		ft := f.Type
+		if ft == nil {
 			continue
 		}
-		if f.Type.Tiled || f.Type.Kind == Vec || f.Type.Kind == Slot || f.Type.Kind == Stream || f.Type.Kind == View || f.Type.Kind == Pointer || f.Type.Kind == Box || f.Type.Kind == Interface {
-			c.err(pos, "tiled %s element struct %s field %q has unsupported type %s", container, elem, f.Name, f.Type)
+		if isDisallowedTiledFieldType(ft) {
+			c.err(pos, "tiled %s element struct %s field %q has unsupported type %s", container, root, f.Name, ft)
+			continue
+		}
+		base := ft
+		disallowed := false
+		for base != nil && (base.Kind == Array || base.Kind == Nullable) {
+			if base.Tiled {
+				disallowed = true
+				break
+			}
+			base = base.Elem
+		}
+		if disallowed || (base != nil && isDisallowedTiledFieldType(base)) {
+			c.err(pos, "tiled %s element struct %s field %q has unsupported type %s", container, root, f.Name, ft)
+			continue
+		}
+		if base != nil && base.Kind == Struct && base.StructInfo != nil {
+			c.validateTiledStructFields(pos, root, base, container, visited)
 		}
 	}
+}
+
+func isDisallowedTiledFieldType(t *Type) bool {
+	if t == nil {
+		return false
+	}
+	if t.Kind == Nullable {
+		return isDisallowedTiledFieldType(t.Elem)
+	}
+	return t.Tiled || t.Kind == Vec || t.Kind == Slot || t.Kind == Stream ||
+		t.Kind == View || t.Kind == Pointer || t.Kind == Box || t.Kind == Interface
 }
 
 func (c *Checker) rootIsConstOrImmut(e syntax.Expr, sc *scope) bool {

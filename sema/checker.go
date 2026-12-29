@@ -188,7 +188,8 @@ type scope struct {
 	iterLock    map[string]bool
 	borrows     []borrowRef
 	defers      []*syntax.DeferStmt
-	breakStates *[]*State
+	breakStates    *[]*State
+	continueStates *[]*State
 }
 
 // borrowRef tracks an active or argument borrow for checks.
@@ -203,17 +204,19 @@ type borrowRef struct {
 }
 
 type varBinding struct {
-	Name     string
-	Type     *Type
-	IsConst  bool
-	IsImmut  bool
-	Used     bool
-	Pos      syntax.Pos
-	ConstVal *ConstVal
-	Moved    bool // for affine stream move
-	IsRet    bool
-	Assigned bool
-	IsParam  bool
+	Name          string
+	Type          *Type
+	IsConst       bool
+	IsImmut       bool
+	Used          bool
+	Pos           syntax.Pos
+	ConstVal      *ConstVal
+	Moved         bool // for affine stream move
+	IsRet         bool
+	Assigned      bool
+	IsParam       bool
+	NoEscape      bool   // true for with/tryWith element pointers and aliases
+	NoEscapeScope *scope // guard scope that must not be escaped
 }
 
 // Checker performs semantic checking, VRA, and monomorphization.
@@ -1507,7 +1510,8 @@ func (s *scope) child() *scope {
 		inMain:      s.inMain,
 		inSvc:       s.inSvc,
 		inProd:      s.inProd,
-		breakStates: s.breakStates,
+		breakStates:    s.breakStates,
+		continueStates: s.continueStates,
 	}
 }
 
@@ -1518,6 +1522,24 @@ func (s *scope) lookup(name string) *varBinding {
 		}
 	}
 	return nil
+}
+
+func (s *scope) lookupWithScope(name string) (*varBinding, *scope) {
+	for cur := s; cur != nil; cur = cur.parent {
+		if b, ok := cur.vars[name]; ok {
+			return b, cur
+		}
+	}
+	return nil, nil
+}
+
+func scopeContains(outer, inner *scope) bool {
+	for cur := inner; cur != nil; cur = cur.parent {
+		if cur == outer {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *scope) isIterLocked(name string) bool {

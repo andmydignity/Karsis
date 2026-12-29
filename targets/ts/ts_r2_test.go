@@ -124,7 +124,7 @@ int main() {
 		"(+ (x))",
 		"(b)",
 		"BigInt.asIntN(64,",
-		"Math.trunc((x) / (2))",
+		"rt.karsisDivInt(x, 2)",
 		"Math.imul(x, 3)",
 		"arr.length",
 		"arr[0]",

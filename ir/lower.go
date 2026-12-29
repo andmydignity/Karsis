@@ -44,7 +44,7 @@ func Lower(prog *sema.CheckedProgram) *Program {
 		}
 		if fi.Decl != nil {
 			l.withFuncScope(fi.TypeEnv, fi.Params, nil, func() {
-				fn.Contracts = l.lowerContracts(fi.Decl.Body.Contracts)
+				fn.Contracts = append(l.lowerConstRequires(fi.Decl.Body.ConstRequires), l.lowerContracts(fi.Decl.Body.Contracts)...)
 				fn.Body = l.lowerStmts(fi.Decl.Body.Stmts)
 			})
 			fn.HasDefer = hasDeferStmt(fn.Body)
@@ -66,7 +66,7 @@ func Lower(prog *sema.CheckedProgram) *Program {
 				Params: si.CtorParams,
 			}
 			l.withFuncScope(si.TypeEnv, si.CtorParams, si.Type, func() {
-				ctor.Contracts = l.lowerContracts(si.Ctor.Body.Contracts)
+				ctor.Contracts = append(l.lowerConstRequires(si.Ctor.Body.ConstRequires), l.lowerContracts(si.Ctor.Body.Contracts)...)
 				ctor.Body = l.lowerStmts(si.Ctor.Body.Stmts)
 			})
 			ctor.HasDefer = hasDeferStmt(ctor.Body)
@@ -87,8 +87,12 @@ func Lower(prog *sema.CheckedProgram) *Program {
 				RawMethod: mi,
 			}
 			if mi.Decl != nil {
-				l.withFuncScope(si.TypeEnv, mi.Params, si.Type, func() {
-					fn.Contracts = l.lowerContracts(mi.Decl.Body.Contracts)
+				mEnv := mi.TypeEnv
+				if mEnv == nil {
+					mEnv = si.TypeEnv
+				}
+				l.withFuncScope(mEnv, mi.Params, si.Type, func() {
+					fn.Contracts = append(l.lowerConstRequires(mi.Decl.Body.ConstRequires), l.lowerContracts(mi.Decl.Body.Contracts)...)
 					fn.Body = l.lowerStmts(mi.Decl.Body.Stmts)
 				})
 				fn.HasDefer = hasDeferStmt(fn.Body)
@@ -130,6 +134,17 @@ func (l *lowerer) withFuncScope(typeEnv map[string]sema.GenArg, params []sema.Pa
 	l.varTypes = prevVars
 }
 
+func (l *lowerer) withBlockScope(fn func()) {
+	prev := l.varTypes
+	next := make(map[string]*sema.Type, len(prev))
+	for k, v := range prev {
+		next[k] = v
+	}
+	l.varTypes = next
+	fn()
+	l.varTypes = prev
+}
+
 func (l *lowerer) recordVarTypes(names []string, types []*sema.Type) {
 	if l.varTypes == nil {
 		return
@@ -154,6 +169,28 @@ func (l *lowerer) exprType(e syntax.Expr) *sema.Type {
 		return nil
 	}
 	return l.prog.ExprTypes[e]
+}
+
+func (l *lowerer) lowerConstRequires(crs []syntax.ConstRequireDecl) []ContractClause {
+	if len(crs) == 0 {
+		return nil
+	}
+	out := make([]ContractClause, 0, len(crs))
+	for _, cr := range crs {
+		preds := make([]Expr, 0, len(cr.Clauses))
+		for _, p := range cr.Clauses {
+			if p == nil {
+				continue
+			}
+			preds = append(preds, l.lowerExpr(p))
+		}
+		out = append(out, ContractClause{
+			SrcPos:     cr.Pos,
+			Kind:       ContractConstRequire,
+			Predicates: preds,
+		})
+	}
+	return out
 }
 
 func (l *lowerer) lowerContracts(contracts []syntax.ContractClause) []ContractClause {
@@ -200,7 +237,11 @@ func (l *lowerer) lowerBlock(b *syntax.BlockStmt) []Stmt {
 	if b == nil {
 		return nil
 	}
-	return l.lowerStmts(b.Stmts)
+	var out []Stmt
+	l.withBlockScope(func() {
+		out = l.lowerStmts(b.Stmts)
+	})
+	return out
 }
 
 func (l *lowerer) lowerStmt(s syntax.Stmt) Stmt {
@@ -277,44 +318,56 @@ func (l *lowerer) lowerStmt(s syntax.Stmt) Stmt {
 			Else:     elseStmts,
 		}
 	case *syntax.SwitchStmt:
+		tag := l.lowerExpr(st.Tag)
 		cases := make([]SwitchCase, len(st.Cases))
 		for i, c := range st.Cases {
 			exprs := make([]Expr, len(c.Exprs))
 			for j, e := range c.Exprs {
 				exprs[j] = l.lowerExpr(e)
 			}
+			var body []Stmt
+			l.withBlockScope(func() {
+				body = l.lowerStmts(c.Stmts)
+			})
 			cases[i] = SwitchCase{
 				SrcPos: c.Pos,
 				Exprs:  exprs,
-				Body:   l.lowerStmts(c.Stmts),
+				Body:   body,
 			}
 		}
 		var def []Stmt
 		if st.Default != nil {
-			def = l.lowerStmts(st.Default.Stmts)
+			l.withBlockScope(func() {
+				def = l.lowerStmts(st.Default.Stmts)
+			})
 		}
 		return &SwitchStmt{
 			baseStmt: baseStmt{SrcPos: st.Pos},
-			Tag:      l.lowerExpr(st.Tag),
+			Tag:      tag,
 			Cases:    cases,
 			Default:  def,
 		}
 	case *syntax.ForStmt:
-		var initStmt, postStmt Stmt
-		if st.Init != nil {
-			initStmt = l.lowerStmt(st.Init)
-		}
-		if st.Post != nil {
-			postStmt = l.lowerStmt(st.Post)
-		}
-		return &ForStmt{
-			baseStmt: baseStmt{SrcPos: st.Pos},
-			Label:    st.Label,
-			Init:     initStmt,
-			Cond:     l.lowerExpr(st.Cond),
-			Post:     postStmt,
-			Body:     l.lowerBlock(st.Body),
-		}
+		var out *ForStmt
+		l.withBlockScope(func() {
+			var initStmt, postStmt Stmt
+			if st.Init != nil {
+				initStmt = l.lowerStmt(st.Init)
+			}
+			cond := l.lowerExpr(st.Cond)
+			if st.Post != nil {
+				postStmt = l.lowerStmt(st.Post)
+			}
+			out = &ForStmt{
+				baseStmt: baseStmt{SrcPos: st.Pos},
+				Label:    st.Label,
+				Init:     initStmt,
+				Cond:     cond,
+				Post:     postStmt,
+				Body:     l.lowerBlock(st.Body),
+			}
+		})
+		return out
 	case *syntax.ForRangeStmt:
 		return l.lowerForRangeStmt(st)
 	case *syntax.LoopStmt:
@@ -348,29 +401,46 @@ func (l *lowerer) lowerStmt(s syntax.Stmt) Stmt {
 		if ts := l.prog.StmtTypes[st]; len(ts) > 0 {
 			vt = ts[0]
 		}
+		recv := l.lowerExpr(st.Receiver)
+		handle := l.lowerExpr(st.Handle)
+		var body []Stmt
+		l.withBlockScope(func() {
+			l.recordVarTypes([]string{st.VarName}, []*sema.Type{vt})
+			if st.Body != nil {
+				body = l.lowerStmts(st.Body.Stmts)
+			}
+		})
 		return &WithStmt{
 			baseStmt: baseStmt{SrcPos: st.Pos},
-			Receiver: l.lowerExpr(st.Receiver),
-			Handle:   l.lowerExpr(st.Handle),
+			Receiver: recv,
+			Handle:   handle,
 			VarName:  st.VarName,
 			VarType:  vt,
-			Body:     l.lowerBlock(st.Body),
+			Body:     body,
 		}
 	case *syntax.TryWithStmt:
 		var vt *sema.Type
 		if ts := l.prog.StmtTypes[st]; len(ts) > 0 {
 			vt = ts[0]
 		}
+		recv := l.lowerExpr(st.Receiver)
+		var body []Stmt
+		l.withBlockScope(func() {
+			l.recordVarTypes([]string{st.VarName}, []*sema.Type{vt})
+			if st.Body != nil {
+				body = l.lowerStmts(st.Body.Stmts)
+			}
+		})
 		var elseBody []Stmt
 		if st.Else != nil {
 			elseBody = l.lowerBlock(st.Else)
 		}
 		return &TryWithStmt{
 			baseStmt: baseStmt{SrcPos: st.Pos},
-			Receiver: l.lowerExpr(st.Receiver),
+			Receiver: recv,
 			VarName:  st.VarName,
 			VarType:  vt,
-			Body:     l.lowerBlock(st.Body),
+			Body:     body,
 			Else:     elseBody,
 		}
 	case *syntax.StreamSendStmt:
@@ -382,7 +452,7 @@ func (l *lowerer) lowerStmt(s syntax.Stmt) Stmt {
 	case *syntax.BlockStmt:
 		return &BlockStmt{
 			baseStmt: baseStmt{SrcPos: st.Pos},
-			Stmts:    l.lowerStmts(st.Stmts),
+			Stmts:    l.lowerBlock(st),
 		}
 	default:
 		return &RawStmt{
@@ -398,7 +468,6 @@ func (l *lowerer) lowerForRangeStmt(st *syntax.ForRangeStmt) *ForRangeStmt {
 		Label:    st.Label,
 		KeyName:  st.Key,
 		ValName:  st.Val,
-		Body:     l.lowerBlock(st.Body),
 	}
 	if re, ok := st.Iter.(*syntax.RangeExpr); ok {
 		out.RangeKind = RangeInt
@@ -444,12 +513,23 @@ func (l *lowerer) lowerForRangeStmt(st *syntax.ForRangeStmt) *ForRangeStmt {
 			out.ValType = ts[1]
 		}
 	}
+	l.withBlockScope(func() {
+		l.recordVarTypes([]string{out.KeyName, out.ValName}, []*sema.Type{out.KeyType, out.ValType})
+		if st.Body != nil {
+			out.Body = l.lowerStmts(st.Body.Stmts)
+		}
+	})
 	return out
 }
 
 func (l *lowerer) constInt(e syntax.Expr) (*big.Int, bool) {
 	if e == nil {
 		return nil, false
+	}
+	if id, ok := e.(*syntax.IdentExpr); ok && l.typeEnv != nil {
+		if ga, ok := l.typeEnv[id.Name]; ok && ga.HasInt && ga.IntVal != nil {
+			return ga.IntVal, true
+		}
 	}
 	if l.prog.ConstVals != nil {
 		if cv := l.prog.ConstVals[e]; cv != nil && cv.IntVal != nil {

@@ -1268,17 +1268,33 @@ func (c *Checker) vraRefineModCmp(st *State, modEx *syntax.BinaryExpr, remExpr s
 		return
 	}
 	if op == syntax.EQ {
-		if rv.Sign() < 0 || rv.Cmp(mv) >= 0 {
+		negMv := new(big.Int).Neg(mv)
+		if rv.Cmp(mv) >= 0 || rv.Cmp(negMv) <= 0 {
 			st.Bot = true
 			return
 		}
-		vs.Cong = vs.Cong.Meet(MakeCong(mv, rv))
-		if !vs.Cong.Valid {
+		if rv.Sign() < 0 && vs.Iv.Lo != nil && vs.Iv.Lo.Sign() >= 0 {
 			st.Bot = true
 			return
+		}
+		if rv.Sign() > 0 && vs.Iv.Hi != nil && vs.Iv.Hi.Sign() <= 0 {
+			st.Bot = true
+			return
+		}
+		newCong := MakeCong(mv, rv)
+		if vs.Cong.Valid {
+			vs.Cong = vs.Cong.Meet(newCong)
+			if !vs.Cong.Valid {
+				st.Bot = true
+				return
+			}
+		} else {
+			vs.Cong = newCong
 		}
 		if rv.Sign() > 0 {
 			vs.Iv = vs.Iv.Meet(Interval{Lo: rv})
+		} else if rv.Sign() < 0 {
+			vs.Iv = vs.Iv.Meet(Interval{Hi: rv})
 		}
 		if vs.Iv.Empty {
 			st.Bot = true

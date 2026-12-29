@@ -75,6 +75,11 @@ func TestTimeUnitNanos(t *testing.T) {
 		{"MS", makeCall("MS"), 1000000, true},
 		{"SEC", makeCall("SEC"), 1000000000, true},
 		{"unknown", makeCall("DAYS"), 1, false},
+		{"non-named type", &syntax.CallExpr{
+			TypeArgs: []syntax.TypeArg{
+				{Type: &syntax.ArrayType{Elem: &syntax.NamedType{Name: "u8"}}},
+			},
+		}, 1, false},
 	}
 	for _, tc := range cases {
 		got, ok := TimeUnitNanos(tc.call)
@@ -120,6 +125,8 @@ func TestDecodePkgRelPath(t *testing.T) {
 		{"2_1a_9util", "fallback", "fallback"},
 		{"1_4mainextra", "fallback", "fallback"},
 		{"0_", "fallback", "fallback"},
+		{"2_1a1b", "fallback", "fallback"},
+		{"1_abc", "fallback", "fallback"},
 	}
 	for _, tc := range cases {
 		if got := DecodePkgRelPath(tc.enc, tc.fb); got != tc.want {

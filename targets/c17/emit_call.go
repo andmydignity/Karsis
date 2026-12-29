@@ -234,6 +234,9 @@ func (g *generator) emitCtorCall(b *strings.Builder, ex *ir.CallExpr, ct *sema.C
 		args = append(args, argC)
 	}
 	g.line(b, "%s_CTOR(%s);", si.CName, strings.Join(args, ", "))
+	if si.Type != nil && si.Type.ContainsSecret() {
+		g.registerCleanup(b, si.Type, tmp)
+	}
 	return tmp
 }
 
@@ -892,12 +895,15 @@ func (g *generator) emitStdCtCall(b *strings.Builder, ex *ir.CallExpr, ct *sema.
 		barrier, cast := ctBarrierAndCast(dstT)
 		aC := g.emitExprC(b, ex.Args[0], dstT)
 		kC := g.emitExprC(b, ex.Args[1], sema.TUI8)
-		tx, tk := g.nextTmp("ROTX"), g.nextTmp("ROTK")
+		tx, tk, res := g.nextTmp("ROTX"), g.nextTmp("ROTK"), g.nextTmp("ROT")
 		g.line(b, "%s %s = %s((%s)(%s)); %s %s = %s((%s)(%s)) & %du;", cast, tx, barrier, cast, aC, cast, tk, barrier, cast, kC, mask)
 		if name == "rotl" {
-			return fmt.Sprintf("((%s)%s((%s << %s) | (%s >> ((%du - %s) & %du))))", g.cType(dstT), barrier, tx, tk, tx, bw, tk, mask)
+			g.line(b, "%s %s = (%s)%s((%s << %s) | (%s >> ((%du - %s) & %du)));", g.cType(dstT), res, g.cType(dstT), barrier, tx, tk, tx, bw, tk, mask)
+		} else {
+			g.line(b, "%s %s = (%s)%s((%s >> %s) | (%s << ((%du - %s) & %du)));", g.cType(dstT), res, g.cType(dstT), barrier, tx, tk, tx, bw, tk, mask)
 		}
-		return fmt.Sprintf("((%s)%s((%s >> %s) | (%s << ((%du - %s) & %du))))", g.cType(dstT), barrier, tx, tk, tx, bw, tk, mask)
+		g.line(b, "KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s));", tx, tx, tk, tk)
+		return res
 	case "trunc":
 		dstT := ct.TypeArgs[0].Type
 		aC := g.emitExprC(b, ex.Args[0], nil)
@@ -942,8 +948,8 @@ func (g *generator) emitStdCtCall(b *strings.Builder, ex *ir.CallExpr, ct *sema.
 		pb := g.nextTmp("CSPB")
 		ta := g.nextTmp("CSA")
 		tb := g.nextTmp("CSB")
-		g.line(b, "{ uint8_t %s = (uint8_t)(%s); %s *%s = (%s); %s *%s = (%s); uint64_t %s = (uint64_t)(*%s); uint64_t %s = (uint64_t)(*%s); *%s = (%s)KARSIS_CT_SELECT_U64(%s, %s, %s); *%s = (%s)KARSIS_CT_SELECT_U64(%s, %s, %s); KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s)); }",
-			tc, cC, elemC, pa, aC, elemC, pb, bC, ta, pa, tb, pb, pa, elemC, tc, tb, ta, pb, elemC, tc, ta, tb, ta, ta, tb, tb)
+		g.line(b, "{ uint8_t %s = (uint8_t)(%s); %s *%s = (%s); %s *%s = (%s); uint64_t %s = (uint64_t)(*%s); uint64_t %s = (uint64_t)(*%s); *%s = (%s)KARSIS_CT_SELECT_U64(%s, %s, %s); *%s = (%s)KARSIS_CT_SELECT_U64(%s, %s, %s); KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s)); KARSIS_WIPE_BYTES(&%s, sizeof(%s)); }",
+			tc, cC, elemC, pa, aC, elemC, pb, bC, ta, pa, tb, pb, pa, elemC, tc, tb, ta, pb, elemC, tc, ta, tb, ta, ta, tb, tb, tc, tc)
 		return "0"
 	case "selectSlice":
 		cC := g.emitExprC(b, ex.Args[0], sema.MakeSecret(sema.TBool))

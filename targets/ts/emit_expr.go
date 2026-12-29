@@ -85,7 +85,11 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 			}
 			return lex
 		case ir.LitFloat:
-			return strings.TrimRight(x.Lexeme, "fF")
+			val := strings.TrimRight(x.Lexeme, "fF")
+			if x.Type() != nil && x.Type().Kind == sema.Float {
+				return "Math.fround(" + val + ")"
+			}
+			return val
 		case ir.LitChar:
 			return fmt.Sprintf("(%s).charCodeAt(0)", x.Lexeme)
 		case ir.LitString:
@@ -147,23 +151,49 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 			}
 		}
 		leftStr, rightStr, bigExpr := promoteBigInt(e.emitExpr(x.Left), e.emitExpr(x.Right), lt, rt)
-		if x.Op == syntax.SLASH && !bigExpr && ((lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger())) {
-			return fmt.Sprintf("Math.trunc((%s) / (%s))", leftStr, rightStr)
+		resT := x.Type()
+		if (x.Op == syntax.SLASH || x.Op == syntax.PERCENT) && ((lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger())) {
+			fn := "rt.karsisDiv"
+			if x.Op == syntax.PERCENT {
+				fn = "rt.karsisMod"
+			}
+			suffix := "Int"
+			if bigExpr {
+				suffix = "Big"
+			}
+			callExpr := fmt.Sprintf("%s%s(%s, %s)", fn, suffix, leftStr, rightStr)
+			if resT != nil && (resT.IsInteger() || resT.Kind == sema.Char || resT.Kind == sema.Bitset) {
+				return maskInt(callExpr, resT, bigExpr)
+			}
+			return callExpr
 		}
 		opStr := x.Op.String()
 		if x.Op == syntax.SHR {
 			opStr = shiftRightOp(lt)
 		}
+		if bigExpr && (x.Op == syntax.SHL || x.Op == syntax.SHR) {
+			if lt == nil || lt.Kind != sema.Bitset || lt.Len <= 64 {
+				rightStr = "(" + rightStr + " & 63n)"
+			}
+			if x.Op == syntax.SHR && lt != nil && (lt.Kind == sema.UI64 || (lt.Kind == sema.Bitset && lt.Len > 32 && lt.Len <= 64)) {
+				leftStr = "BigInt.asUintN(64, " + leftStr + ")"
+			}
+		}
 		exprStr := fmt.Sprintf("(%s %s %s)", leftStr, opStr, rightStr)
-		resT := x.Type()
 		if x.Op == syntax.STAR && !bigExpr && resT != nil && (resT.IsInteger() || resT.Kind == sema.Char) {
 			exprStr = fmt.Sprintf("Math.imul(%s, %s)", leftStr, rightStr)
 		}
 		if resT != nil && (resT.IsInteger() || resT.Kind == sema.Char || resT.Kind == sema.Bitset) {
 			switch x.Op {
 			case syntax.SHL, syntax.SHR, syntax.AMP, syntax.PIPE, syntax.CARET,
-				syntax.PLUS, syntax.MINUS, syntax.STAR, syntax.PERCENT:
+				syntax.PLUS, syntax.MINUS, syntax.STAR, syntax.SLASH, syntax.PERCENT:
 				return maskInt(exprStr, resT, bigExpr)
+			}
+		}
+		if resT != nil && resT.Kind == sema.Float {
+			switch x.Op {
+			case syntax.PLUS, syntax.MINUS, syntax.STAR, syntax.SLASH, syntax.PERCENT:
+				return fmt.Sprintf("Math.fround(%s)", exprStr)
 			}
 		}
 		return exprStr
@@ -250,7 +280,18 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		}
 		es := make([]string, len(x.Elems))
 		for i, el := range x.Elems {
-			es[i] = e.emitExpr(el)
+			var elemT *sema.Type
+			if t != nil {
+				switch t.Kind {
+				case sema.Array, sema.Vec:
+					elemT = t.Elem
+				case sema.Struct, sema.Box:
+					if t.StructInfo != nil && i < len(t.StructInfo.Fields) {
+						elemT = t.StructInfo.Fields[i].Type
+					}
+				}
+			}
+			es[i] = e.emitExprAs(el, elemT)
 		}
 		joined := strings.Join(es, ", ")
 		if t != nil && t.Kind == sema.Vec {
@@ -339,7 +380,11 @@ func (e *emitter) emitSyntaxExpr(ex syntax.Expr) string {
 		}
 		return lex
 	case *syntax.FloatLitExpr:
-		return strings.TrimRight(x.Lexeme, "fF")
+		val := strings.TrimRight(x.Lexeme, "fF")
+		if t := e.prog.ExprTypes[ex]; t != nil && t.Kind == sema.Float {
+			return "Math.fround(" + val + ")"
+		}
+		return val
 	case *syntax.CharLitExpr:
 		return fmt.Sprintf("(%s).charCodeAt(0)", x.Lexeme)
 	case *syntax.StringLitExpr:
@@ -422,7 +467,7 @@ func (e *emitter) emitExprAs(ex ir.Expr, dst *sema.Type) string {
 		}
 	}
 	if (dst.Kind == sema.Struct || dst.Kind == sema.Box) &&
-		dst.PkgName != "time" && dst.PkgName != "atomic" && !(dst.PkgName == "conv" && dst.Name == "StrBuf") &&
+		dst.PkgName != "time" && dst.PkgName != "atomic" &&
 		(src.Kind == sema.Struct || src.Kind == sema.Box) {
 		_, isLit := ex.(*ir.CompositeLitExpr)
 		_, isCall := ex.(*ir.CallExpr)
@@ -582,7 +627,10 @@ func emitBigIntLitConv(ex ir.Expr, dst *sema.Type) (string, bool) {
 		return "", false
 	}
 	bigLit := sign + strings.ReplaceAll(lit.Lexeme, "_", "") + "n"
-	if dst.Kind == sema.UI64 || dst.Kind == sema.Bitset {
+	if dst.Kind == sema.Bitset {
+		return fmt.Sprintf("BigInt.asUintN(%d, %s)", dst.Len, bigLit), true
+	}
+	if dst.Kind == sema.UI64 {
 		return fmt.Sprintf("BigInt.asUintN(64, %s)", bigLit), true
 	}
 	return fmt.Sprintf("BigInt.asIntN(64, %s)", bigLit), true
@@ -613,7 +661,13 @@ func emitConversion(expr string, src, dst *sema.Type) string {
 	dstBig, srcBig := isBigIntType(dst), isBigIntType(src)
 	if dstBig && !srcBig {
 		if src.IsFloat() {
-			return fmt.Sprintf("BigInt(Math.trunc(%s))", expr)
+			if dst.Kind == sema.Bitset {
+				return fmt.Sprintf("BigInt.asUintN(%d, rt.karsisFloatToU64(%s))", dst.Len, expr)
+			}
+			if dst.Kind == sema.UI64 {
+				return fmt.Sprintf("rt.karsisFloatToU64(%s)", expr)
+			}
+			return fmt.Sprintf("rt.karsisFloatToI64(%s)", expr)
 		}
 		if src.Kind == sema.Bool {
 			return fmt.Sprintf("(%s ? 1n : 0n)", expr)
@@ -621,7 +675,10 @@ func emitConversion(expr string, src, dst *sema.Type) string {
 		return tsMaskInt(fmt.Sprintf("BigInt(%s)", expr), dst)
 	}
 	if dstBig && srcBig {
-		if (dst.Kind == sema.UI64 || dst.Kind == sema.Bitset) && src.Kind == sema.I64 {
+		if dst.Kind == sema.Bitset && src.Kind == sema.I64 {
+			return fmt.Sprintf("BigInt.asUintN(%d, %s)", dst.Len, expr)
+		}
+		if dst.Kind == sema.UI64 && src.Kind == sema.I64 {
 			return fmt.Sprintf("BigInt.asUintN(64, %s)", expr)
 		}
 		if dst.Kind == sema.I64 && src.Kind == sema.UI64 {
@@ -637,10 +694,12 @@ func emitConversion(expr string, src, dst *sema.Type) string {
 	}
 	if dst.IsFloat() {
 		if srcBig {
-			return fmt.Sprintf("Number(%s)", expr)
+			expr = fmt.Sprintf("Number(%s)", expr)
+		} else if src.Kind == sema.Bool {
+			expr = fmt.Sprintf("(%s ? 1 : 0)", expr)
 		}
-		if src.Kind == sema.Bool {
-			return fmt.Sprintf("(%s ? 1 : 0)", expr)
+		if dst.Kind == sema.Float {
+			return fmt.Sprintf("Math.fround(%s)", expr)
 		}
 		return expr
 	}
@@ -813,7 +872,11 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 	}
 	switch spec.kind {
 	case stdFwd:
-		return fmt.Sprintf("%s(%s)", spec.fn, argStr)
+		out := fmt.Sprintf("%s(%s)", spec.fn, argStr)
+		if pkg == "math" && call.Type() != nil && call.Type().Kind == sema.Float {
+			return fmt.Sprintf("Math.fround(%s)", out)
+		}
+		return out
 	case stdConst:
 		return spec.fn
 	case stdBigOrMath:
@@ -836,10 +899,14 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 		}
 		mask, op := bw-1, "<<"
 		if isBigIntType(t) {
+			lhs := args[0]
 			if spec.fn == "shr" {
 				op = ">>"
+				if t.Kind == sema.UI64 || (t.Kind == sema.Bitset && t.Len <= 64) {
+					lhs = fmt.Sprintf("BigInt.asUintN(64, %s)", lhs)
+				}
 			}
-			return tsMaskIntFromBig(fmt.Sprintf("((%s) %s (BigInt(%s) & %dn))", args[0], op, args[1], mask), t)
+			return tsMaskIntFromBig(fmt.Sprintf("((%s) %s (BigInt(%s) & %dn))", lhs, op, args[1], mask), t)
 		}
 		if spec.fn == "shr" {
 			op = ">>>"
@@ -875,6 +942,9 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 			lo, hi := tsIntBounds(t)
 			return fmt.Sprintf("rt.karsisConvParse(%s, %t, %t, %t, %s, %s)", argStr, isBool, isFloat, isBig, lo, hi)
 		}
+		if t != nil && t.Kind == sema.Float {
+			return fmt.Sprintf("rt.karsisConvParse(%s, %t, %t, %t, -3.4028234663852886e+38, 3.4028234663852886e+38)", argStr, isBool, isFloat, isBig)
+		}
 		return fmt.Sprintf("rt.karsisConvParse(%s, %t, %t, %t)", argStr, isBool, isFloat, isBig)
 	case "time.from":
 		unit := "1"
@@ -890,7 +960,11 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 		}
 		fallthrough
 	case "math.fclamp":
-		return fmt.Sprintf("Math.min(Math.max(%s, %s), %s)", args[0], args[1], args[2])
+		out := fmt.Sprintf("Math.min(Math.max(%s, %s), %s)", args[0], args[1], args[2])
+		if call.Type() != nil && call.Type().Kind == sema.Float {
+			return fmt.Sprintf("Math.fround(%s)", out)
+		}
+		return out
 	case "ct.select":
 		return fmt.Sprintf("(%s ? %s : %s)", args[0], args[1], args[2])
 	case "ct.not":
@@ -959,9 +1033,6 @@ func bigIntMask(bits int, signed bool, expr string) string {
 
 func tsMaskIntFromBig(expr string, t *sema.Type) string {
 	bits, signed, big := intMaskSpec(t)
-	if bits > 64 {
-		bits = 64
-	}
 	wrapped := bigIntMask(bits, signed, expr)
 	if big {
 		return wrapped

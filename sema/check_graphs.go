@@ -24,13 +24,9 @@ func collectExprIdents(e syntax.Expr) map[string]bool {
 
 func collectExprAddrTakenVars(e syntax.Expr, out map[string]bool) {
 	syntax.WalkExpr(e, func(n syntax.Expr) bool {
-		if ex, ok := n.(*syntax.CallExpr); ok {
-			for _, arg := range ex.Args {
-				if un, ok := arg.Expr.(*syntax.UnaryExpr); ok && un.Op == syntax.AMP {
-					if id, ok := un.Operand.(*syntax.IdentExpr); ok {
-						out[id.Name] = true
-					}
-				}
+		if un, ok := n.(*syntax.UnaryExpr); ok && un.Op == syntax.AMP {
+			if id, ok := unwrapAccessRoot(un.Operand).(*syntax.IdentExpr); ok {
+				out[id.Name] = true
 			}
 		}
 		return true
@@ -63,14 +59,43 @@ func collectStmtModifiedVars(st syntax.Stmt) map[string]bool {
 		switch s := n.(type) {
 		case *syntax.AssignStmt:
 			for _, lhs := range s.LHS {
-				if id, ok := lhs.(*syntax.IdentExpr); ok {
+				root := unwrapAccessRoot(lhs)
+				if id, ok := root.(*syntax.IdentExpr); ok {
 					out[id.Name] = true
+				} else if _, ok := root.(*syntax.ThisExpr); ok {
+					out["this"] = true
+					if me, ok := lhs.(*syntax.MemberExpr); ok {
+						out["this."+me.Name] = true
+					}
+				} else if un, ok := root.(*syntax.UnaryExpr); ok && un.Op == syntax.STAR {
+					if id, ok := unwrapAccessRoot(un.Operand).(*syntax.IdentExpr); ok {
+						out[id.Name] = true
+					}
 				}
+				collectExprAddrTakenVars(lhs, out)
 			}
 			collectExprAddrTakenVars(s.RHS, out)
+		case *syntax.VarDeclStmt:
+			collectExprAddrTakenVars(s.Init, out)
+		case *syntax.ShortDeclStmt:
+			collectExprAddrTakenVars(s.Init, out)
+		case *syntax.ReturnStmt:
+			for _, v := range s.Values {
+				collectExprAddrTakenVars(v, out)
+			}
 		case *syntax.IncDecStmt:
-			if id, ok := unwrapAccessRoot(s.Target).(*syntax.IdentExpr); ok {
+			root := unwrapAccessRoot(s.Target)
+			if id, ok := root.(*syntax.IdentExpr); ok {
 				out[id.Name] = true
+			} else if _, ok := root.(*syntax.ThisExpr); ok {
+				out["this"] = true
+				if me, ok := s.Target.(*syntax.MemberExpr); ok {
+					out["this."+me.Name] = true
+				}
+			} else if un, ok := root.(*syntax.UnaryExpr); ok && un.Op == syntax.STAR {
+				if id, ok := unwrapAccessRoot(un.Operand).(*syntax.IdentExpr); ok {
+					out[id.Name] = true
+				}
 			}
 		case *syntax.ExprStmt:
 			collectExprAddrTakenVars(s.Expr, out)
@@ -266,6 +291,8 @@ func (c *Checker) collectCalledNamesWithSelf(structName string, stmts []syntax.S
 				} else if me, ok := ex.Callee.(*syntax.MemberExpr); ok && structName != "" {
 					if tid, ok := me.Target.(*syntax.IdentExpr); ok && (tid.Name == "self" || tid.Name == structName) {
 						out[structName+"."+me.Name] = true
+					} else if _, ok := me.Target.(*syntax.ThisExpr); ok {
+						out[structName+"."+me.Name] = true
 					}
 				}
 			}
@@ -396,7 +423,8 @@ func (c *Checker) checkCallGraphDAG() {
 }
 
 func stepGoesWrongWay(effOp syntax.Kind, deltaSign int) bool {
-	return ((effOp == syntax.LT || effOp == syntax.LE) && deltaSign < 0) ||
+	return deltaSign == 0 ||
+		((effOp == syntax.LT || effOp == syntax.LE) && deltaSign < 0) ||
 		((effOp == syntax.GT || effOp == syntax.GE) && deltaSign > 0)
 }
 
@@ -443,6 +471,7 @@ func (c *Checker) checkForBodyContradiction(body syntax.Stmt, loopVar, boundVar 
 					c.err(s.Pos, "VRA: loop body mutates loop bound variable %q)", boundVar)
 				}
 			}
+			checkAddrInExpr(s.Target, loopVar, boundVar, c)
 		case *syntax.AssignStmt:
 			for _, lhs := range s.LHS {
 				if id, ok := lhs.(*syntax.IdentExpr); ok {
@@ -465,8 +494,19 @@ func (c *Checker) checkForBodyContradiction(body syntax.Stmt, loopVar, boundVar 
 						c.err(s.Pos, "VRA: loop body mutates loop bound variable %q)", boundVar)
 					}
 				}
+				checkAddrInExpr(lhs, loopVar, boundVar, c)
 			}
 			checkAddrInExpr(s.RHS, loopVar, boundVar, c)
+		case *syntax.ReturnStmt:
+			for _, v := range s.Values {
+				checkAddrInExpr(v, loopVar, boundVar, c)
+			}
+		case *syntax.IfStmt:
+			checkAddrInExpr(s.Cond, loopVar, boundVar, c)
+		case *syntax.SwitchStmt:
+			checkAddrInExpr(s.Tag, loopVar, boundVar, c)
+		case *syntax.ForStmt:
+			checkAddrInExpr(s.Cond, loopVar, boundVar, c)
 		case *syntax.ExprStmt:
 			checkAddrInExpr(s.Expr, loopVar, boundVar, c)
 		case *syntax.VarDeclStmt:
@@ -513,17 +553,101 @@ func stepMakesProgress(effOp syntax.Kind, step *big.Int) bool {
 	return step.Sign() != 0 && !stepGoesWrongWay(effOp, step.Sign())
 }
 
+func isDivOrShrBy2(e syntax.Expr) (syntax.Expr, bool) {
+	be, ok := e.(*syntax.BinaryExpr)
+	if !ok {
+		return nil, false
+	}
+	if be.Op == syntax.SLASH || be.Op == syntax.SHR {
+		if il, ok := be.Right.(*syntax.IntLitExpr); ok {
+			v := parseIntLiteral(il.Lexeme)
+			if v != nil && ((be.Op == syntax.SLASH && v.Cmp(big.NewInt(2)) == 0) || (be.Op == syntax.SHR && v.Cmp(big.NewInt(1)) == 0)) {
+				return be.Left, true
+			}
+		}
+	}
+	return nil, false
+}
+
+func isIdentNamed(e syntax.Expr, name string) bool {
+	id, ok := e.(*syntax.IdentExpr)
+	return ok && id.Name == name
+}
+
+func isMidpointExpr(e syntax.Expr, loopVar, boundVar string) bool {
+	if loopVar == "" || boundVar == "" {
+		return false
+	}
+	// Pattern: (lo + hi) / 2  or  (hi + lo) / 2
+	if inner, ok := isDivOrShrBy2(e); ok {
+		if be, ok := inner.(*syntax.BinaryExpr); ok && be.Op == syntax.PLUS {
+			return (isIdentNamed(be.Left, loopVar) && isIdentNamed(be.Right, boundVar)) ||
+				(isIdentNamed(be.Left, boundVar) && isIdentNamed(be.Right, loopVar))
+		}
+	}
+	// Pattern: lo + (hi - lo) / 2  or  (hi - lo) / 2 + lo
+	if be, ok := e.(*syntax.BinaryExpr); ok && be.Op == syntax.PLUS {
+		checkHalf := func(half syntax.Expr) bool {
+			inner, ok := isDivOrShrBy2(half)
+			if !ok {
+				return false
+			}
+			diff, ok := inner.(*syntax.BinaryExpr)
+			return ok && diff.Op == syntax.MINUS &&
+				isIdentNamed(diff.Left, boundVar) && isIdentNamed(diff.Right, loopVar)
+		}
+		return (isIdentNamed(be.Left, loopVar) && checkHalf(be.Right)) ||
+			(checkHalf(be.Left) && isIdentNamed(be.Right, loopVar))
+	}
+	return false
+}
+
 // bodyHasValidProgress checks whether a loop body (with s.Post == nil) has at least one
 // update to loopVar that is not strictly wrong-direction or a zero-step.
-// Preserves binary-search patterns like `lo = mid + 1` / `hi = mid`.
+// Preserves binary-search patterns like `lo = mid + 1` / `hi = mid - 1`.
 func bodyHasValidProgress(st syntax.Stmt, loopVar, boundVar string, effOp syntax.Kind) bool {
+	return bodyHasValidProgressWithMid(st, loopVar, boundVar, effOp, false)
+}
+
+func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp syntax.Kind, allowMidBoundAssign bool) bool {
+	midpointVars := make(map[string]bool)
+	walkStmt(st, func(n syntax.Stmt) bool {
+		switch s := n.(type) {
+		case *syntax.VarDeclStmt:
+			if isMidpointExpr(s.Init, loopVar, boundVar) {
+				midpointVars[s.Name] = true
+			}
+		case *syntax.ShortDeclStmt:
+			if len(s.Names) == 1 && isMidpointExpr(s.Init, loopVar, boundVar) {
+				midpointVars[s.Names[0]] = true
+			}
+		}
+		return true
+	})
+	if len(midpointVars) > 0 {
+		// Invalidate any midpoint var that is reassigned in the loop body.
+		walkStmt(st, func(n syntax.Stmt) bool {
+			if asgn, ok := n.(*syntax.AssignStmt); ok {
+				for _, lhs := range asgn.LHS {
+					if id, ok := lhs.(*syntax.IdentExpr); ok {
+						delete(midpointVars, id.Name)
+					}
+				}
+			} else if inc, ok := n.(*syntax.IncDecStmt); ok {
+				if id, ok := inc.Target.(*syntax.IdentExpr); ok {
+					delete(midpointVars, id.Name)
+				}
+			}
+			return true
+		})
+	}
 	hasUpdate := false
 	isGoodAssign := func(s *syntax.AssignStmt) bool {
 		if len(s.LHS) != 1 {
 			for _, lhs := range s.LHS {
 				if id, ok := lhs.(*syntax.IdentExpr); ok && id.Name == loopVar {
 					hasUpdate = true
-					return true
+					return false
 				}
 			}
 			return false
@@ -534,7 +658,23 @@ func bodyHasValidProgress(st syntax.Stmt, loopVar, boundVar string, effOp syntax
 		}
 		if boundVar != "" && id.Name == boundVar && !isConstExprSyntax(s.RHS) {
 			hasUpdate = true
-			return true
+			if s.Op == syntax.ASSIGN {
+				if rid, ok := s.RHS.(*syntax.IdentExpr); ok && midpointVars[rid.Name] {
+					return effOp == syntax.LT && allowMidBoundAssign
+				}
+				if isMidpointExpr(s.RHS, loopVar, boundVar) {
+					return effOp == syntax.LT && allowMidBoundAssign
+				}
+				if rbe, ok := s.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
+					if rid, ok := rbe.Left.(*syntax.IdentExpr); ok && midpointVars[rid.Name] {
+						if step, hasStep := signedIntLitStep(rbe.Right, rbe.Op == syntax.MINUS); hasStep {
+							return ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() < 0) ||
+								((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() > 0)
+						}
+					}
+				}
+			}
+			return false
 		}
 		if id.Name != loopVar {
 			return false
@@ -544,7 +684,7 @@ func bodyHasValidProgress(st syntax.Stmt, loopVar, boundVar string, effOp syntax
 			if step, ok := signedIntLitStep(s.RHS, s.Op == syntax.MINUS_EQ); ok {
 				return stepMakesProgress(effOp, step)
 			}
-			return true
+			return false
 		}
 		if s.Op != syntax.ASSIGN || isConstExprSyntax(s.RHS) {
 			return false
@@ -559,7 +699,7 @@ func bodyHasValidProgress(st syntax.Stmt, loopVar, boundVar string, effOp syntax
 					// Non-constant delta `i = i + d` is not guaranteed progress.
 					return hasStep && stepMakesProgress(effOp, step)
 				}
-				if boundVar != "" && hasStep {
+				if boundVar != "" && midpointVars[rid.Name] && hasStep {
 					return ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() > 0) ||
 						((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() < 0)
 				}
@@ -567,40 +707,42 @@ func bodyHasValidProgress(st syntax.Stmt, loopVar, boundVar string, effOp syntax
 		}
 		return false
 	}
-	var stmtProgresses func(syntax.Stmt) bool
-	anyProgresses := func(stmts []syntax.Stmt) bool {
+	var stmtProgresses func(syntax.Stmt, bool) bool
+	anyProgresses := func(stmts []syntax.Stmt, inSwitch bool) bool {
 		for _, sub := range stmts {
-			if stmtProgresses(sub) {
+			if stmtProgresses(sub, inSwitch) {
 				return true
 			}
 		}
 		return false
 	}
-	stmtProgresses = func(n syntax.Stmt) bool {
+	stmtProgresses = func(n syntax.Stmt, inSwitch bool) bool {
 		if n == nil {
 			return false
 		}
 		switch s := n.(type) {
-		case *syntax.ReturnStmt, *syntax.BreakStmt:
+		case *syntax.ReturnStmt:
 			return true
+		case *syntax.BreakStmt:
+			return !inSwitch
 		case *syntax.BlockStmt:
-			return anyProgresses(s.Stmts)
+			return anyProgresses(s.Stmts, inSwitch)
 		case *syntax.IfStmt:
 			if s.Else == nil {
 				// Record any updates inside then-branch so wrong-direction updates are still seen.
-				_ = stmtProgresses(s.Then)
+				_ = stmtProgresses(s.Then, inSwitch)
 				return false
 			}
-			t := stmtProgresses(s.Then)
-			e := stmtProgresses(s.Else)
+			t := stmtProgresses(s.Then, inSwitch)
+			e := stmtProgresses(s.Else, inSwitch)
 			return t && e
 		case *syntax.SwitchStmt:
 			if s.Default == nil {
 				return false
 			}
-			all := anyProgresses(s.Default.Stmts)
+			all := anyProgresses(s.Default.Stmts, true)
 			for _, cc := range s.Cases {
-				all = all && anyProgresses(cc.Stmts)
+				all = all && anyProgresses(cc.Stmts, true)
 			}
 			return all
 		case *syntax.ForStmt, *syntax.ForRangeStmt, *syntax.LoopStmt:
@@ -621,6 +763,6 @@ func bodyHasValidProgress(st syntax.Stmt, loopVar, boundVar string, effOp syntax
 		}
 		return false
 	}
-	good := stmtProgresses(st)
+	good := stmtProgresses(st, false)
 	return hasUpdate && good
 }

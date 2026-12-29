@@ -178,11 +178,13 @@ func Run(opts Options) (*Result, error) {
 	res.Mode = effectiveMode
 	// ---- Multi-package project mode (--mode=app|lib) -----------------------
 	if effectiveMode == "app" || effectiveMode == "lib" {
-		projectRoot := opts.Input
 		rootPkgDir := opts.Input
 		if !info.IsDir() {
 			rootPkgDir = filepath.Dir(opts.Input)
-			projectRoot = rootPkgDir
+		}
+		projectRoot := rootPkgDir
+		if foundRoot, ok := FindProjectRoot(rootPkgDir); ok {
+			projectRoot = foundRoot
 		}
 
 		modInfo, modFound, err := ParseKarsisMod(projectRoot)
@@ -191,7 +193,7 @@ func Run(opts Options) (*Result, error) {
 		}
 		if effectiveMode == "lib" {
 			if !modFound || modInfo.Name == "" {
-				return nil, fmt.Errorf("--mode=lib requires karsis.mod with a valid 'name' directive)")
+				return nil, fmt.Errorf("--mode=lib requires karsis.mod with a valid 'name' directive")
 			}
 			if libPref == "" {
 				libPref = mangleLibPrefix(modInfo.Name)
@@ -205,14 +207,25 @@ func Run(opts Options) (*Result, error) {
 		}
 
 		loader := NewPkgLoader(projectRoot, effectiveMode, libPref, opts.Metal, opts.MaxStreams, opts.Hardened, true)
-		loader.DiagBag = &res.DiagBag
-		rootPkgName := "main"
-		if modFound && modInfo.Name != "" && effectiveMode == "lib" {
-			rootPkgName = modInfo.Name
-		} else if base := filepath.Base(rootPkgDir); base != "." && base != "/" {
-			rootPkgName = base
+		if rootPkgDir != projectRoot {
+			loader.LocalRoot = rootPkgDir
 		}
-		if err := loader.LoadDir(rootPkgDir, rootPkgName, rootPkgName); err != nil {
+		loader.DiagBag = &res.DiagBag
+		absPkg, _ := filepath.Abs(rootPkgDir)
+		rel, rErr := filepath.Rel(projectRoot, absPkg)
+		rootImpKey := "main"
+		rootPkgName := "main"
+		if rErr == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			rootImpKey = filepath.ToSlash(rel)
+			rootPkgName = filepath.Base(absPkg)
+		} else if modFound && modInfo.Name != "" && effectiveMode == "lib" {
+			rootPkgName = modInfo.Name
+			rootImpKey = modInfo.Name
+			if isDir(filepath.Join(rootPkgDir, modInfo.Name)) {
+				rootImpKey = "__root__"
+			}
+		}
+		if err := loader.LoadDir(rootPkgDir, rootImpKey, rootPkgName); err != nil {
 			return diagErr(err)
 		}
 

@@ -21,6 +21,7 @@ type parserTok struct {
 // PkgLoader loads and checks a package DAG (reusable by karsis, linters, and LSP).
 type PkgLoader struct {
 	ProjectRoot string
+	LocalRoot   string // optional secondary local import root (e.g. legacy karsis/code subdir)
 	Mode        string
 	LibPref     string
 	Metal       bool
@@ -72,13 +73,38 @@ func reportErr(bag *diag.Bag, category string, pos syntax.Pos, msg string) {
 	})
 }
 
+func isStrictlyInside(root, target string) bool {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return false
+	}
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(absRoot, absTarget)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return true
+}
+
 func (l *PkgLoader) resolveImportDir(impPath string) (string, error) {
 	if sema.IsStdModuleName(impPath) {
 		return "", nil
 	}
+	if !isValidModulePath(impPath) {
+		return "", fmt.Errorf("error: invalid import path %q", impPath)
+	}
+	if impPath == "deps" || strings.HasPrefix(impPath, "deps/") {
+		return "", fmt.Errorf("error: import path %q must not start with \"deps/\" (import the module path directly)", impPath)
+	}
 	rel := filepath.FromSlash(impPath)
 	localCand := filepath.Join(l.ProjectRoot, rel)
 	depsCand := filepath.Join(l.ProjectRoot, "deps", rel)
+	if !isStrictlyInside(l.ProjectRoot, localCand) || !isStrictlyInside(filepath.Join(l.ProjectRoot, "deps"), depsCand) {
+		return "", fmt.Errorf("error: import path %q escapes project root", impPath)
+	}
 
 	localOK := isDir(localCand)
 	depsOK := isDir(depsCand)
@@ -90,6 +116,12 @@ func (l *PkgLoader) resolveImportDir(impPath string) (string, error) {
 	}
 	if depsOK {
 		return depsCand, nil
+	}
+	if l.LocalRoot != "" && l.LocalRoot != l.ProjectRoot {
+		altCand := filepath.Join(l.LocalRoot, rel)
+		if isStrictlyInside(l.ProjectRoot, altCand) && isDir(altCand) {
+			return altCand, nil
+		}
 	}
 	return "", fmt.Errorf("error: cannot locate imported package %q under %s", impPath, l.ProjectRoot)
 }
@@ -326,6 +358,9 @@ func CheckPath(path string, metal bool) (*CheckResult, error) {
 	res := &CheckResult{}
 	if projRoot, ok := FindProjectRoot(pkgDir); ok {
 		loader := NewPkgLoader(projRoot, "app", "", metal, 0, false, true)
+		if pkgDir != projRoot {
+			loader.LocalRoot = pkgDir
+		}
 		bag := &diag.Bag{}
 		loader.DiagBag = bag
 

@@ -49,7 +49,9 @@ K_SYM(KARSIS_SCRUB_REGS):
     mov x15, xzr
     mov x16, xzr
     mov x17, xzr
+#if !defined(__APPLE__)
     mov x18, xzr
+#endif
     movi v0.16b, #0
     movi v1.16b, #0
     movi v2.16b, #0
@@ -100,7 +102,11 @@ K_TYPE(KARSIS_SCRUB_AND_TRAP)
 K_SYM(KARSIS_SCRUB_AND_TRAP):
 #if !defined(KARSIS_METAL)
 #if defined(__APPLE__)
-    mov x0, #-1
+    adrp x0, K_SYM(KARSIS_SP_LOW)@TLVPPAGE
+    ldr x0, [x0, K_SYM(KARSIS_SP_LOW)@TLVPPAGEOFF]
+    ldr x8, [x0]
+    blr x8
+    ldr x0, [x0]
 #else
     mrs x1, tpidr_el0
     add x1, x1, :tprel_hi12:KARSIS_SP_LOW

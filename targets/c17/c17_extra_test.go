@@ -684,16 +684,26 @@ public:
 
 int testDeferControlFlow() {
     int trace = 0
-    defer { trace = trace * 10 + 1 }
+    defer {
+        if trace >= 0 && trace <= 1000000 {
+            trace = trace * 10 + 1
+        }
+    }
     for int i = 0; i < 4; i += 1 {
-        defer { trace = trace * 10 + 2 }
+        defer {
+            if trace >= 0 && trace <= 1000000 {
+                trace = trace * 10 + 2
+            }
+        }
         if i == 0 {
             continue
         }
         if i == 2 {
             break
         }
-        trace = trace * 10 + 9
+        if trace >= 0 && trace <= 1000000 {
+            trace = trace * 10 + 9
+        }
     }
     return trace
 }

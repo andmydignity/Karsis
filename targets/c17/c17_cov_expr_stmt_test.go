@@ -52,11 +52,11 @@ int main() {
     [4](secret ui32) sa = [4](secret ui32){1, 2, 3, 4}
     [4](secret ui64) su = [4](secret ui64){1, 2, 3, 4}
     bool r1 = 0 < sa < 100
-    bool r2 = sa <= 90
-    bool r3 = sa > 1
-    bool r4 = sa >= 0
-    bool r5 = su < 500
-    if r1 && r2 && r3 && r4 && r5 {
+    secret bool r2 = sa <= 90
+    secret bool r3 = sa > 1
+    secret bool r4 = sa >= 0
+    secret bool r5 = su < 500
+    if r1 && declassify(r2) && declassify(r3) && declassify(r4) && declassify(r5) {
         return 0
     }
     return 1

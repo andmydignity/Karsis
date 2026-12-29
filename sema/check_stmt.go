@@ -137,7 +137,7 @@ func (c *Checker) checkFnBlock(fb syntax.FnBlock, sc *scope, rets []ReturnInfo, 
 		}
 	}
 	if fallthroughExit && c.vraState != nil && !c.vraState.Bot {
-		c.checkScopeDefersImpl(sc, rets, typeEnv, false, false, false)
+		c.checkScopeDefers(sc, nil, rets, typeEnv, false, false, false, true)
 		for _, cc := range fb.Contracts {
 			if cc.Kind == syntax.ENSURE {
 				for _, cl := range cc.Clauses {
@@ -575,6 +575,14 @@ func (c *Checker) checkVarDecl(pos syntax.Pos, names []string, explicitType synt
 			c.recordAdditiveDiff(name, init)
 			c.recordCallBounds(name, init)
 			c.recordBorrow(name, init, t, isImmut, pos, sc)
+			if containsPtrOrViewType(t) {
+				if srcName, noEsc := isNoEscapePtrExpr(init, sc); noEsc {
+					if sb := sc.lookup(srcName); sb != nil {
+						b.NoEscape = true
+						b.NoEscapeScope = sb.NoEscapeScope
+					}
+				}
+			}
 		} else {
 			c.vraState.SetVar(name, NewVarState(t))
 		}
@@ -641,6 +649,26 @@ func (c *Checker) checkAssignStmt(s *syntax.AssignStmt, sc *scope, typeEnv map[s
 		if s.Op == syntax.ASSIGN {
 			if !c.assignableExpr(s.RHS, rt, lt) {
 				c.err(s.Pos, "cannot assign %s to %s", rt, lt)
+			}
+			if containsPtrOrViewType(lt) {
+				if srcName, noEsc := isNoEscapePtrExpr(s.RHS, sc); noEsc {
+					if sb := sc.lookup(srcName); sb != nil && sb.NoEscapeScope != nil {
+						root := unwrapAccessRoot(lhs)
+						escapes := false
+						if rid, ok := root.(*syntax.IdentExpr); ok {
+							if _, declSc := sc.lookupWithScope(rid.Name); declSc == nil || !scopeContains(sb.NoEscapeScope, declSc) {
+								escapes = true
+							}
+						} else if _, isThis := root.(*syntax.ThisExpr); isThis {
+							escapes = true
+						} else {
+							escapes = true
+						}
+						if escapes {
+							c.err(s.Pos, "with/tryWith element pointer %q cannot escape its guard scope", srcName)
+						}
+					}
+				}
 			}
 		} else if single {
 			if binOp, isCompound := compoundToBinaryOp(s.Op); isCompound {
@@ -818,7 +846,7 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 			c.checkStmt(sub, inner, rets, typeEnv)
 		}
 		if len(s.Stmts) == 0 || !blockAlwaysExits(s.Stmts[len(s.Stmts)-1]) {
-			c.checkScopeDefersImpl(inner, rets, typeEnv, false, false, false)
+			c.checkScopeDefers(inner, nil, rets, typeEnv, false, false, false, true)
 		}
 		c.checkUnusedVars(inner)
 	case *syntax.LocalTypeAliasStmt:
@@ -954,7 +982,7 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 			for _, sub := range stmts {
 				c.checkStmt(sub, aScope, rets, typeEnv)
 			}
-			c.checkScopeDefersImpl(aScope, rets, typeEnv, false, false, false)
+			c.checkScopeDefers(aScope, nil, rets, typeEnv, false, false, false, true)
 			c.checkUnusedVars(aScope)
 			if len(stmts) == 0 || !blockAlwaysReturns(stmts[len(stmts)-1]) {
 				joined = joined.Join(c.vraState)
@@ -1085,7 +1113,12 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 			if s.Cond != nil {
 				c.vraRefineCond(c.vraState, s.Cond, false)
 			}
+			var contStates []*State
+			lScope.continueStates = &contStates
 			c.checkStmt(s.Body, lScope, rets, typeEnv)
+			for _, cs := range contStates {
+				c.vraState = c.vraState.Join(cs)
+			}
 			if s.Post != nil {
 				c.checkStmt(s.Post, lScope, rets, typeEnv)
 			}
@@ -1093,6 +1126,7 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 		// Restore diagnostics and run authoritative pass at converged header state
 		var breakStates []*State
 		lScope.breakStates = &breakStates
+		lScope.continueStates = nil
 		c.vraState = header.Clone()
 		checkForCond()
 		if s.Cond != nil {
@@ -1284,11 +1318,17 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 			}
 		}
 		header = c.runLoopFixpoint(header, 8, false, collectLoopThresholds(s.Body), func() {
+			var contStates []*State
+			lScope.continueStates = &contStates
 			c.checkStmt(s.Body, lScope, rets, typeEnv)
+			for _, cs := range contStates {
+				c.vraState = c.vraState.Join(cs)
+			}
 		})
 		// Run authoritative pass at converged header state
 		var breakStates []*State
 		lScope.breakStates = &breakStates
+		lScope.continueStates = nil
 		c.vraState = header.Clone()
 		c.checkStmt(s.Body, lScope, rets, typeEnv)
 		// Post-loop exit state: join converged header with break edges
@@ -1307,10 +1347,16 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 		lScope.breakStates = nil
 		preLoop := c.vraState.Clone()
 		header := c.runLoopFixpoint(preLoop, 6, false, collectLoopThresholds(s.Body), func() {
+			var contStates []*State
+			lScope.continueStates = &contStates
 			c.checkStmt(s.Body, lScope, rets, typeEnv)
+			for _, cs := range contStates {
+				c.vraState = c.vraState.Join(cs)
+			}
 		})
 		var breakStates []*State
 		lScope.breakStates = &breakStates
+		lScope.continueStates = nil
 		c.vraState = header.Clone()
 		c.checkStmt(s.Body, lScope, rets, typeEnv)
 		// Exit state of `loop` is solely the join of break edges (no natural fallthrough).
@@ -1405,6 +1451,11 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 				if hint != nil && !c.assignableExpr(v, t, hint) {
 					c.err(v.GetPos(), "cannot return %s as %s", t, hint)
 				}
+				if containsPtrOrViewType(hint) || containsPtrOrViewType(t) {
+					if srcName, noEsc := isNoEscapePtrExpr(v, sc); noEsc {
+						c.err(v.GetPos(), "with/tryWith element pointer %q cannot escape its guard scope", srcName)
+					}
+				}
 			}
 		}
 		// Run return-value binding, then active defers (keeping their VRA effects),
@@ -1481,8 +1532,10 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 			if errMsg != "" {
 				c.err(s.Pos, "%s", errMsg)
 			} else if target.breakStates != nil && c.vraState != nil && !c.vraState.Bot {
-				c.checkScopeDefersToTarget(sc, target, rets, typeEnv)
+				saved := c.vraState.Clone()
+				c.checkScopeDefers(sc, target, rets, typeEnv, false, false, false, true)
 				*target.breakStates = append(*target.breakStates, c.vraState.Clone())
+				c.vraState = saved
 			}
 		} else if !sc.isLoop && !sc.inSwitch {
 			if sc.isDefer {
@@ -1491,16 +1544,23 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 				c.err(s.Pos, "break statement outside loop or switch")
 			}
 		} else if sc.breakStates != nil && c.vraState != nil && !c.vraState.Bot {
-			c.checkScopeDefersImpl(sc, rets, typeEnv, true, true, false)
+			saved := c.vraState.Clone()
+			c.checkScopeDefers(sc, nil, rets, typeEnv, true, true, false, true)
 			*sc.breakStates = append(*sc.breakStates, c.vraState.Clone())
+			c.vraState = saved
 		}
 	case *syntax.ContinueStmt:
 		if s.Label != "" {
 			target, errMsg := resolveLoopLabel(sc, s.Label, "continue")
 			if errMsg != "" {
 				c.err(s.Pos, "%s", errMsg)
-			} else {
-				c.checkScopeDefersToTarget(sc, target, rets, typeEnv)
+			} else if c.vraState != nil && !c.vraState.Bot {
+				saved := c.vraState.Clone()
+				c.checkScopeDefers(sc, target, rets, typeEnv, false, false, false, true)
+				if target.continueStates != nil {
+					*target.continueStates = append(*target.continueStates, c.vraState.Clone())
+				}
+				c.vraState = saved
 			}
 		} else if !sc.isLoop {
 			if sc.isDefer {
@@ -1508,8 +1568,13 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 			} else {
 				c.err(s.Pos, "continue statement outside loop")
 			}
-		} else {
-			c.checkScopeDefersImpl(sc, rets, typeEnv, true, false, false)
+		} else if c.vraState != nil && !c.vraState.Bot {
+			saved := c.vraState.Clone()
+			c.checkScopeDefers(sc, nil, rets, typeEnv, true, false, false, true)
+			if sc.continueStates != nil {
+				*sc.continueStates = append(*sc.continueStates, c.vraState.Clone())
+			}
+			c.vraState = saved
 		}
 	case *syntax.ExprStmt:
 		ts := c.checkExprMulti(s.Expr, sc, nil, typeEnv)
@@ -1600,11 +1665,11 @@ func (c *Checker) dedupErrorsSince(prevLen int) {
 }
 
 func (c *Checker) checkScopeDefersToTarget(sc, target *scope, rets []ReturnInfo, typeEnv map[string]GenArg) {
-	c.checkScopeDefers(sc, target, rets, typeEnv, false, false, false, false)
+	c.checkScopeDefers(sc, target, rets, typeEnv, false, false, false, true)
 }
 
 func (c *Checker) checkScopeDefersImpl(sc *scope, rets []ReturnInfo, typeEnv map[string]GenArg, walkToLoop, walkToSwitch, walkToFunc bool) {
-	c.checkScopeDefers(sc, nil, rets, typeEnv, walkToLoop, walkToSwitch, walkToFunc, false)
+	c.checkScopeDefers(sc, nil, rets, typeEnv, walkToLoop, walkToSwitch, walkToFunc, true)
 }
 
 func (c *Checker) checkScopeDefers(sc, target *scope, rets []ReturnInfo, typeEnv map[string]GenArg, walkToLoop, walkToSwitch, walkToFunc, applyState bool) {
@@ -1800,7 +1865,10 @@ func (c *Checker) checkWithLike(pos syntax.Pos, receiver, handle syntax.Expr, va
 		} else if handle == nil {
 			c.err(pos, "with statement on slot[T] requires a slotHandle argument")
 		} else {
-			c.checkExpr(handle, sc, TSlotHandle, typeEnv)
+			ht := c.checkExpr(handle, sc, TSlotHandle, typeEnv)
+			if ht == nil || (ht.Kind != SlotHandle && ht.Kind != Invalid) {
+				c.err(handle.GetPos(), "with statement on slot[T] requires a slotHandle argument, got %s", ht)
+			}
 		}
 		elemT = MakePointer(rt.Elem, isImmut)
 	} else if rt.Kind == Box && rt.PkgPath == EncodePkgPath("std/metal") && (rt.Name == "SpinLock" || rt.Name == "PerCpu") && rt.Elem != nil {
@@ -1827,7 +1895,7 @@ func (c *Checker) checkWithLike(pos syntax.Pos, receiver, handle syntax.Expr, va
 	}
 	wScope := sc.child()
 	wScope.inWith = true
-	wScope.vars[varName] = &varBinding{Name: varName, Type: elemT, Used: true, Pos: pos}
+	wScope.vars[varName] = &varBinding{Name: varName, Type: elemT, Used: true, Pos: pos, NoEscape: true, NoEscapeScope: wScope}
 	if ref, ok := c.extractBorrowRef(receiver, sc); ok && sc.lookup(ref.root) != nil {
 		ref.holder = varName
 		ref.isMut = !isImmut
@@ -1856,6 +1924,91 @@ func (c *Checker) checkWithLike(pos syntax.Pos, receiver, handle syntax.Expr, va
 	} else {
 		c.vraState = afterBody.Join(base)
 	}
+}
+
+func isPtrOrViewType(t *Type) bool {
+	if t == nil {
+		return false
+	}
+	return t.Kind == Pointer || t.Kind == View || (t.Kind == Nullable && t.Elem != nil && t.Elem.Kind == Pointer)
+}
+
+func containsPtrOrViewType(t *Type) bool {
+	return containsPtrOrViewTypeVisited(t, make(map[*Type]bool))
+}
+
+func containsPtrOrViewTypeVisited(t *Type, visited map[*Type]bool) bool {
+	if t == nil || visited[t] {
+		return false
+	}
+	visited[t] = true
+	switch t.Kind {
+	case Pointer, View:
+		return true
+	case Nullable, Array, Vec, Slot:
+		return containsPtrOrViewTypeVisited(t.Elem, visited)
+	case Struct, Box:
+		if t.StructInfo != nil {
+			for _, f := range t.StructInfo.Fields {
+				if containsPtrOrViewTypeVisited(f.Type, visited) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func isNoEscapePtrExpr(e syntax.Expr, sc *scope) (string, bool) {
+	if e == nil || sc == nil {
+		return "", false
+	}
+	for {
+		switch ex := e.(type) {
+		case *syntax.IdentExpr:
+			if b := sc.lookup(ex.Name); b != nil && b.NoEscape {
+				return ex.Name, true
+			}
+			return "", false
+		case *syntax.UnaryExpr:
+			if ex.Op == syntax.AMP || ex.Op == syntax.STAR {
+				e = ex.Operand
+				continue
+			}
+			return "", false
+		case *syntax.MemberExpr:
+			e = ex.Target
+		case *syntax.IndexExpr:
+			e = ex.Target
+		case *syntax.SliceExpr:
+			e = ex.Target
+		case *syntax.ConversionExpr:
+			e = ex.Expr
+		case *syntax.CompositeLitExpr:
+			for _, elem := range ex.Elems {
+				if name, ok := isNoEscapePtrExpr(elem, sc); ok {
+					return name, true
+				}
+			}
+			return "", false
+		default:
+			return "", false
+		}
+	}
+}
+
+func hasDisjunctionInCond(e syntax.Expr) bool {
+	be, ok := e.(*syntax.BinaryExpr)
+	if !ok {
+		return false
+	}
+	if be.Op == syntax.LOR {
+		return true
+	}
+	if be.Op == syntax.LAND {
+		return hasDisjunctionInCond(be.Left) || hasDisjunctionInCond(be.Right)
+	}
+	return false
 }
 
 func flipCmpOp(op syntax.Kind) syntax.Kind {
@@ -1911,6 +2064,10 @@ func (c *Checker) checkForTermination(s *syntax.ForStmt, lScope *scope, typeEnv 
 		c.err(s.Pos, "VRA: cannot prove loop termination (no condition variable advances in loop body/post)")
 		return
 	}
+	if hasDisjunctionInCond(s.Cond) {
+		c.err(s.Pos, "VRA: cannot prove loop termination (disjunction || in loop condition)")
+		return
+	}
 	if s.Post == nil {
 		// Reject bodies that only assign constant values or step wrong-way/zero on condition variables.
 		if !bodyProgressesCondVar(s.Body, condVars) {
@@ -1919,7 +2076,17 @@ func (c *Checker) checkForTermination(s *syntax.ForStmt, lScope *scope, typeEnv 
 		}
 		if be, ok := s.Cond.(*syntax.BinaryExpr); ok {
 			loopVar, boundVar, effOp := extractLoopVarAndOp(be, modVars)
-			if loopVar != "" && !bodyHasValidProgress(s.Body, loopVar, boundVar, effOp) {
+			allowMidBoundAssign := false
+			if effOp == syntax.LT && loopVar != "" && boundVar != "" {
+				if b := lScope.lookup(loopVar); b != nil && b.Type != nil && b.Type.IsUnsignedInt() {
+					allowMidBoundAssign = true
+				} else if c.vraState != nil && !c.vraState.Bot {
+					if vs, ok := c.vraState.Vars[loopVar]; ok && !vs.Iv.Empty && vs.Iv.Lo != nil && vs.Iv.Lo.Sign() >= 0 {
+						allowMidBoundAssign = true
+					}
+				}
+			}
+			if loopVar != "" && !bodyHasValidProgressWithMid(s.Body, loopVar, boundVar, effOp, allowMidBoundAssign) {
 				c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q has no progressing update for %s condition)", loopVar, be.Op)
 			}
 		}
@@ -1927,9 +2094,15 @@ func (c *Checker) checkForTermination(s *syntax.ForStmt, lScope *scope, typeEnv 
 	}
 	condExpr := s.Cond
 	for {
-		if cbe, ok := condExpr.(*syntax.BinaryExpr); ok && cbe.Op == syntax.LAND {
-			condExpr = cbe.Left
-			continue
+		if cbe, ok := condExpr.(*syntax.BinaryExpr); ok {
+			if cbe.Op == syntax.LAND {
+				condExpr = cbe.Left
+				continue
+			}
+			if cbe.Op == syntax.LOR {
+				c.err(s.Pos, "VRA: cannot prove loop termination (disjunction %s in loop condition)", cbe.Op)
+				return
+			}
 		}
 		break
 	}
@@ -1958,7 +2131,7 @@ func (c *Checker) checkForTermination(s *syntax.ForStmt, lScope *scope, typeEnv 
 					if asgn.Op == syntax.MINUS_EQ {
 						step.Neg(step)
 					}
-					c.checkStepDirection(s.Pos, loopVar, be.Op, effOp, step, false)
+					c.checkStepDirection(s.Pos, loopVar, be.Op, effOp, step, true)
 				} else {
 					stepIv := c.vraEval(asgn.RHS).Iv
 					if asgn.Op == syntax.MINUS_EQ {

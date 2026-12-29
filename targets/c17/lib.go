@@ -374,18 +374,26 @@ func (g *generator) emitBoundaryParamCheck(t *sema.Type, vn string) {
 }
 
 func needsBoundaryCheck(t *sema.Type) bool {
-	if t == nil {
+	return needsBoundaryCheckSeen(t, map[*sema.Type]bool{})
+}
+
+func needsBoundaryCheckSeen(t *sema.Type, seen map[*sema.Type]bool) bool {
+	if t == nil || seen[t] {
 		return false
 	}
 	switch t.Kind {
-	case sema.Bool, sema.Enum, sema.Nullable:
+	case sema.Bool, sema.Enum, sema.Nullable, sema.Pointer, sema.View:
 		return true
 	case sema.Array:
-		return needsBoundaryCheck(t.Elem)
+		seen[t] = true
+		defer delete(seen, t)
+		return needsBoundaryCheckSeen(t.Elem, seen)
 	case sema.Struct:
+		seen[t] = true
+		defer delete(seen, t)
 		if t.StructInfo != nil {
 			for _, f := range t.StructInfo.Fields {
-				if f.HasInv || len(f.Invariants) > 0 || needsBoundaryCheck(f.Type) {
+				if f.HasInv || len(f.Invariants) > 0 || needsBoundaryCheckSeen(f.Type, seen) {
 					return true
 				}
 			}
@@ -395,7 +403,11 @@ func needsBoundaryCheck(t *sema.Type) bool {
 }
 
 func (g *generator) emitBoundaryValueCheck(t *sema.Type, expr string) {
-	if t == nil {
+	g.emitBoundaryValueCheckSeen(t, expr, map[*sema.Type]bool{})
+}
+
+func (g *generator) emitBoundaryValueCheckSeen(t *sema.Type, expr string, seen map[*sema.Type]bool) {
+	if t == nil || seen[t] {
 		return
 	}
 	switch t.Kind {
@@ -416,26 +428,70 @@ func (g *generator) emitBoundaryValueCheck(t *sema.Type, expr string) {
 			g.line(&g.bodyBuf, "  if (!(%s)) KARSIS_BOUNDARY_FAIL(); }", strings.Join(conds, " || "))
 		}
 	case sema.Nullable:
+		seen[t] = true
+		defer delete(seen, t)
 		g.line(&g.bodyBuf, "if ((%s).valid > 1u) KARSIS_BOUNDARY_FAIL();", expr)
 		g.line(&g.bodyBuf, "if ((%s).valid == 1u) {", expr)
 		g.indent++
-		g.emitBoundaryValueCheck(t.Elem, "("+expr+").value")
+		g.emitBoundaryValueCheckSeen(t.Elem, "("+expr+").value", seen)
 		g.indent--
 		g.line(&g.bodyBuf, "}")
+	case sema.Pointer:
+		if t.Elem == nil {
+			return
+		}
+		seen[t] = true
+		defer delete(seen, t)
+		ec := g.cType(t.Elem)
+		tmp := g.nextTmp("PTR")
+		pa := g.nextTmp("PA")
+		g.line(&g.bodyBuf, "{ %s %s = (%s); uintptr_t %s = KARSIS_UNTAGGED_ADDR(%s); if (%s == 0 || (%s %% KARSIS_ALIGNOF(%s)) != 0 || %s > UINTPTR_MAX - sizeof(%s)) KARSIS_BOUNDARY_FAIL();",
+			g.cType(t), tmp, expr, pa, tmp, pa, pa, ec, pa, ec)
+		g.indent++
+		g.emitBoundaryValueCheckSeen(t.Elem, "*"+tmp, seen)
+		g.indent--
+		g.line(&g.bodyBuf, "}")
+	case sema.View:
+		if t.Elem == nil {
+			return
+		}
+		seen[t] = true
+		defer delete(seen, t)
+		ec := g.cType(t.Elem)
+		tmp := g.nextTmp("VW")
+		va := g.nextTmp("VA")
+		g.line(&g.bodyBuf, "{ %s %s = (%s); if (%s.len != 0) {", g.cType(t), tmp, expr, tmp)
+		g.indent++
+		g.line(&g.bodyBuf, "uintptr_t %s = KARSIS_UNTAGGED_ADDR(%s.data); if (%s == 0 || (%s %% KARSIS_ALIGNOF(%s)) != 0 || %s.len > UINTPTR_MAX / sizeof(%s) || %s > UINTPTR_MAX - %s.len * sizeof(%s)) KARSIS_BOUNDARY_FAIL();",
+			va, tmp, va, va, ec, tmp, ec, va, tmp, ec)
+		if needsBoundaryCheckSeen(t.Elem, seen) {
+			idx := g.nextTmp("VI")
+			g.line(&g.bodyBuf, "for (size_t %s = 0; %s < %s.len; %s++) {", idx, idx, tmp, idx)
+			g.indent++
+			g.emitBoundaryValueCheckSeen(t.Elem, fmt.Sprintf("%s.data[%s]", tmp, idx), seen)
+			g.indent--
+			g.line(&g.bodyBuf, "}")
+		}
+		g.indent--
+		g.line(&g.bodyBuf, "} }")
 	case sema.Array:
-		if needsBoundaryCheck(t.Elem) {
+		seen[t] = true
+		defer delete(seen, t)
+		if needsBoundaryCheckSeen(t.Elem, seen) {
 			idx := g.nextTmp("AI")
 			g.line(&g.bodyBuf, "for (size_t %s = 0; %s < %d; %s++) {", idx, idx, t.Len, idx)
 			g.indent++
-			g.emitBoundaryValueCheck(t.Elem, fmt.Sprintf("(%s).data[%s]", expr, idx))
+			g.emitBoundaryValueCheckSeen(t.Elem, fmt.Sprintf("(%s).data[%s]", expr, idx), seen)
 			g.indent--
 			g.line(&g.bodyBuf, "}")
 		}
 	case sema.Struct:
+		seen[t] = true
+		defer delete(seen, t)
 		if t.StructInfo != nil {
 			hasInv := false
 			for _, f := range t.StructInfo.Fields {
-				g.emitBoundaryValueCheck(f.Type, fmt.Sprintf("(%s).%s", expr, mangleField(f.Name)))
+				g.emitBoundaryValueCheckSeen(f.Type, fmt.Sprintf("(%s).%s", expr, mangleField(f.Name)), seen)
 				if len(f.Invariants) > 0 {
 					hasInv = true
 				}

@@ -13,6 +13,11 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && (os.Args[1] == "get" || os.Args[1] == "tidy") {
+		runModCmd(os.Args[1], os.Args[2:])
+		return
+	}
+
 	var (
 		libFlag     = flag.Bool("lib", false, "build as an exported library even if main is present")
 		backend     = flag.String("backend", "c17", "target backend ("+strings.Join(target.List(), "|")+")")
@@ -35,6 +40,8 @@ func main() {
 	args := flag.Args()
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "usage: karsis [flags] <file.krs|file.krx|dir>")
+		fmt.Fprintln(os.Stderr, "       karsis get <module>[@<version>]")
+		fmt.Fprintln(os.Stderr, "       karsis tidy")
 		os.Exit(2)
 	}
 	if *selfTest != "on" && *selfTest != "off" {
@@ -81,5 +88,42 @@ func main() {
 	}
 	if *buildBin != "" && !*emitOnly {
 		fmt.Printf("built %s\n", *buildBin)
+	}
+}
+
+func runModCmd(sub string, args []string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	root, ok := compiler.FindProjectRoot(cwd)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "error: no karsis.mod found in %s or any parent directory\n", cwd)
+		os.Exit(1)
+	}
+	switch sub {
+	case "get":
+		if len(args) != 1 {
+			fmt.Fprintln(os.Stderr, "usage: karsis get <module>[@<version>]")
+			os.Exit(2)
+		}
+		entry, err := compiler.GetPackage(root, args[0])
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("fetched %s@%s -> deps/%s (sha256:%s)\n", entry.Module, entry.Version, entry.Module, entry.Hash[:12])
+	case "tidy":
+		if len(args) != 0 {
+			fmt.Fprintln(os.Stderr, "usage: karsis tidy")
+			os.Exit(2)
+		}
+		entries, err := compiler.Tidy(root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("updated karsis.lock (%d module(s))\n", len(entries))
 	}
 }

@@ -224,7 +224,24 @@ func (c *Checker) checkTryExpr(ex *syntax.TryExpr, sc *scope, typeEnv map[string
 		c.err(ex.Pos, "'try' error type %s does not match enclosing function return error type %s", errT, got)
 		return []*Type{TInvalid}
 	}
-	c.checkScopeDefersImpl(sc, fnRets, typeEnv, false, false, true)
+	if c.vraState != nil && !c.vraState.Bot {
+		saved := c.vraState.Clone()
+		c.checkScopeDefers(sc, nil, fnRets, typeEnv, false, false, true, true)
+		var contracts []syntax.ContractClause
+		if sc.fn != nil && sc.fn.Decl != nil {
+			contracts = sc.fn.Decl.Body.Contracts
+		} else if sc.method != nil && sc.method.Decl != nil {
+			contracts = sc.method.Decl.Body.Contracts
+		}
+		for _, cc := range contracts {
+			if cc.Kind == syntax.ENSURE {
+				for _, cl := range cc.Clauses {
+					c.vraCheckContract(ex.Pos, cl, "ensure postcondition on try error return")
+				}
+			}
+		}
+		c.vraState = saved
+	}
 	if len(ts) == 1 {
 		return []*Type{TVoid}
 	}
@@ -306,7 +323,7 @@ func (c *Checker) checkConversionExpr(ex *syntax.ConversionExpr, sc *scope, type
 	}
 	if src.Kind == Nullable && dst.Kind != Nullable {
 		if src.Elem != nil && !Equal(StripImmut(StripSecret(dst)), StripImmut(StripSecret(src.Elem))) {
-			c.err(ex.Pos, "nullable unwrap cast from %s must target inner type %s, got %s)", src, src.Elem, dst)
+			c.err(ex.Pos, "nullable unwrap cast from %s must target inner type %s, got %s", src, src.Elem, dst)
 		}
 		if c.prog.Opts.VRACheck && c.vraState != nil && !c.vraState.Bot {
 			if id, ok := ex.Expr.(*syntax.IdentExpr); ok {
@@ -636,6 +653,12 @@ func (c *Checker) checkAddressOf(ex *syntax.UnaryExpr, opT *Type, sc *scope) []*
 				c.err(ex.Pos, "cannot take address of element of %s", tt)
 			}
 		}
+		if c.isTiledElem(op.Target) {
+			c.err(ex.Pos, "cannot take address of element or field of tiled element")
+		}
+		if c.isVecOrSlotElem(op.Target) {
+			c.err(ex.Pos, "cannot take address of element or field of vec/slot element")
+		}
 		if c.isPrivateInvField(op.Target) {
 			isImmutPtr = true
 		}
@@ -724,10 +747,10 @@ func (c *Checker) checkBinaryExpr(ex *syntax.BinaryExpr, sc *scope, hint *Type, 
 		} else if !isNilCmp && lcmp.Kind != Invalid && rcmp.Kind != Invalid {
 			c.checkEqCompatible(ex.Pos, ex.Op, lcmp, rcmp)
 		}
-		return []*Type{boolResultType(lt.IsSecret || rt.IsSecret)}
+		return []*Type{boolResultType(!isNilCmp && (lt.ContainsSecret() || rt.ContainsSecret()))}
 	case syntax.LT, syntax.LE, syntax.GT, syntax.GE:
 		c.checkOrderedOperands(ex.Pos, ex.Op, lt, rt)
-		return []*Type{boolResultType(lt.IsSecret || rt.IsSecret)}
+		return []*Type{boolResultType(lt.ContainsSecret() || rt.ContainsSecret())}
 	case syntax.PLUS, syntax.MINUS, syntax.STAR, syntax.SLASH, syntax.PERCENT:
 		if isSecretOrPtrSecret(lt) || isSecretOrPtrSecret(rt) {
 			c.err(ex.Pos, "raw arithmetic operator %s on secret type is prohibited", ex.Op)
@@ -861,6 +884,9 @@ func (c *Checker) checkSliceExpr(ex *syntax.SliceExpr, sc *scope, typeEnv map[st
 	c.vraCheckSlice(ex, tt)
 	if c.isVecOrSlotElem(ex.Target) {
 		c.err(ex.Pos, "cannot slice element or field of vec/slot element")
+	}
+	if c.isTiledElem(ex.Target) {
+		c.err(ex.Pos, "cannot slice element or field of tiled element")
 	}
 	immut := tt.IsImmut || c.isPrivateInvField(ex.Target) || c.rootIsConstOrImmut(ex.Target, sc)
 	if tt.Kind == Array && !isLvalueExpr(ex.Target) && c.allowRvalueSlice != ex {
@@ -1378,6 +1404,8 @@ func (c *Checker) checkStructMethodCall(ex *syntax.CallExpr, me *syntax.MemberEx
 		}
 		if !isImmut && c.isVecOrSlotElem(me.Target) {
 			c.err(ex.Pos, "cannot call mutating method %q on vec/slot element", name)
+		} else if !isImmut && c.isTiledElem(me.Target) {
+			c.err(ex.Pos, "cannot call mutating method %q on tiled element", name)
 		}
 	}
 	var mi *MethodInstance
@@ -1544,6 +1572,7 @@ func (c *Checker) checkStdCall(ex *syntax.CallExpr, sf *StdFunc, sc *scope, type
 	} else {
 		for i, p := range sf.Params {
 			pt := substType(p, env)
+			c.checkSubstTiled(ex.Pos, pt)
 			if sf.Pkg == "io" && sf.Name == "parseStream" && i == 0 {
 				var n uint64
 				if len(gargs) > 1 && !gargs[1].IsType && gargs[1].HasInt && gargs[1].IntVal != nil && gargs[1].IntVal.Sign() > 0 {
@@ -1565,7 +1594,9 @@ func (c *Checker) checkStdCall(ex *syntax.CallExpr, sf *StdFunc, sc *scope, type
 	}
 	var stdParams []ParamInfo
 	for _, p := range sf.Params {
-		stdParams = append(stdParams, ParamInfo{Type: substType(p, env)})
+		pt := substType(p, env)
+		c.checkSubstTiled(ex.Pos, pt)
+		stdParams = append(stdParams, ParamInfo{Type: pt})
 	}
 	c.checkNoAliasing(ex.Pos, sf.Pkg+"."+sf.Name, ex.Args, stdParams, nil, false, sc)
 	c.checkStdCallRequires(ex, sf, stdParams, argTypes, sc)
@@ -1624,6 +1655,7 @@ func (c *Checker) checkStdCall(ex *syntax.CallExpr, sf *StdFunc, sc *scope, type
 	rets := make([]*Type, len(sf.Returns))
 	for i, r := range sf.Returns {
 		rets[i] = substType(r, env)
+		c.checkSubstTiled(ex.Pos, rets[i])
 		if sf.Pkg == "ct" && sf.Name == "maskToBitset" && rets[i].Kind == Bitset && len(gargs) > 0 && !gargs[0].IsType && gargs[0].HasInt && gargs[0].IntVal != nil && gargs[0].IntVal.Sign() > 0 {
 			rets[i] = MakeBitset(gargs[0].IntVal.Uint64(), rets[i].IsSecret)
 		}
@@ -1867,8 +1899,8 @@ func checkStdShiftReq(c *Checker, ex *syntax.CallExpr, sf *StdFunc, argTypes []*
 	if len(ex.Args) >= 2 && len(argTypes) > 0 {
 		inner := StripSecret(argTypes[0])
 		if sz, _, ok := typeSizeAlign(inner); ok {
-			if kIv := c.vraEval(ex.Args[1].Expr).Iv; kIv.Hi == nil || kIv.Hi.Cmp(big.NewInt(sz*8)) >= 0 {
-				c.err(ex.Pos, "VRA: ct.%s precondition not proved: shift count k < %d for %s (k=%s)", sf.Name, sz*8, inner, kIv)
+			if kIv := c.vraEval(ex.Args[1].Expr).Iv; kIv.Lo == nil || kIv.Lo.Sign() < 0 || kIv.Hi == nil || kIv.Hi.Cmp(big.NewInt(sz*8)) >= 0 {
+				c.err(ex.Pos, "VRA: ct.%s precondition not proved: 0 <= shift count k < %d for %s (k=%s)", sf.Name, sz*8, inner, kIv)
 			}
 		}
 	}
@@ -2402,13 +2434,19 @@ func substType(t *Type, env map[string]*Type) *Type {
 	case Nullable:
 		return MakeNullable(substType(t.Elem, env))
 	case Array:
-		return MakeArray(substType(t.Elem, env), t.Len)
+		res := MakeArray(substType(t.Elem, env), t.Len)
+		res.Tiled = t.Tiled
+		return res
 	case Stream:
 		return MakeStream(substType(t.Elem, env), t.Len)
 	case Vec:
-		return MakeVec(substType(t.Elem, env), t.IsImmut)
+		res := MakeVec(substType(t.Elem, env), t.IsImmut)
+		res.Tiled = t.Tiled
+		return res
 	case Slot:
-		return MakeSlot(substType(t.Elem, env), t.IsImmut)
+		res := MakeSlot(substType(t.Elem, env), t.IsImmut)
+		res.Tiled = t.Tiled
+		return res
 	case Struct, Box:
 		if len(t.GenArgs) == 0 {
 			return t

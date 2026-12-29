@@ -196,10 +196,11 @@ typedef struct KARSIS_CLEANUP_NODE_T {
     void (*fn)(void *);
 } KARSIS_CLEANUP_NODE_T;
 
-extern KARSIS_THREAD_LOCAL KARSIS_CLEANUP_NODE_T *KARSIS_CLEANUP_LIST;
 #if defined(KARSIS_METAL)
+extern KARSIS_CLEANUP_NODE_T *KARSIS_CLEANUP_LIST;
 extern uintptr_t KARSIS_SP_LOW;
 #else
+extern KARSIS_THREAD_LOCAL KARSIS_CLEANUP_NODE_T *KARSIS_CLEANUP_LIST;
 extern KARSIS_THREAD_LOCAL uintptr_t KARSIS_SP_LOW;
 #endif
 
@@ -585,7 +586,7 @@ static inline void KARSIS_STD_metal_fence(int32_t kind) {
 #elif defined(__aarch64__)
     switch (kind) {
     case 0: /* ACQUIRE */ __asm__ __volatile__("dmb ishld" ::: "memory"); break;
-    case 1: /* RELEASE */ __asm__ __volatile__("dmb ishst" ::: "memory"); break;
+    case 1: /* RELEASE */ __asm__ __volatile__("dmb ish" ::: "memory"); break;
     case 3: /* DEVICE_IO */ __asm__ __volatile__("dmb osh" ::: "memory"); break;
     case 4: /* INSTRUCTION */ __asm__ __volatile__("isb" ::: "memory"); break;
     case 2: /* FULL */
@@ -647,7 +648,7 @@ static inline uint64_t KARSIS_STD_metal_hwCpuId(void) {
 #elif defined(__aarch64__)
     uint64_t mpidr = 0;
     __asm__ __volatile__("mrs %0, mpidr_el1" : "=r"(mpidr));
-    return mpidr & 0xFFULL;
+    return (mpidr & 0xFFFFFFULL) | ((mpidr >> 8) & 0xFF000000ULL);
 #elif defined(__riscv)
     uint64_t hart = 0;
     __asm__ __volatile__("csrr %0, mhartid" : "=r"(hart));
@@ -658,7 +659,9 @@ static inline uint32_t KARSIS_STD_metal_cpuId(void) {
 #if KARSIS_MAX_CPUS <= 1u
     return 0u;
 #else
-    return (uint32_t)(KARSIS_STD_metal_hwCpuId() % KARSIS_MAX_CPUS);
+    uint64_t id = KARSIS_STD_metal_hwCpuId();
+    if (id >= (uint64_t)KARSIS_MAX_CPUS) KARSIS_TRAP();
+    return (uint32_t)id;
 #endif
 }
 static inline void KARSIS_STD_metal_irqDisable(void) {
@@ -720,7 +723,7 @@ static inline void KARSIS_STD_metal_tlbFlushPage(KARSIS_METAL_ADDR va) {
 #if defined(__x86_64__) || defined(_M_X64)
     __asm__ __volatile__("invlpg (%0)" :: "r"(va.raw) : "memory");
 #elif defined(__aarch64__)
-    __asm__ __volatile__("tlbi vaae1is, %0; dsb ish; isb" :: "r"(va.raw >> 12) : "memory");
+    __asm__ __volatile__("dsb ishst; tlbi vaae1is, %0; dsb ish; isb" :: "r"((va.raw >> 12) & 0x00000FFFFFFFFFFFULL) : "memory");
 #elif defined(__riscv)
     __asm__ __volatile__("sfence.vma %0, zero" :: "r"(va.raw) : "memory");
 #endif
@@ -730,7 +733,7 @@ static inline void KARSIS_STD_metal_tlbFlushAll(void) {
     uint64_t cr3 = 0;
     __asm__ __volatile__("movq %%cr3, %0; movq %0, %%cr3" : "=r"(cr3) :: "memory");
 #elif defined(__aarch64__)
-    __asm__ __volatile__("tlbi vmalle1is; dsb ish; isb" ::: "memory");
+    __asm__ __volatile__("dsb ishst; tlbi vmalle1is; dsb ish; isb" ::: "memory");
 #elif defined(__riscv)
     __asm__ __volatile__("sfence.vma zero, zero" ::: "memory");
 #endif
@@ -740,7 +743,7 @@ static inline void KARSIS_STD_metal_tlbFlushAsid(uint16_t asid) {
     (void)asid;
     KARSIS_STD_metal_tlbFlushAll();
 #elif defined(__aarch64__)
-    __asm__ __volatile__("tlbi aside1is, %0; dsb ish; isb" :: "r"((uint64_t)asid << 48) : "memory");
+    __asm__ __volatile__("dsb ishst; tlbi aside1is, %0; dsb ish; isb" :: "r"((uint64_t)asid << 48) : "memory");
 #elif defined(__riscv)
     __asm__ __volatile__("sfence.vma zero, %0" :: "r"((uint64_t)asid) : "memory");
 #endif
@@ -945,8 +948,9 @@ static inline int karsis_ws_push(KARSIS_WS_DEQUE *dq, void (*fn)(void *), void *
     if (b - t >= (int64_t)KARSIS_WS_CAP) {
         return 0;
     }
-    dq->slots[(size_t)b & KARSIS_WS_MASK].fn = fn;
-    dq->slots[(size_t)b & KARSIS_WS_MASK].arg = arg;
+    size_t idx = (size_t)b & KARSIS_WS_MASK;
+    __atomic_store_n(&dq->slots[idx].fn, fn, __ATOMIC_RELAXED);
+    __atomic_store_n(&dq->slots[idx].arg, arg, __ATOMIC_RELAXED);
     __atomic_thread_fence(__ATOMIC_RELEASE);
     __atomic_store_n(&dq->bottom, b + 1, __ATOMIC_RELAXED);
     return 1;
@@ -960,7 +964,10 @@ static inline int karsis_ws_pop(KARSIS_WS_DEQUE *dq, KARSIS_WS_TASK *out) {
     int64_t t = __atomic_load_n(&dq->top, __ATOMIC_RELAXED);
     int ok = 0;
     if (t <= b) {
-        KARSIS_WS_TASK task = dq->slots[(size_t)b & KARSIS_WS_MASK];
+        size_t idx = (size_t)b & KARSIS_WS_MASK;
+        KARSIS_WS_TASK task;
+        task.fn = __atomic_load_n(&dq->slots[idx].fn, __ATOMIC_RELAXED);
+        task.arg = __atomic_load_n(&dq->slots[idx].arg, __ATOMIC_RELAXED);
         if (t == b) {
             int64_t expected = t;
             if (!__atomic_compare_exchange_n(&dq->top, &expected, t + 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)) {
@@ -983,7 +990,10 @@ static inline int karsis_ws_steal(KARSIS_WS_DEQUE *dq, KARSIS_WS_TASK *out) {
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     int64_t b = __atomic_load_n(&dq->bottom, __ATOMIC_ACQUIRE);
     if (t < b) {
-        KARSIS_WS_TASK task = dq->slots[(size_t)t & KARSIS_WS_MASK];
+        size_t idx = (size_t)t & KARSIS_WS_MASK;
+        KARSIS_WS_TASK task;
+        task.fn = __atomic_load_n(&dq->slots[idx].fn, __ATOMIC_RELAXED);
+        task.arg = __atomic_load_n(&dq->slots[idx].arg, __ATOMIC_RELAXED);
         int64_t expected = t;
         if (__atomic_compare_exchange_n(&dq->top, &expected, t + 1, 0, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)) {
             *out = task;

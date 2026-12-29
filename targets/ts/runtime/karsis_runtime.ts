@@ -124,6 +124,24 @@ export function karsisCloneValue<T>(v: T): T {
   if (Array.isArray(v)) {
     return v.map((x) => karsisCloneValue(x)) as unknown as T;
   }
+  if (v instanceof DataView) {
+    return new DataView(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength)) as unknown as T;
+  }
+  if (ArrayBuffer.isView(v)) {
+    return (v as unknown as { slice: () => T }).slice();
+  }
+  if (v instanceof KarsisSlot) {
+    const out = new KarsisSlot<unknown>();
+    const raw = v as unknown as { entries: Array<{ occupied: boolean; gen: number; value: unknown }>; live: number };
+    const outRaw = out as unknown as { entries: Array<{ occupied: boolean; gen: number; value: unknown }>; live: number };
+    outRaw.entries = raw.entries.map((e) => ({
+      occupied: e.occupied,
+      gen: e.gen,
+      value: karsisCloneValue(e.value),
+    }));
+    outRaw.live = raw.live;
+    return out as unknown as T;
+  }
   if (v !== null && typeof v === "object") {
     const out = Object.create(Object.getPrototypeOf(v));
     for (const k of Object.keys(v)) {
@@ -565,8 +583,39 @@ export function karsisSliceSwap<T>(a: KarsisRef<T>, b: KarsisRef<T>): void {
   b.value = tmp;
 }
 
+export function karsisFloatToI64(x: number): bigint {
+  if (!Number.isFinite(x)) return 0n;
+  return BigInt.asIntN(64, BigInt(Math.trunc(x)));
+}
+
+// Matches C17 wrapping conversion semantics: truncates toward zero and wraps to 64-bit unsigned.
+export function karsisFloatToU64(x: number): bigint {
+  if (!Number.isFinite(x)) return 0n;
+  return BigInt.asUintN(64, BigInt(Math.trunc(x)));
+}
+
+export function karsisDivInt(a: number, b: number): number {
+  if (b === 0) karsisFault("division by zero");
+  return Math.trunc(a / b);
+}
+
+export function karsisDivBig(a: bigint, b: bigint): bigint {
+  if (b === 0n) karsisFault("division by zero");
+  return a / b;
+}
+
+export function karsisModInt(a: number, b: number): number {
+  if (b === 0) karsisFault("division by zero");
+  return a % b;
+}
+
+export function karsisModBig(a: bigint, b: bigint): bigint {
+  if (b === 0n) karsisFault("division by zero");
+  return a % b;
+}
+
 export function karsisConvParse(s: KarsisView<number>, isBool: true, isFloat?: boolean, isBig?: boolean): [boolean, number];
-export function karsisConvParse(s: KarsisView<number>, isBool: false, isFloat: true, isBig?: boolean): [number, number];
+export function karsisConvParse(s: KarsisView<number>, isBool: false, isFloat: true, isBig?: boolean, lo?: number, hi?: number): [number, number];
 export function karsisConvParse(s: KarsisView<number>, isBool: false, isFloat: false, isBig: true, lo?: bigint, hi?: bigint): [bigint, number];
 export function karsisConvParse(s: KarsisView<number>, isBool?: false, isFloat?: false, isBig?: false, lo?: number, hi?: number): [number, number];
 export function karsisConvParse(s: KarsisView<number>, isBool = false, isFloat = false, isBig = false, lo?: number | bigint, hi?: number | bigint): [any, number] {
@@ -582,6 +631,8 @@ export function karsisConvParse(s: KarsisView<number>, isBool = false, isFloat =
     const v = Number(txt);
     if (Number.isNaN(v)) return [0, 2];
     if (!Number.isFinite(v)) return [0, 3]; // OVERFLOW
+    if (hi !== undefined && Math.abs(v) > Number(hi)) return [0, 3]; // OVERFLOW
+    if (hi !== undefined) return [Math.fround(v), 0];
     return [v, 0];
   }
   const isUnsigned = lo !== undefined && BigInt(lo) >= 0n;

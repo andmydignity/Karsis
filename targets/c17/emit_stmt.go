@@ -766,11 +766,32 @@ func (g *generator) emitWithStmt(b *strings.Builder, s *ir.WithStmt) {
 			elemC := g.cType(slotT.Elem)
 			g.line(b, "{")
 			g.indent++
+			slotPtr := g.nextTmp("WS")
+			g.line(b, "%s *%s = &(%s);", g.cType(slotT), slotPtr, slotC)
 			hTmp := g.nextTmp("WH")
 			g.line(b, "KARSIS_SLOT_HANDLE %s = %s;", hTmp, hC)
-			g.line(b, "if (!%s_contains(&%s, %s)) KARSIS_FAULT_UNWIND();", prefix, slotC, hTmp)
+			g.line(b, "if (!%s_contains(%s, %s)) KARSIS_FAULT_UNWIND();", prefix, slotPtr, hTmp)
 			if s.VarName != "" && s.VarName != "_" {
-				g.line(b, "%s *%s = &%s.data[%s.idx].val;", elemC, mangleVar(s.VarName), slotC, hTmp)
+				if slotT.Tiled {
+					valTmp := g.nextTmp("WV")
+					g.line(b, "%s %s = %s_get(%s, %s);", elemC, valTmp, prefix, slotPtr, hTmp)
+					g.line(b, "%s *%s = &%s;", elemC, mangleVar(s.VarName), valTmp)
+					g.varTypes[s.VarName] = sema.MakePointer(slotT.Elem, false)
+					g.withExitScope(b, func() {
+						if slotT.Elem != nil && slotT.Elem.ContainsSecret() {
+							g.registerCleanup(b, slotT.Elem, valTmp)
+						}
+						g.exitStack[len(g.exitStack)-1] = append(g.exitStack[len(g.exitStack)-1],
+							exitEntry{cln: fmt.Sprintf("%s_set(%s, %s, %s);", prefix, slotPtr, hTmp, valTmp)})
+						for _, sub := range s.Body {
+							g.emitStmt(b, sub)
+						}
+					})
+					g.indent--
+					g.line(b, "}")
+					return
+				}
+				g.line(b, "%s *%s = &%s->data[%s.idx].val;", elemC, mangleVar(s.VarName), slotPtr, hTmp)
 				g.varTypes[s.VarName] = sema.MakePointer(slotT.Elem, false)
 			}
 			g.withExitScope(b, func() {
@@ -800,6 +821,9 @@ func (g *generator) emitReturnStmt(b *strings.Builder, s *ir.ReturnStmt) {
 			g.emitReturnPostEpilogue(b)
 			g.line(b, "return;")
 		} else if len(g.retTypes) == 1 && g.retTypes[0].Kind != sema.Void && g.retNames[0] != "" {
+			if g.currentIsSecret() {
+				g.emitReturnPostEpilogue(b)
+			}
 			g.line(b, "return %s;", mangleVar(g.retNames[0]))
 		} else if len(g.retTypes) > 1 {
 			for i, rn := range g.retNames {
@@ -884,7 +908,7 @@ func (g *generator) emitReturnStmt(b *strings.Builder, s *ir.ReturnStmt) {
 			g.line(b, "return;")
 			return
 		}
-		if !g.hasPendingExits() && !g.opts.Hardened && !(g.curFn != nil && g.curFn.IsService) {
+		if !g.hasPendingExits() && !g.opts.Hardened && !(g.curFn != nil && g.curFn.IsService) && !g.currentIsSecret() {
 			g.line(b, "return %s;", v)
 			return
 		}
@@ -894,6 +918,9 @@ func (g *generator) emitReturnStmt(b *strings.Builder, s *ir.ReturnStmt) {
 			g.line(b, "%s = %s;", mangleVar(g.retNames[0]), tmp)
 		}
 		g.emitReturnPreEpilogue(b)
+		if g.currentIsSecret() {
+			g.emitReturnPostEpilogue(b)
+		}
 		g.line(b, "return %s;", tmp)
 		return
 	}
@@ -1094,17 +1121,48 @@ func (g *generator) emitForRange(b *strings.Builder, s *ir.ForRangeStmt) {
 		lbl, popLbl := g.pushLoopLabel(s.Label)
 		g.line(b, "for (size_t %s = 0; %s < %s.cap; %s++) {", idx, idx, iterC, idx)
 		g.indent++
-		g.line(b, "if (!%s.data[%s].alive) continue;", iterC, idx)
-		if s.KeyName != "" && s.KeyName != "_" {
-			g.line(b, "KARSIS_SLOT_HANDLE %s = (KARSIS_SLOT_HANDLE){ (uint32_t)%s, %s.data[%s].gen, %s.instance_id };",
-				mangleVar(s.KeyName), idx, iterC, idx, iterC)
-			g.varTypes[s.KeyName] = sema.TSlotHandle
+		if iterT.Tiled {
+			prefix := "KARSIS_" + iterT.Canonical()
+			hTmp := g.nextTmp("SH")
+			g.line(b, "if (!%s.hot[%s >> 3].alive[%s & 7u]) continue;", iterC, idx, idx)
+			g.line(b, "KARSIS_SLOT_HANDLE %s = (KARSIS_SLOT_HANDLE){ (uint32_t)%s, %s.hot[%s >> 3].gen[%s & 7u], %s.instance_id };",
+				hTmp, idx, iterC, idx, idx, iterC)
+			if s.KeyName != "" && s.KeyName != "_" {
+				g.line(b, "KARSIS_SLOT_HANDLE %s = %s;", mangleVar(s.KeyName), hTmp)
+				g.varTypes[s.KeyName] = sema.TSlotHandle
+			}
+			if s.ValName != "" && s.ValName != "_" {
+				g.line(b, "%s %s = %s_get(&%s, %s);", g.cType(iterT.Elem), mangleVar(s.ValName), prefix, iterC, hTmp)
+				g.varTypes[s.ValName] = iterT.Elem
+			}
+		} else {
+			g.line(b, "if (!%s.data[%s].alive) continue;", iterC, idx)
+			if s.KeyName != "" && s.KeyName != "_" {
+				g.line(b, "KARSIS_SLOT_HANDLE %s = (KARSIS_SLOT_HANDLE){ (uint32_t)%s, %s.data[%s].gen, %s.instance_id };",
+					mangleVar(s.KeyName), idx, iterC, idx, iterC)
+				g.varTypes[s.KeyName] = sema.TSlotHandle
+			}
+			if s.ValName != "" && s.ValName != "_" {
+				g.line(b, "%s %s = %s.data[%s].val;", g.cType(iterT.Elem), mangleVar(s.ValName), iterC, idx)
+				g.varTypes[s.ValName] = iterT.Elem
+			}
 		}
-		if s.ValName != "" && s.ValName != "_" {
-			g.line(b, "%s %s = %s.data[%s].val;", g.cType(iterT.Elem), mangleVar(s.ValName), iterC, idx)
-			g.varTypes[s.ValName] = iterT.Elem
+		g.breakExitStack = append(g.breakExitStack, len(g.exitStack))
+		g.continueExitStack = append(g.continueExitStack, len(g.exitStack))
+		g.exitStack = append(g.exitStack, nil)
+		if s.ValName != "" && s.ValName != "_" && iterT.Elem != nil && iterT.Elem.ContainsSecret() {
+			g.registerCleanup(b, iterT.Elem, mangleVar(s.ValName))
 		}
-		g.emitLoopBody(b, s.Body, lbl.cont)
+		for _, sub := range s.Body {
+			g.emitStmt(b, sub)
+		}
+		g.emitBlockExit(b)
+		if lbl.cont != "" {
+			g.line(b, "%s:;", lbl.cont)
+		}
+		g.exitStack = g.exitStack[:len(g.exitStack)-1]
+		g.continueExitStack = g.continueExitStack[:len(g.continueExitStack)-1]
+		g.breakExitStack = g.breakExitStack[:len(g.breakExitStack)-1]
 		g.indent--
 		g.line(b, "}")
 		g.emitEndLoopLabel(b, lbl, popLbl)
@@ -1123,7 +1181,11 @@ func (g *generator) emitForRange(b *strings.Builder, s *ir.ForRangeStmt) {
 			g.varTypes[s.KeyName] = sema.TSizeT
 		}
 		if s.ValName != "" && s.ValName != "_" {
-			g.line(b, "%s %s = %s[%s];", g.cType(iterT.Elem), mangleVar(s.ValName), dataExpr, idx)
+			if iterT.Tiled {
+				g.line(b, "%s %s = KARSIS_%s_get(&%s, %s);", g.cType(iterT.Elem), mangleVar(s.ValName), iterT.Canonical(), iterC, idx)
+			} else {
+				g.line(b, "%s %s = %s[%s];", g.cType(iterT.Elem), mangleVar(s.ValName), dataExpr, idx)
+			}
 			g.varTypes[s.ValName] = iterT.Elem
 		}
 		g.breakExitStack = append(g.breakExitStack, len(g.exitStack))

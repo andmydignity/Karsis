@@ -239,21 +239,27 @@ func (g *generator) emitTiledFieldAccess(b *strings.Builder, ie *ir.IndexExpr, f
 		baseT = tt.Elem
 	}
 	tC := g.emitExprC(b, ie.Target, nil)
+	if _, isIdent := ie.Target.(*ir.IdentExpr); !isIdent {
+		tTmp := g.nextTmp("TOBJ")
+		if isPtr {
+			g.line(b, "%s *%s = (%s);", g.cType(baseT), tTmp, tC)
+		} else {
+			g.line(b, "%s *%s = &(%s);", g.cType(baseT), tTmp, tC)
+			isPtr = true
+		}
+		tC = tTmp
+	}
 	iC := g.emitExprC(b, ie.Index, sema.TSizeT)
 	tIdx := g.nextTmp("TIDX")
 	g.line(b, "size_t %s = (size_t)(%s);", tIdx, iC)
-	if g.opts.Hardened && baseT.Kind == sema.Array {
-		g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", tIdx, baseT.Len)
-	} else if baseT.Kind == sema.Vec {
-		op := "."
-		if isPtr {
-			op = "->"
-		}
-		g.line(b, "if (KARSIS_UNLIKELY(%s >= (%s)%slen)) KARSIS_FAULT_UNWIND();", tIdx, tC, op)
-	}
 	op := "."
 	if isPtr {
 		op = "->"
+	}
+	if g.opts.Hardened && baseT.Kind == sema.Array {
+		g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", tIdx, baseT.Len)
+	} else if baseT.Kind == sema.Vec {
+		g.line(b, "if (KARSIS_UNLIKELY(%s >= (%s)%slen)) KARSIS_FAULT_UNWIND();", tIdx, tC, op)
 	}
 	fn := mangleField(fieldName)
 	if isColdField(baseT.Elem, fieldName) {

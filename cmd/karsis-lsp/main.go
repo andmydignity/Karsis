@@ -163,12 +163,33 @@ func (s *server) writeMsg(v any) error {
 	return err
 }
 
-const maxContentLength = 32 << 20 // 32 MiB
+const (
+	maxContentLength    = 32 << 20 // 32 MiB
+	maxHeaderLineLength = 8 << 10  // 8 KiB
+)
+
+func readLineLimited(r *bufio.Reader, max int) (string, error) {
+	var buf []byte
+	for {
+		frag, err := r.ReadSlice('\n')
+		if len(buf)+len(frag) > max {
+			return "", fmt.Errorf("LSP header line exceeds maximum %d bytes", max)
+		}
+		buf = append(buf, frag...)
+		if err == bufio.ErrBufferFull {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return string(buf), nil
+	}
+}
 
 func (s *server) readMsg() ([]byte, error) {
 	contentLen := -1
 	for {
-		line, err := s.in.ReadString('\n')
+		line, err := readLineLimited(s.in, maxHeaderLineLength)
 		if err != nil {
 			return nil, err
 		}
@@ -226,9 +247,9 @@ func (s *server) checkAndPublish(uri string) {
 	var prog *sema.CheckedProgram
 	var astFiles []*syntax.File
 
-	// Try full project package loading when the file lives under karsis/code
+	// Try full project package loading when the file lives under a karsis.mod project root
 	if projRoot, ok := compiler.FindProjectRoot(absPath); ok {
-		codeRoot := filepath.Join(projRoot, "karsis", "code")
+		codeRoot := projRoot
 		rel, rErr := filepath.Rel(codeRoot, pkgDir)
 		pkgKey := "main"
 		pkgDefault := "main"
@@ -241,7 +262,7 @@ func (s *server) checkAndPublish(uri string) {
 		// using the cached package dependencies so diagnostics update while typing.
 		text, hasBuf := s.docs[uri]
 		diskData, rErr := os.ReadFile(absPath)
-		if hasBuf && rErr == nil && string(diskData) != text {
+		if hasBuf && (rErr != nil || string(diskData) != text) {
 			prog, astFiles, allDiags = s.checkInMemory(absPath, text, pkgKey, pkgDefault)
 		} else if res, err := compiler.CheckPath(absPath, false); res != nil {
 			prog = res.Pkg
@@ -270,7 +291,14 @@ func (s *server) checkAndPublish(uri string) {
 	if len(astFiles) > 0 {
 		s.asts[uri] = astFiles
 	}
-	if prog != nil {
+	hasSemaErrs := false
+	for _, d := range allDiags {
+		if d.Severity == diag.Error {
+			hasSemaErrs = true
+			break
+		}
+	}
+	if prog != nil && !hasSemaErrs {
 		s.last[uri] = prog
 		if b, err := target.Get("c17"); err == nil {
 			irProg := ir.Lower(prog)
@@ -343,10 +371,29 @@ func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string) (*sema
 	var extraTypes []string
 	var deps map[string]*sema.CheckedProgram
 	var cached *sema.CheckedProgram
-	for _, cp := range s.last {
-		if cp.PkgName == pkgDefault || (pkgKey == "main" && cp.PkgName == "main") {
+	keys := make([]string, 0, len(s.last))
+	for k := range s.last {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	curDir := filepath.Dir(filePath)
+	for _, k := range keys {
+		if filepath.Dir(uriToPath(k)) != curDir {
+			continue
+		}
+		cp := s.last[k]
+		if cp != nil && (cp.PkgName == pkgDefault || (pkgKey == "main" && cp.PkgName == "main")) {
 			cached = cp
 			break
+		}
+	}
+	if cached == nil {
+		for _, k := range keys {
+			cp := s.last[k]
+			if cp != nil && (cp.PkgName == pkgDefault || (pkgKey == "main" && cp.PkgName == "main")) {
+				cached = cp
+				break
+			}
 		}
 	}
 	if cached != nil {
@@ -840,6 +887,9 @@ func callContextAtPos(text string, pos lspPosition) (qualifier, name string, act
 		offset += len(lines[i]) + 1
 	}
 	col := pos.Character
+	if col < 0 {
+		col = 0
+	}
 	if col > len(lines[pos.Line]) {
 		col = len(lines[pos.Line])
 	}
@@ -1176,6 +1226,9 @@ func wordBeforeDot(text string, pos lspPosition) (qual, name string) {
 	}
 	line := lines[pos.Line]
 	col := pos.Character
+	if col < 0 {
+		col = 0
+	}
 	if col > len(line) {
 		col = len(line)
 	}

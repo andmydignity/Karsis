@@ -51,29 +51,96 @@ var (
 	cCallRe    = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
 )
 
+// matchCBody scans a C function body starting at the opening '{', skipping string
+// literals, character literals, and // or /* */ comments during brace matching.
+// It returns the comment/literal-stripped body text so regex call extraction
+// does not mistake text inside literals or comments for calls.
+func matchCBody(cSrc string, open int) string {
+	var clean strings.Builder
+	depth := 0
+	for i := open; i < len(cSrc); {
+		ch := cSrc[i]
+		// Line comment: // ... \n
+		if ch == '/' && i+1 < len(cSrc) && cSrc[i+1] == '/' {
+			i += 2
+			for i < len(cSrc) && cSrc[i] != '\n' {
+				i++
+			}
+			clean.WriteByte(' ')
+			continue
+		}
+		// Block comment: /* ... */
+		if ch == '/' && i+1 < len(cSrc) && cSrc[i+1] == '*' {
+			i += 2
+			for i+1 < len(cSrc) && !(cSrc[i] == '*' && cSrc[i+1] == '/') {
+				i++
+			}
+			if i+1 < len(cSrc) {
+				i += 2
+			} else {
+				i = len(cSrc)
+			}
+			clean.WriteByte(' ')
+			continue
+		}
+		// String literal: "..."
+		if ch == '"' {
+			i++
+			for i < len(cSrc) {
+				if cSrc[i] == '\\' && i+1 < len(cSrc) {
+					i += 2
+					continue
+				}
+				if cSrc[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			clean.WriteByte(' ')
+			continue
+		}
+		// Char literal: '...'
+		if ch == '\'' {
+			i++
+			for i < len(cSrc) {
+				if cSrc[i] == '\\' && i+1 < len(cSrc) {
+					i += 2
+					continue
+				}
+				if cSrc[i] == '\'' {
+					i++
+					break
+				}
+				i++
+			}
+			clean.WriteByte(' ')
+			continue
+		}
+		if ch == '{' {
+			depth++
+		} else if ch == '}' {
+			depth--
+			if depth == 0 {
+				break
+			}
+		}
+		clean.WriteByte(ch)
+		i++
+	}
+	return clean.String()
+}
+
 // ExtractCCallGraph builds a conservative direct call graph from generated C source.
+// Note: indirect calls (e.g. through function pointers) are not resolved statically.
 func ExtractCCallGraph(cSrc string, knownFuncs map[string]StackFrame) map[string][]string {
 	cg := make(map[string][]string)
 	matches := cFuncDefRe.FindAllStringSubmatchIndex(cSrc, -1)
 	for _, m := range matches {
 		fn := cSrc[m[2]:m[3]]
 		// Match balanced braces starting at the '{' ending the regex match.
-		open := m[1] - 1
-		depth := 0
-		end := open
-		for end < len(cSrc) {
-			if cSrc[end] == '{' {
-				depth++
-			} else if cSrc[end] == '}' {
-				depth--
-				if depth == 0 {
-					break
-				}
-			}
-			end++
-		}
-		body := cSrc[open:end]
-		seen := map[string]bool{fn: true}
+		body := matchCBody(cSrc, m[1]-1)
+		seen := map[string]bool{}
 		for _, cm := range cCallRe.FindAllStringSubmatch(body, -1) {
 			callee := cm[1]
 			if seen[callee] || callee == "if" || callee == "for" || callee == "while" || callee == "switch" || callee == "return" || callee == "sizeof" {

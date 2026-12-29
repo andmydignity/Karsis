@@ -181,4 +181,43 @@ func TestKarsisLintCLI(t *testing.T) {
 			t.Fatalf("expected warnings from both files, got %s", s)
 		}
 	})
+
+	t.Run("nonexistent_file", func(t *testing.T) {
+		cmd := exec.Command(bin, filepath.Join(t.TempDir(), "does_not_exist.krs"))
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("expected non-zero exit for nonexistent file, got output: %s", out)
+		}
+		if !strings.Contains(string(out), "does_not_exist.krs") {
+			t.Fatalf("expected file path in error output, got %s", out)
+		}
+	})
+
+	t.Run("vra_category_json", func(t *testing.T) {
+		dir := t.TempDir()
+		src := filepath.Join(dir, "vra.krs")
+		code := "int main() {\n    i32 a = 1\n    i32 b = 0\n    return a / b\n}\n"
+		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(bin, "--json", src)
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			t.Fatalf("expected non-zero exit for VRA error, got output: %s", out)
+		}
+		var parsed []map[string]any
+		if err := json.Unmarshal(out, &parsed); err != nil {
+			t.Fatalf("expected valid JSON array, got %v\n%s", err, out)
+		}
+		foundVRA := false
+		for _, d := range parsed {
+			if d["category"] == "vra" {
+				foundVRA = true
+				break
+			}
+		}
+		if !foundVRA {
+			t.Fatalf("expected diagnostic with category \"vra\", got %s", out)
+		}
+	})
 }

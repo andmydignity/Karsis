@@ -214,8 +214,8 @@ int main(void) {
 		if got := cg["main"]; !reflect.DeepEqual(got, []string{"helper", "cycle_a"}) {
 			t.Fatalf("main callees = %v, want [helper cycle_a]", got)
 		}
-		if len(cg["helper"]) != 0 {
-			t.Fatalf("expected direct self-recursion skipped for helper, got %v", cg["helper"])
+		if got := cg["helper"]; !reflect.DeepEqual(got, []string{"helper"}) {
+			t.Fatalf("expected direct self-recursion recorded for helper, got %v", got)
 		}
 		if got := cg["cycle_a"]; !reflect.DeepEqual(got, []string{"cycle_b"}) {
 			t.Fatalf("cycle_a callees = %v, want [cycle_b]", got)

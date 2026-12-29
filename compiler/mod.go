@@ -20,6 +20,38 @@ type KarsisMod struct {
 	Requires map[string]string
 }
 
+// LockEntry represents a single line in karsis.lock.
+type LockEntry struct {
+	Module  string
+	Version string
+	Hash    string // hex SHA-256 without "sha256:" prefix
+}
+
+// isValidModulePath validates a package/module path (either simple identifier like "crypto"
+// or Go-style slash-separated path like "github.com/user/repo").
+func isValidModulePath(p string) bool {
+	if p == "" || strings.HasPrefix(p, "/") || strings.HasSuffix(p, "/") {
+		return false
+	}
+	if strings.ContainsAny(p, "\\ \t\r\n:") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." || seg == ".git" || strings.HasPrefix(seg, ".karsis-") {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			c := seg[i]
+			ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+				(c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'
+			if !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ParseKarsisMod reads and parses projectRoot/karsis.mod if present.
 func ParseKarsisMod(projectRoot string) (KarsisMod, bool, error) {
 	modPath := filepath.Join(projectRoot, "karsis.mod")
@@ -71,6 +103,12 @@ func ParseKarsisMod(projectRoot string) (KarsisMod, bool, error) {
 			if len(fields) != 3 {
 				return m, true, fmt.Errorf("error: karsis.mod line %d: malformed require directive %q", idx+1, line)
 			}
+			if !isValidModulePath(fields[1]) {
+				return m, true, fmt.Errorf("error: karsis.mod line %d: invalid module path %q", idx+1, fields[1])
+			}
+			if !isValidVersionRef(fields[2]) {
+				return m, true, fmt.Errorf("error: karsis.mod line %d: invalid version ref %q", idx+1, fields[2])
+			}
 			if _, dup := m.Requires[fields[1]]; dup {
 				return m, true, fmt.Errorf("error: karsis.mod line %d: duplicate require directive for %q", idx+1, fields[1])
 			}
@@ -93,6 +131,12 @@ func parseLockfile(data []byte, requires map[string]string) (map[string]string, 
 		if len(parts) != 3 || !strings.HasPrefix(parts[2], "sha256:") {
 			return nil, fmt.Errorf("error: malformed line %d in karsis.lock: %q", idx+1, line)
 		}
+		if !isValidVersionRef(parts[1]) {
+			return nil, fmt.Errorf("error: karsis.lock line %d: invalid version ref %q", idx+1, parts[1])
+		}
+		if _, dup := locked[parts[0]]; dup {
+			return nil, fmt.Errorf("error: karsis.lock line %d: duplicate entry for %q", idx+1, parts[0])
+		}
 		locked[parts[0]] = strings.TrimPrefix(parts[2], "sha256:")
 		if reqVer, ok := requires[parts[0]]; ok && parts[1] != reqVer {
 			return nil, fmt.Errorf("error: karsis.lock line %d: package %q version %q does not match karsis.mod require %q", idx+1, parts[0], parts[1], reqVer)
@@ -106,6 +150,9 @@ func hashPackage(pkgRoot, pkg string) (string, error) {
 	err := filepath.WalkDir(pkgRoot, func(p string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
+		}
+		if d.IsDir() && d.Name() == ".git" {
+			return filepath.SkipDir
 		}
 		if d.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("error: symlink prohibited inside deps/%s: %s", pkg, p)
@@ -135,28 +182,61 @@ func hashPackage(pkgRoot, pkg string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// VerifyLockfile checks vendored packages in deps/ against karsis.lock.
+// VerifyLockfile checks vendored packages in deps/ (including nested Go-style
+// module paths like deps/github.com/user/repo) against karsis.lock.
 func VerifyLockfile(projectRoot string, requires map[string]string) error {
 	libsDir := filepath.Join(projectRoot, "deps")
-	var pkgDirs []string
-	entries, err := os.ReadDir(libsDir)
-	if err != nil {
-		if !os.IsNotExist(err) {
+	depsExists := false
+	hasAnyDir := false
+	if st, err := os.Lstat(libsDir); err == nil {
+		if st.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("error: symlink prohibited at deps/")
+		}
+		depsExists = st.IsDir()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+
+	// Scan deps/ for symlinks and any directories containing .krs/.krx files.
+	srcPkgDirs := make(map[string]bool)
+	if depsExists {
+		err := filepath.WalkDir(libsDir, func(p string, d fs.DirEntry, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			if p == libsDir {
+				return nil
+			}
+			if d.IsDir() && (d.Name() == ".git" || strings.HasPrefix(d.Name(), ".karsis-stage-") || strings.HasPrefix(d.Name(), ".karsis-bak-")) {
+				return filepath.SkipDir
+			}
+			rel, err := filepath.Rel(libsDir, p)
+			if err != nil {
+				return err
+			}
+			relSlash := filepath.ToSlash(rel)
+			if d.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("error: symlink prohibited at deps/%s", relSlash)
+			}
+			if d.IsDir() {
+				hasAnyDir = true
+			} else if filepath.Ext(p) == ".krs" || filepath.Ext(p) == ".krx" {
+				dirRel := filepath.ToSlash(filepath.Dir(rel))
+				if dirRel == "." {
+					return fmt.Errorf("error: unexpected source file directly inside deps/: deps/%s", relSlash)
+				}
+				srcPkgDirs[dirRel] = true
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
-	} else {
-		for _, e := range entries {
-			if e.Type()&os.ModeSymlink != 0 {
-				return fmt.Errorf("error: symlink prohibited at deps/%s", e.Name())
-			}
-			if e.IsDir() {
-				pkgDirs = append(pkgDirs, e.Name())
-			}
-		}
 	}
+
 	lockPath := filepath.Join(projectRoot, "karsis.lock")
 	data, lockErr := os.ReadFile(lockPath)
-	if len(pkgDirs) == 0 && lockErr != nil && len(requires) == 0 {
+	if !hasAnyDir && lockErr != nil && len(requires) == 0 {
 		return nil
 	}
 	if lockErr != nil {
@@ -166,26 +246,61 @@ func VerifyLockfile(projectRoot string, requires map[string]string) error {
 	if err != nil {
 		return err
 	}
-	presentPkgs := make(map[string]bool, len(pkgDirs))
-	for _, pkg := range pkgDirs {
-		presentPkgs[pkg] = true
-	}
+
+	// Collect all expected module paths (union of locked and requires).
+	expectedMods := make(map[string]bool, len(locked)+len(requires))
 	for pkg := range locked {
-		if !presentPkgs[pkg] {
+		if !isValidModulePath(pkg) {
+			return fmt.Errorf("error: invalid module path %q in karsis.lock", pkg)
+		}
+		expectedMods[pkg] = true
+	}
+	for pkg := range requires {
+		if !isValidModulePath(pkg) {
+			return fmt.Errorf("error: invalid module path %q in karsis.mod", pkg)
+		}
+		expectedMods[pkg] = true
+	}
+
+	for pkg := range locked {
+		pkgDir := filepath.Join(libsDir, filepath.FromSlash(pkg))
+		if !isDir(pkgDir) {
 			return fmt.Errorf("error: karsis.lock entry %q is missing from deps/", pkg)
 		}
 	}
 	for pkg := range requires {
-		if !presentPkgs[pkg] {
+		pkgDir := filepath.Join(libsDir, filepath.FromSlash(pkg))
+		if !isDir(pkgDir) {
 			return fmt.Errorf("error: karsis.mod require %q is missing from deps/", pkg)
 		}
 	}
-	for _, pkg := range pkgDirs {
+
+	// Ensure every source-containing directory under deps/ belongs to a locked module.
+	for dirRel := range srcPkgDirs {
+		covered := false
+		for mod := range expectedMods {
+			if dirRel == mod || strings.HasPrefix(dirRel, mod+"/") {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return fmt.Errorf("error: vendored package %q not found in karsis.lock", dirRel)
+		}
+	}
+
+	// Verify SHA-256 hash of every expected module.
+	var modList []string
+	for pkg := range expectedMods {
+		modList = append(modList, pkg)
+	}
+	sort.Strings(modList)
+	for _, pkg := range modList {
 		expected, ok := locked[pkg]
 		if !ok {
 			return fmt.Errorf("error: vendored package %q not found in karsis.lock", pkg)
 		}
-		got, err := hashPackage(filepath.Join(libsDir, pkg), pkg)
+		got, err := hashPackage(filepath.Join(libsDir, filepath.FromSlash(pkg)), pkg)
 		if err != nil {
 			return err
 		}
@@ -194,4 +309,43 @@ func VerifyLockfile(projectRoot string, requires map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// WriteKarsisMod writes karsis.mod in canonical sorted format.
+func WriteKarsisMod(projectRoot string, m KarsisMod) error {
+	var b strings.Builder
+	if m.Name != "" {
+		fmt.Fprintf(&b, "name = %q\n", m.Name)
+	}
+	if m.Version != "" {
+		fmt.Fprintf(&b, "karsis = %q\n", m.Version)
+	}
+	if len(m.Requires) > 0 {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		keys := make([]string, 0, len(m.Requires))
+		for k := range m.Requires {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(&b, "require %s %s\n", k, m.Requires[k])
+		}
+	}
+	return os.WriteFile(filepath.Join(projectRoot, "karsis.mod"), []byte(b.String()), 0o644)
+}
+
+// WriteLockfile writes karsis.lock in canonical sorted format.
+func WriteLockfile(projectRoot string, entries []LockEntry) error {
+	sorted := make([]LockEntry, len(entries))
+	copy(sorted, entries)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].Module < sorted[j].Module
+	})
+	var b strings.Builder
+	for _, e := range sorted {
+		fmt.Fprintf(&b, "%s %s sha256:%s\n", e.Module, e.Version, e.Hash)
+	}
+	return os.WriteFile(filepath.Join(projectRoot, "karsis.lock"), []byte(b.String()), 0o644)
 }

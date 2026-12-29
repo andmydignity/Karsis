@@ -1,15 +1,16 @@
 #include "karsis_runtime.h"
 
-KARSIS_THREAD_LOCAL KARSIS_CLEANUP_NODE_T *KARSIS_CLEANUP_LIST = NULL;
 #if defined(KARSIS_METAL)
+KARSIS_CLEANUP_NODE_T *KARSIS_CLEANUP_LIST = NULL;
 uintptr_t KARSIS_SP_LOW = UINTPTR_MAX;
-#if defined(__x86_64__) || defined(_M_X64)
+#if defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(__riscv)
 uint32_t KARSIS_SPIN_DEPTH[KARSIS_MAX_CPUS];
 uint8_t KARSIS_SPIN_SAVED_IRQ[KARSIS_MAX_CPUS];
 uint8_t KARSIS_IN_TRAP[KARSIS_MAX_CPUS];
 uint8_t KARSIS_TRAP_CAN_PREEMPT[KARSIS_MAX_CPUS];
 #endif
 #else
+KARSIS_THREAD_LOCAL KARSIS_CLEANUP_NODE_T *KARSIS_CLEANUP_LIST = NULL;
 KARSIS_THREAD_LOCAL uintptr_t KARSIS_SP_LOW = UINTPTR_MAX;
 #endif
 
@@ -157,8 +158,9 @@ void KARSIS_STD_io_ewrite(size_t *out_n, int32_t *out_err, KARSIS_IMVIEW_ui8 dat
     *out_err = e;
 }
 
+static pthread_mutex_t KARSIS_STDIN_READ_MTX = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t KARSIS_STDIN_PB_MTX = PTHREAD_MUTEX_INITIALIZER;
-static uint8_t KARSIS_STDIN_PB[2];
+static uint8_t KARSIS_STDIN_PB[16];
 static size_t KARSIS_STDIN_PB_LEN = 0;
 
 size_t karsis_stdin_drain_pb(uint8_t *dst, size_t max_bytes, int wipe) {
@@ -193,16 +195,17 @@ static ssize_t karsis_stdin_read(uint8_t *dst, size_t max_bytes) {
 
 static void karsis_stdin_unread(uint8_t b) {
     pthread_mutex_lock(&KARSIS_STDIN_PB_MTX);
-    if (KARSIS_STDIN_PB_LEN < 2) {
-        memmove(KARSIS_STDIN_PB + 1, KARSIS_STDIN_PB, KARSIS_STDIN_PB_LEN);
-        KARSIS_STDIN_PB[0] = b;
-        KARSIS_STDIN_PB_LEN++;
+    if (KARSIS_STDIN_PB_LEN >= sizeof(KARSIS_STDIN_PB)) {
+        pthread_mutex_unlock(&KARSIS_STDIN_PB_MTX);
+        KARSIS_TRAP();
     }
+    memmove(KARSIS_STDIN_PB + 1, KARSIS_STDIN_PB, KARSIS_STDIN_PB_LEN);
+    KARSIS_STDIN_PB[0] = b;
+    KARSIS_STDIN_PB_LEN++;
     pthread_mutex_unlock(&KARSIS_STDIN_PB_MTX);
 }
 
-static void karsis_io_read_impl(size_t *out_n, int32_t *out_err, void *data, size_t max_bytes, int wipe) {
-    if (max_bytes == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_OK; return; }
+static void karsis_io_read_locked(size_t *out_n, int32_t *out_err, void *data, size_t max_bytes, int wipe) {
     for (;;) {
         ssize_t r = karsis_stdin_read_ex((uint8_t *)data, max_bytes, wipe);
         if (r < 0) {
@@ -213,6 +216,13 @@ static void karsis_io_read_impl(size_t *out_n, int32_t *out_err, void *data, siz
         if (r == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_END_OF_FILE; return; }
         *out_n = (size_t)r; *out_err = KARSIS_IO_ERR_OK; return;
     }
+}
+
+static void karsis_io_read_impl(size_t *out_n, int32_t *out_err, void *data, size_t max_bytes, int wipe) {
+    if (max_bytes == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_OK; return; }
+    pthread_mutex_lock(&KARSIS_STDIN_READ_MTX);
+    karsis_io_read_locked(out_n, out_err, data, max_bytes, wipe);
+    pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
 }
 
 void KARSIS_STD_io_read(size_t *out_n, int32_t *out_err, void *data, size_t max_bytes) {
@@ -228,6 +238,7 @@ static void karsis_restore_termios(void *p) {
 
 void KARSIS_STD_io_read_secret(size_t *out_n, int32_t *out_err, void *data, size_t max_bytes) {
     if (max_bytes == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_OK; return; }
+    pthread_mutex_lock(&KARSIS_STDIN_READ_MTX);
     struct termios orig;
     int restored = 0;
     KARSIS_CLEANUP_NODE_T cln;
@@ -240,36 +251,42 @@ void KARSIS_STD_io_read_secret(size_t *out_n, int32_t *out_err, void *data, size
             restored = 1;
         }
     }
-    karsis_io_read_impl(out_n, out_err, data, max_bytes, 1);
+    karsis_io_read_locked(out_n, out_err, data, max_bytes, 1);
     if (restored) {
         KARSIS_CLEANUP_POP(&cln);
         tcsetattr(STDIN_FILENO, TCSADRAIN, &orig);
     }
+    pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
 }
 
 void KARSIS_STD_io_readLine(size_t *out_n, int32_t *out_err, KARSIS_VIEW_char buf) {
     size_t n = 0;
+    pthread_mutex_lock(&KARSIS_STDIN_READ_MTX);
     if (buf.len == 0) {
         uint8_t ch = 0;
         ssize_t r;
         do { r = karsis_stdin_read(&ch, 1); } while (r < 0 && errno == EINTR);
-        if (r == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_END_OF_FILE; return; }
-        if (r < 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_IO_FAIL; return; }
+        if (r == 0) { pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX); *out_n = 0; *out_err = KARSIS_IO_ERR_END_OF_FILE; return; }
+        if (r < 0) { pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX); *out_n = 0; *out_err = KARSIS_IO_ERR_IO_FAIL; return; }
         karsis_stdin_unread(ch);
+        pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
         *out_n = 0; *out_err = KARSIS_IO_ERR_BUFFER_TOO_SMALL; return;
     }
     while (n < buf.len) {
         uint8_t ch = 0;
         ssize_t r = karsis_stdin_read(&ch, 1);
         if (r == 0) {
+            pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
             if (n == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_END_OF_FILE; return; }
             *out_n = n; *out_err = KARSIS_IO_ERR_OK; return;
         }
         if (r < 0) {
             if (errno == EINTR) continue;
+            pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
             *out_n = n; *out_err = KARSIS_IO_ERR_IO_FAIL; return;
         }
         if (ch == '\n') {
+            pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
             if (n > 0 && buf.data[n - 1] == '\r') n--;
             *out_n = n; *out_err = KARSIS_IO_ERR_OK; return;
         }
@@ -280,6 +297,7 @@ void KARSIS_STD_io_readLine(size_t *out_n, int32_t *out_err, KARSIS_VIEW_char bu
         ssize_t r;
         do { r = karsis_stdin_read(&ch, 1); } while (r < 0 && errno == EINTR);
         if (r == 1 && ch == '\n') {
+            pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
             if (n > 0 && buf.data[n - 1] == '\r') n--;
             *out_n = n; *out_err = KARSIS_IO_ERR_OK; return;
         }
@@ -288,6 +306,7 @@ void KARSIS_STD_io_readLine(size_t *out_n, int32_t *out_err, KARSIS_VIEW_char bu
             ssize_t r2;
             do { r2 = karsis_stdin_read(&ch2, 1); } while (r2 < 0 && errno == EINTR);
             if (r2 == 1 && ch2 == '\n') {
+                pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
                 *out_n = n; *out_err = KARSIS_IO_ERR_OK; return;
             }
             if (r2 == 1) {
@@ -298,6 +317,7 @@ void KARSIS_STD_io_readLine(size_t *out_n, int32_t *out_err, KARSIS_VIEW_char bu
             karsis_stdin_unread(ch);
         }
     }
+    pthread_mutex_unlock(&KARSIS_STDIN_READ_MTX);
     *out_n = n;
     *out_err = KARSIS_IO_ERR_BUFFER_TOO_SMALL;
 }
@@ -788,10 +808,14 @@ void karsis_ws_pool_drain_and_join(KARSIS_WS_POOL *pool) {
 
 static KARSIS_WS_POOL g_karsis_ws_pool;
 static int g_karsis_ws_started = 0;
+static int g_karsis_ws_shutting_down = 0;
+static int g_karsis_ws_atexit_registered = 0;
 #if defined(_WIN32)
 static SRWLOCK g_karsis_ws_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE g_karsis_ws_shutdown_cond = CONDITION_VARIABLE_INIT;
 #else
 static pthread_mutex_t g_karsis_ws_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_karsis_ws_shutdown_cond = PTHREAD_COND_INITIALIZER;
 #endif
 
 static inline void karsis_ws_global_lock(void) {
@@ -812,10 +836,28 @@ static inline void karsis_ws_global_unlock(void) {
 
 void karsis_ws_global_shutdown(void) {
     karsis_ws_global_lock();
-    if (g_karsis_ws_started) {
-        g_karsis_ws_started = 0;
-        karsis_ws_pool_drain_and_join(&g_karsis_ws_pool);
+    while (g_karsis_ws_shutting_down) {
+#if defined(_WIN32)
+        SleepConditionVariableSRW(&g_karsis_ws_shutdown_cond, &g_karsis_ws_lock, INFINITE, 0);
+#else
+        pthread_cond_wait(&g_karsis_ws_shutdown_cond, &g_karsis_ws_lock);
+#endif
     }
+    if (!g_karsis_ws_started) {
+        karsis_ws_global_unlock();
+        return;
+    }
+    g_karsis_ws_shutting_down = 1;
+    g_karsis_ws_started = 0;
+    karsis_ws_global_unlock();
+    karsis_ws_pool_drain_and_join(&g_karsis_ws_pool);
+    karsis_ws_global_lock();
+    g_karsis_ws_shutting_down = 0;
+#if defined(_WIN32)
+    WakeAllConditionVariable(&g_karsis_ws_shutdown_cond);
+#else
+    pthread_cond_broadcast(&g_karsis_ws_shutdown_cond);
+#endif
     karsis_ws_global_unlock();
 }
 
@@ -823,12 +865,19 @@ int karsis_ws_global_submit(void (*fn)(void *), void *arg) {
     if (!fn) return 0;
     int ok = 0;
     karsis_ws_global_lock();
+    if (g_karsis_ws_shutting_down) {
+        karsis_ws_global_unlock();
+        return 0;
+    }
     if (!g_karsis_ws_started) {
         uint32_t w = KARSIS_WS_DEFAULT_WORKERS;
         if (w > KARSIS_WS_MAX_WORKERS) w = KARSIS_WS_MAX_WORKERS;
         if (karsis_ws_pool_start(&g_karsis_ws_pool, w)) {
             g_karsis_ws_started = 1;
-            atexit(karsis_ws_global_shutdown);
+            if (!g_karsis_ws_atexit_registered) {
+                g_karsis_ws_atexit_registered = 1;
+                atexit(karsis_ws_global_shutdown);
+            }
         }
     }
     if (g_karsis_ws_started) {

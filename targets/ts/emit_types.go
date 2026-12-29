@@ -169,6 +169,9 @@ func (e *emitter) constVal(cv *sema.ConstVal) string {
 		case math.IsNaN(cv.FloatVal):
 			return "NaN"
 		default:
+			if cv.Type.Kind == sema.Float {
+				return fmt.Sprintf("Math.fround(%g)", cv.FloatVal)
+			}
 			return fmt.Sprintf("%g", cv.FloatVal)
 		}
 	}
