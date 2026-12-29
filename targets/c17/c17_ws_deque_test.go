@@ -19,7 +19,8 @@ func TestChaseLevWorkStealingDeque(t *testing.T) {
 	}
 	mustWrite("karsis_runtime.h", c17.RuntimeHeader)
 	mustWrite("karsis_runtime.c", c17.RuntimeSource)
-	mustWrite("karsis_ct_x86_64.S", c17.RuntimeCTx8664)
+	ctName, ctSrc := c17.RuntimeCTForTarget("")
+	mustWrite(ctName, ctSrc)
 	mustWrite("driver.c", `#include <assert.h>
 #include <stdio.h>
 #include "karsis_runtime.h"
@@ -69,7 +70,7 @@ int main(void) {
 		"-I"+dir,
 		filepath.Join(dir, "driver.c"),
 		filepath.Join(dir, "karsis_runtime.c"),
-		filepath.Join(dir, "karsis_ct_x86_64.S"),
+		filepath.Join(dir, ctName),
 		"-o", bin,
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {

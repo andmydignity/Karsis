@@ -522,7 +522,13 @@ void KARSIS_STD_net_tcpListen(KARSIS_OPT_TCP_LISTENER *out_ln, int32_t *out_err,
     KARSIS_ZERO_OBJ(*out_ln);
     struct sockaddr_storage ss;
     socklen_t sl = karsis_fill_sockaddr(addr, &ss);
+#ifndef SOCK_CLOEXEC
+#define SOCK_CLOEXEC 0
+#endif
     int fd = socket(ss.ss_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#if SOCK_CLOEXEC == 0
+    if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
     if (fd < 0) { *out_err = karsis_errno_to_io(errno); return; }
     int opt = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
@@ -540,7 +546,13 @@ void KARSIS_STD_net_tcpConnect(KARSIS_OPT_TCP_CONN *out_c, int32_t *out_err, KAR
     KARSIS_ZERO_OBJ(*out_c);
     struct sockaddr_storage ss;
     socklen_t sl = karsis_fill_sockaddr(addr, &ss);
+#ifndef SOCK_CLOEXEC
+#define SOCK_CLOEXEC 0
+#endif
     int fd = socket(ss.ss_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#if SOCK_CLOEXEC == 0
+    if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
     if (fd < 0) { *out_err = karsis_errno_to_io(errno); return; }
     int has_timeout = (timeout_ns > 0);
     int in_prod = (KARSIS_ACTIVE_ENV != NULL && KARSIS_ACTIVE_ENV->is_producer && KARSIS_ACTIVE_ENV->cancel_fd >= 0);
@@ -731,6 +743,9 @@ void KARSIS_STD_net_udpBind(KARSIS_OPT_UDP_SOCK *out_s, int32_t *out_err, KARSIS
     struct sockaddr_storage ss;
     socklen_t sl = karsis_fill_sockaddr(addr, &ss);
     int fd = socket(ss.ss_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+#if SOCK_CLOEXEC == 0
+    if (fd >= 0) fcntl(fd, F_SETFD, FD_CLOEXEC);
+#endif
     if (fd < 0) { *out_err = karsis_errno_to_io(errno); return; }
     if (bind(fd, (struct sockaddr *)&ss, sl) != 0) {
         int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
@@ -774,10 +789,14 @@ void KARSIS_STD_net_udp_sendTo(size_t *out_n, int32_t *out_err, KARSIS_NET_UDP_S
     socklen_t slen = karsis_fill_sockaddr(dst, &ss);
     int dom = 0;
     socklen_t dlen = sizeof(dom);
+#ifdef SO_DOMAIN
     if (getsockopt(fd, SOL_SOCKET, SO_DOMAIN, &dom, &dlen) == 0 && dom != ss.ss_family) {
         *out_err = KARSIS_IO_ERR_INVALID_ARG;
         return;
     }
+#else
+    (void)dom; (void)dlen;
+#endif
     uint8_t karsis_empty = 0;
     const void *karsis_ptr = (data.len > 0 && data.data != NULL) ? (const void *)data.data : (const void *)&karsis_empty;
     ssize_t w;

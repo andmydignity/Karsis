@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -392,7 +393,10 @@ int main() {
 			cFiles = append(cFiles, out)
 		}
 	}
-	args := []string{"-std=gnu17", "-DKARSIS_METAL", "-ffreestanding", "-mno-red-zone", "-Wall", "-Wextra", "-c", "-I" + dir}
+	args := []string{"-std=gnu17", "-DKARSIS_METAL", "-ffreestanding", "-Wall", "-Wextra", "-c", "-I" + dir}
+	if runtime.GOARCH == "amd64" {
+		args = append(args, "-mno-red-zone")
+	}
 	args = append(args, cFiles...)
 	cmd := exec.Command("gcc", args...)
 	cmd.Dir = dir
