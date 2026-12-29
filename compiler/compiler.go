@@ -37,6 +37,7 @@ type Options struct {
 // Result holds the outcome of a compilation run.
 type Result struct {
 	OutDir     string
+	Mode       string
 	Artifacts  *target.ArtifactSet
 	HasSecret  bool
 	PkgCount   int
@@ -181,6 +182,7 @@ func Run(opts Options) (*Result, error) {
 		return nil, err
 	}
 
+	res.Mode = effectiveMode
 	// ---- Multi-package project mode (--mode=app|lib) -----------------------
 	if effectiveMode == "app" || effectiveMode == "lib" {
 		projectRoot := opts.Input
@@ -223,7 +225,7 @@ func Run(opts Options) (*Result, error) {
 
 		dir := opts.OutDir
 		if dir == "" {
-			dir = projectRoot
+			dir = filepath.Join(projectRoot, "build")
 		}
 		res.PkgCount = len(loader.Order)
 

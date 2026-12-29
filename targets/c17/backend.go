@@ -158,7 +158,7 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 		gccArgs = append([]string{"-DKARSIS_METAL", "-ffreestanding", "-mno-red-zone"}, gccArgs...)
 	}
 	if hasSecret {
-		secFlags := []string{"-mno-red-zone", "-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero", "-mindirect-branch=thunk", "-mfunction-return=thunk"}
+		secFlags := []string{"-mno-red-zone", "-fcf-protection=none", "-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero", "-mindirect-branch=thunk", "-mfunction-return=thunk"}
 		if opts.Mode == "lib" {
 			secFlags = append(secFlags, "-ftls-model=initial-exec")
 		}

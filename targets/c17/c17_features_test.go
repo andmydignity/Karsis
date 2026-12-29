@@ -4,7 +4,7 @@ import (
 	"testing"
 )
 
-func TestC23LabeledLoopsWithDefer(t *testing.T) {
+func TestC17LabeledLoopsWithDefer(t *testing.T) {
 	src := `package main
 import "io"
 
@@ -53,7 +53,7 @@ outer:
 	}
 }
 
-func TestC23TryErrorPropagationWithDefer(t *testing.T) {
+func TestC17TryErrorPropagationWithDefer(t *testing.T) {
 	src := `package main
 import "io"
 
@@ -110,7 +110,7 @@ int main() {
 	}
 }
 
-func TestC23TimeDeadlineAndAtomicBool(t *testing.T) {
+func TestC17TimeDeadlineAndAtomicBool(t *testing.T) {
 	src := `package main
 import "time"
 import "atomic"

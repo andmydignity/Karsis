@@ -995,6 +995,54 @@ int main() { return 0 }`,
 			err: "div",
 		},
 		{
+			name: "defer_mutates_named_ret_violates_ensure_fail",
+			src: `package main
+(int r) f() {
+    ensure: 0 <= r <= 3
+    defer {
+        r = 100
+    }
+    r = 1
+    return
+}
+int main() {
+    [4]int a = [4]int{}
+    return a[f()]
+}`,
+			err: "ensure",
+		},
+		{
+			name: "defer_mutates_named_ret_after_return_val_fail",
+			src: `package main
+(int r) f() {
+    ensure: 0 <= r <= 3
+    defer {
+        r = 100
+    }
+    return 1
+}
+int main() {
+    return f()
+}`,
+			err: "ensure",
+		},
+		{
+			name: "defer_mutates_named_ret_satisfies_ensure_ok",
+			src: `package main
+(int r) f() {
+    ensure: 0 <= r <= 3
+    defer {
+        r = 2
+    }
+    r = 100
+    return
+}
+int main() {
+    [4]int a = [4]int{}
+    return a[f()]
+}`,
+		},
+		{
 			name: "defer_break_escape_fail",
 			src: `package main
 void f() {

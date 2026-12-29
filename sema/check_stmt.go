@@ -1407,26 +1407,15 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 				}
 			}
 		}
-		// Check active defers in all enclosing scopes on return
-		c.checkScopeDefersImpl(sc, rets, typeEnv, false, false, true)
-		// Record returned scalar interval for package-private return range inference)
-		if len(rets) == 1 && isInferableScalarRet(rets[0].Type) && c.vraState != nil && !c.vraState.Bot {
-			if len(s.Values) == 1 {
-				c.recordInferredRet(c.vraEval(s.Values[0]).Iv)
-			} else if len(s.Values) == 0 && rets[0].Name != "" {
-				if vs, ok := c.vraState.Vars[rets[0].Name]; ok && !vs.Iv.Empty {
-					c.recordInferredRet(vs.Iv)
-				}
-			}
-		}
-		// Verify callee `ensure:` postconditions at this return edge
+		// Run return-value binding, then active defers (keeping their VRA effects),
+		// then infer scalar return range and verify `ensure:` postconditions.
 		var contracts []syntax.ContractClause
 		if sc.fn != nil && sc.fn.Decl != nil {
 			contracts = sc.fn.Decl.Body.Contracts
 		} else if sc.method != nil && sc.method.Decl != nil {
 			contracts = sc.method.Decl.Body.Contracts
 		}
-		if len(contracts) > 0 && c.vraState != nil && !c.vraState.Bot {
+		if c.vraState != nil && !c.vraState.Bot {
 			saved := c.vraState.Clone()
 			if multiCall {
 				retNames := make([]string, len(rets))
@@ -1437,7 +1426,7 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 					}
 				}
 				c.propagateCallEnsure(s.Values[0], retNames)
-			} else {
+			} else if len(s.Values) > 0 {
 				vals := make([]VarState, len(s.Values))
 				for i, v := range s.Values {
 					if i < len(rets) && rets[i].Name != "" {
@@ -1460,10 +1449,26 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 					}
 				}
 			}
-			for _, cc := range contracts {
-				if cc.Kind == syntax.ENSURE {
-					for _, cl := range cc.Clauses {
-						c.vraCheckContract(s.Pos, cl, "ensure postcondition")
+			// Check active defers in all enclosing scopes on return without discarding
+			// their mutations to c.vraState before checking `ensure:`.
+			c.checkScopeDefers(sc, nil, rets, typeEnv, false, false, true, true)
+			// Record returned scalar interval for package-private return range inference
+			if len(rets) == 1 && isInferableScalarRet(rets[0].Type) && c.vraState != nil && !c.vraState.Bot {
+				if rets[0].Name != "" {
+					if vs, ok := c.vraState.Vars[rets[0].Name]; ok && !vs.Iv.Empty {
+						c.recordInferredRet(vs.Iv)
+					}
+				} else if len(s.Values) == 1 {
+					c.recordInferredRet(c.vraEval(s.Values[0]).Iv)
+				}
+			}
+			// Verify callee `ensure:` postconditions at this return edge
+			if len(contracts) > 0 && c.vraState != nil && !c.vraState.Bot {
+				for _, cc := range contracts {
+					if cc.Kind == syntax.ENSURE {
+						for _, cl := range cc.Clauses {
+							c.vraCheckContract(s.Pos, cl, "ensure postcondition")
+						}
 					}
 				}
 			}
@@ -1595,20 +1600,23 @@ func (c *Checker) dedupErrorsSince(prevLen int) {
 }
 
 func (c *Checker) checkScopeDefersToTarget(sc, target *scope, rets []ReturnInfo, typeEnv map[string]GenArg) {
-	c.checkScopeDefers(sc, target, rets, typeEnv, false, false, false)
+	c.checkScopeDefers(sc, target, rets, typeEnv, false, false, false, false)
 }
 
 func (c *Checker) checkScopeDefersImpl(sc *scope, rets []ReturnInfo, typeEnv map[string]GenArg, walkToLoop, walkToSwitch, walkToFunc bool) {
-	c.checkScopeDefers(sc, nil, rets, typeEnv, walkToLoop, walkToSwitch, walkToFunc)
+	c.checkScopeDefers(sc, nil, rets, typeEnv, walkToLoop, walkToSwitch, walkToFunc, false)
 }
 
-func (c *Checker) checkScopeDefers(sc, target *scope, rets []ReturnInfo, typeEnv map[string]GenArg, walkToLoop, walkToSwitch, walkToFunc bool) {
+func (c *Checker) checkScopeDefers(sc, target *scope, rets []ReturnInfo, typeEnv map[string]GenArg, walkToLoop, walkToSwitch, walkToFunc, applyState bool) {
 	if c.vraState == nil || c.vraState.Bot {
 		return
 	}
 	for cur := sc; cur != nil; cur = cur.parent {
 		if len(cur.defers) > 0 {
-			saved := c.vraState.Clone()
+			var saved *State
+			if !applyState {
+				saved = c.vraState.Clone()
+			}
 			for i := len(cur.defers) - 1; i >= 0; i-- {
 				d := cur.defers[i]
 				dScope := cur.child()
@@ -1621,7 +1629,9 @@ func (c *Checker) checkScopeDefers(sc, target *scope, rets []ReturnInfo, typeEnv
 				// Deduplicate identical errors already emitted at defer declaration.
 				c.dedupErrorsSince(prevLen)
 			}
-			c.vraState = saved
+			if !applyState {
+				c.vraState = saved
+			}
 		}
 		if target != nil {
 			if cur == target {

@@ -75,7 +75,7 @@ func extractFuncBlock(disasm, symName string) string {
 	return rest
 }
 
-func TestC23SecretDisassemblyAudit(t *testing.T) {
+func TestC17SecretDisassemblyAudit(t *testing.T) {
 	if _, err := exec.LookPath("gcc"); err != nil {
 		t.Skip("gcc not available")
 	}
@@ -155,7 +155,7 @@ int main() {
 
 	// 1. secCmpSelect must have zero div/idiv instructions, and both KARSIS_WIPE_BYTES
 	// and KARSIS_SCRUB_REGS relocations must survive -O2. (Data-dependent branchlessness
-	// across the secret inputs is proven directly by TestC23SecretValgrindCTGrind.)
+	// across the secret inputs is proven directly by TestC17SecretValgrindCTGrind.)
 	cmpName, cmpInsns, ok := findFuncBySubstr(funcs, "secCmpSelect")
 	if !ok {
 		t.Fatalf("secCmpSelect symbol not found in disassembly:\n%s", out)
@@ -202,7 +202,7 @@ int main() {
 	t.Logf("audited %s: %d insns, 0 div/idiv, KARSIS_WIPE_BYTES+KARSIS_SCRUB_REGS survived -O2", wipeName, len(wipeInsns))
 }
 
-func TestC23SecretRuntimeWipeAudit(t *testing.T) {
+func TestC17SecretRuntimeWipeAudit(t *testing.T) {
 	if _, err := exec.LookPath("gcc"); err != nil {
 		t.Skip("gcc not available")
 	}
@@ -345,7 +345,7 @@ int main(void) {
 	t.Logf("wipe audit ok: %s", strings.TrimSpace(string(out)))
 }
 
-func TestC23SecretValgrindCTGrind(t *testing.T) {
+func TestC17SecretValgrindCTGrind(t *testing.T) {
 	if _, err := exec.LookPath("gcc"); err != nil {
 		t.Skip("gcc not available")
 	}

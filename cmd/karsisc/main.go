@@ -82,7 +82,7 @@ func main() {
 	}
 
 	if res.PkgCount > 0 {
-		fmt.Printf("transpiled %d package(s) -> %s (mode=%s, backend=%s, target=%s)\n", res.PkgCount, res.OutDir, *mode, *backend, *triple)
+		fmt.Printf("transpiled %d package(s) -> %s (mode=%s, backend=%s, target=%s)\n", res.PkgCount, res.OutDir, res.Mode, *backend, *triple)
 	} else {
 		fmt.Printf("transpiled %d file(s) -> %s (backend=%s, target=%s)\n", res.FileCount, res.OutDir, *backend, *triple)
 	}

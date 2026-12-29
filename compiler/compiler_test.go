@@ -599,7 +599,7 @@ func TestCompilerExtraPaths(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if res.PkgCount != 2 || res.OutDir != dir {
+		if res.PkgCount != 2 || res.OutDir != filepath.Join(dir, "build") {
 			t.Fatalf("unexpected result: PkgCount=%d OutDir=%q", res.PkgCount, res.OutDir)
 		}
 	})
