@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -76,6 +77,9 @@ func extractFuncBlock(disasm, symName string) string {
 }
 
 func TestC17SecretDisassemblyAudit(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("GNU objdump -M intel disassembly audit not supported on macOS")
+	}
 	if _, err := exec.LookPath("gcc"); err != nil {
 		t.Skip("gcc not available")
 	}
@@ -141,7 +145,12 @@ int main() {
 
 	objPath := filepath.Join(dir, "secret.o")
 	incDir := filepath.Join(dir, "include", "karsis")
-	cmd := exec.Command("gcc", "-O2", "-std=gnu17", "-fno-delete-null-pointer-checks", "-fno-shrink-wrap", "-DKARSIS_MAX_CPUS=4", "-DKARSIS_MAX_FDS=64", "-I"+incDir, "-I"+dir, "-c", secretCPath, "-o", objPath)
+	cArgs := []string{"-O2", "-std=gnu17", "-fno-delete-null-pointer-checks"}
+	if ccSupportsFlag("-fno-shrink-wrap") {
+		cArgs = append(cArgs, "-fno-shrink-wrap")
+	}
+	cArgs = append(cArgs, "-DKARSIS_MAX_CPUS=4", "-DKARSIS_MAX_FDS=64", "-I"+incDir, "-I"+dir, "-c", secretCPath, "-o", objPath)
+	cmd := exec.Command("gcc", cArgs...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("gcc -O2 -c secret.c failed: %v\n%s", err, out)
 	}
@@ -203,6 +212,9 @@ int main() {
 }
 
 func TestC17SecretRuntimeWipeAudit(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("-Wl,--wrap is not supported by macOS ld64")
+	}
 	if _, err := exec.LookPath("gcc"); err != nil {
 		t.Skip("gcc not available")
 	}
@@ -331,7 +343,11 @@ int main(void) {
 		t.Fatal(err)
 	}
 	binPath := filepath.Join(dir, "wipe_audit")
-	args := []string{"-O2", "-std=gnu17", "-fno-delete-null-pointer-checks", "-fno-shrink-wrap", "-DKARSIS_MAX_CPUS=4", "-DKARSIS_MAX_FDS=64", "-Wl,--wrap=KARSIS_WIPE_BYTES", "-I" + dir, "-I" + incDir, driverPath}
+	args := []string{"-O2", "-std=gnu17", "-fno-delete-null-pointer-checks"}
+	if ccSupportsFlag("-fno-shrink-wrap") {
+		args = append(args, "-fno-shrink-wrap")
+	}
+	args = append(args, "-DKARSIS_MAX_CPUS=4", "-DKARSIS_MAX_FDS=64", "-Wl,--wrap=KARSIS_WIPE_BYTES", "-I"+dir, "-I"+incDir, driverPath)
 	args = append(args, cFiles...)
 	args = append(args, "-pthread", "-lm", "-o", binPath)
 	if out, err := exec.Command("gcc", args...).CombinedOutput(); err != nil {

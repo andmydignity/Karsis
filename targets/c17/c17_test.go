@@ -488,9 +488,13 @@ int main() {
 			t.Fatalf("write %s: %v", full, err)
 		}
 	}
+	discardFlag := "-Wdiscarded-qualifiers"
+	if !ccSupportsFlag(discardFlag) {
+		discardFlag = "-Wincompatible-pointer-types-discards-qualifiers"
+	}
 	cmd := exec.Command(
 		"gcc", "-std=gnu17", "-O2",
-		"-Wall", "-Wdiscarded-qualifiers", "-Werror",
+		"-Wall", discardFlag, "-Werror",
 		"-Wno-unused-function", "-Wno-unused-parameter", "-Wno-unused-variable",
 		"-I"+dir,
 		"-c", filepath.Join(dir, "main.c"),
@@ -499,6 +503,12 @@ int main() {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("const-clean compile failed: %v\noutput:\n%s", err, string(out))
 	}
+}
+
+func ccSupportsFlag(flag string) bool {
+	cmd := exec.Command("gcc", flag, "-Werror", "-x", "c", "-c", "-", "-o", os.DevNull)
+	cmd.Stdin = strings.NewReader("int karsis_flag_probe(void){return 0;}\n")
+	return cmd.Run() == nil
 }
 
 func TestModeLibExportsAndSecretCompanionLink(t *testing.T) {

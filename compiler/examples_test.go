@@ -74,9 +74,9 @@ func TestExamples(t *testing.T) {
 	for _, name := range runHardened {
 		t.Run("run_"+name, func(t *testing.T) {
 			bin := compileExample(t, name, true)
-			_, stderr, exitCode, signaled := testkit.RunBinary(t, bin, 15*time.Second)
+			stdout, stderr, exitCode, signaled := testkit.RunBinary(t, bin, 15*time.Second)
 			if signaled || exitCode != 0 {
-				t.Fatalf("%s failed: exit=%d signaled=%v stderr=%s", name, exitCode, signaled, stderr)
+				t.Fatalf("%s failed: exit=%d signaled=%v stdout=%s stderr=%s", name, exitCode, signaled, stdout, stderr)
 			}
 		})
 	}
