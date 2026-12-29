@@ -27,7 +27,6 @@ type Options struct {
 	MaxStack    int
 	Hardened    bool
 	SelfTest    bool
-	Verifier    string // "vra" or "smt"
 	PointerTags string // "none", "tbi", "lam48", "lam57", "uai"
 	LibName     string
 	BuildBin    string
@@ -51,12 +50,6 @@ func mangleLibPrefix(name string) string {
 }
 
 func validateOptions(opts Options) error {
-	if opts.Verifier == "smt" {
-		return fmt.Errorf("SMT verifier backend is not implemented; use --verifier=vra")
-	}
-	if opts.Verifier != "vra" {
-		return fmt.Errorf("invalid --verifier=%q", opts.Verifier)
-	}
 	if opts.Mode != "" && opts.Mode != "single" && opts.Mode != "app" && opts.Mode != "lib" {
 		return fmt.Errorf("invalid --mode=%q (expected empty/auto, single, app, or lib)", opts.Mode)
 	}
@@ -211,7 +204,7 @@ func Run(opts Options) (*Result, error) {
 			return nil, err
 		}
 
-		loader := NewPkgLoader(projectRoot, effectiveMode, libPref, opts.Metal, opts.MaxStreams, opts.Hardened, opts.Verifier == "vra")
+		loader := NewPkgLoader(projectRoot, effectiveMode, libPref, opts.Metal, opts.MaxStreams, opts.Hardened, true)
 		loader.DiagBag = &res.DiagBag
 		rootPkgName := "main"
 		if modFound && modInfo.Name != "" && effectiveMode == "lib" {
@@ -263,7 +256,7 @@ func Run(opts Options) (*Result, error) {
 		IsKarex:    hasKrx,
 		MaxStreams: opts.MaxStreams,
 		Hardened:   opts.Hardened,
-		VRACheck:   opts.Verifier == "vra",
+		VRACheck:   true,
 	}
 	prog, cerrs := sema.Check(astFiles, chkOpts)
 	if len(cerrs) > 0 {

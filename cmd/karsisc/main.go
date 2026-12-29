@@ -26,7 +26,6 @@ func main() {
 		maxStack    = flag.Int("max-stack", 0, "fail build if worst-case static stack exceeds N bytes (0 = disabled)")
 		hardened    = flag.String("hardened-checks", "off", "enable hardened runtime checks: on|off")
 		selfTest    = flag.String("self-test", "off", "emit compile-time/runtime self-test: on|off")
-		verifier    = flag.String("verifier", "vra", "static verifier: vra|smt")
 		pointerTags = flag.String("pointer-tags", "none", "pointer tag stripping mode: none|tbi|lam48|lam57|uai")
 		libName     = flag.String("lib-name", "", "library name prefix for --mode=lib")
 		buildBin    = flag.String("o", "", "optional path to compile generated output via target toolchain")
@@ -65,7 +64,6 @@ func main() {
 		MaxStack:    *maxStack,
 		Hardened:    *hardened == "on",
 		SelfTest:    *selfTest == "on",
-		Verifier:    *verifier,
 		PointerTags: *pointerTags,
 		LibName:     *libName,
 		BuildBin:    *buildBin,

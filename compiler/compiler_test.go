@@ -270,10 +270,6 @@ func TestOptionAndTargetValidation(t *testing.T) {
 		})
 	}
 
-	t.Run("reject_verifier_smt", func(t *testing.T) {
-		testkit.CheckErrOpts(t, src, []testkit.Opt{testkit.Verifier("smt")}, "not implemented")
-	})
-
 	t.Run("reject_invalid_mode", func(t *testing.T) {
 		testkit.CheckErrOpts(t, src, []testkit.Opt{testkit.Mode("wasm")}, "invalid --mode")
 	})
@@ -286,7 +282,6 @@ func TestOptionAndTargetValidation(t *testing.T) {
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  16,
 			MaxCPUs:     4,
@@ -300,14 +295,6 @@ func TestOptionAndTargetValidation(t *testing.T) {
 		o.MaxStreams = 0
 		if _, err := compiler.Run(o); err == nil || !strings.Contains(err.Error(), "--max-streams") {
 			t.Fatalf("expected --max-streams error, got %v", err)
-		}
-	})
-
-	t.Run("reject_invalid_verifier", func(t *testing.T) {
-		o := baseOpts()
-		o.Verifier = "bogus"
-		if _, err := compiler.Run(o); err == nil || !strings.Contains(err.Error(), "invalid --verifier") {
-			t.Fatalf("expected invalid --verifier error, got %v", err)
 		}
 	})
 
@@ -506,7 +493,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 		_, err := compiler.Run(compiler.Options{
 			Input:       filepath.Join(t.TempDir(), "does_not_exist.krs"),
 			Mode:        "single",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -523,7 +509,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			Input:       in,
 			Mode:        "single",
 			BackendName: "nonexistent",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -540,7 +525,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			Input:       in,
 			Mode:        "single",
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -568,7 +552,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			BuildBin:    filepath.Join(t.TempDir(), "out"),
 			EmitOnly:    false,
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -589,7 +572,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			Mode:        "app",
 			BackendName: "c17",
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -614,7 +596,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -633,7 +614,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -653,7 +633,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			BackendName: "c17",
 			OutDir:      blocker,
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -687,7 +666,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,
@@ -709,7 +687,6 @@ func TestCompilerExtraPaths(t *testing.T) {
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  1,
 			MaxCPUs:     1,

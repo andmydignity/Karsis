@@ -86,7 +86,7 @@ karsisc . --hardened-checks=on  # Enable runtime contract & switch fault checks
 karsisc . --metal               # Bare-metal / kernel mode (allows `import metal`)
 ```
 
-Common flags: `--target=<triple>`, `--out-dir=<path>` (default `build/`), `--max-streams=<N>` (default `64`), `--max-cpus=<N>`, `--max-fds=<N>`, and `--verifier=vra|smt`. Karsis is **one-way interoperable**: `--lib` exports foreign-compatible `public` functions (with boundary validation), but Karsis code cannot import external C/FFI symbols.
+Common flags: `--target=<triple>`, `--out-dir=<path>` (default `build/`), `--max-streams=<N>` (default `64`), `--max-cpus=<N>`, and `--max-fds=<N>`. Karsis is **one-way interoperable**: `--lib` exports foreign-compatible `public` functions (with boundary validation), but Karsis code cannot import external C/FFI symbols.
 
 ---
 

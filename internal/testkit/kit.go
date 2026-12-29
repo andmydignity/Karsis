@@ -33,7 +33,6 @@ func Target(triple string) Opt    { return func(c *cfg) { c.opts.Target = triple
 func MaxStreams(n int) Opt        { return func(c *cfg) { c.opts.MaxStreams = n } }
 func LibName(name string) Opt     { return func(c *cfg) { c.opts.LibName = name } }
 func SelfTest() Opt               { return func(c *cfg) { c.opts.SelfTest = true } }
-func Verifier(v string) Opt       { return func(c *cfg) { c.opts.Verifier = v } }
 
 func defaultCfg(t *testing.T, opts []Opt) cfg {
 	c := cfg{
@@ -43,7 +42,6 @@ func defaultCfg(t *testing.T, opts []Opt) cfg {
 			BackendName: "c17",
 			OutDir:      t.TempDir(),
 			Target:      "x86_64-linux-gnu",
-			Verifier:    "vra",
 			PointerTags: "none",
 			MaxStreams:  16,
 			MaxCPUs:     4,
