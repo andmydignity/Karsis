@@ -550,7 +550,13 @@ func signedIntLitStep(e syntax.Expr, negate bool) (*big.Int, bool) {
 }
 
 func stepMakesProgress(effOp syntax.Kind, step *big.Int) bool {
-	return step.Sign() != 0 && !stepGoesWrongWay(effOp, step.Sign())
+	if step.Sign() == 0 || stepGoesWrongWay(effOp, step.Sign()) {
+		return false
+	}
+	if effOp == syntax.NE && step.Cmp(One) != 0 && step.Cmp(Neg1) != 0 {
+		return false
+	}
+	return true
 }
 
 func isDivOrShrBy2(e syntax.Expr) (syntax.Expr, bool) {
@@ -616,10 +622,16 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 		case *syntax.VarDeclStmt:
 			if isMidpointExpr(s.Init, loopVar, boundVar) {
 				midpointVars[s.Name] = true
+			} else {
+				delete(midpointVars, s.Name)
 			}
 		case *syntax.ShortDeclStmt:
 			if len(s.Names) == 1 && isMidpointExpr(s.Init, loopVar, boundVar) {
 				midpointVars[s.Names[0]] = true
+			} else {
+				for _, name := range s.Names {
+					delete(midpointVars, name)
+				}
 			}
 		}
 		return true
@@ -642,11 +654,28 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 		})
 	}
 	hasUpdate := false
+	hasBadUpdate := false
+	neStepDir := 0
+	recordNEStepDir := func(sign int) bool {
+		if effOp != syntax.NE {
+			return true
+		}
+		if neStepDir == 0 {
+			neStepDir = sign
+			return true
+		}
+		if neStepDir != sign {
+			hasBadUpdate = true
+			return false
+		}
+		return true
+	}
 	isGoodAssign := func(s *syntax.AssignStmt) bool {
 		if len(s.LHS) != 1 {
 			for _, lhs := range s.LHS {
 				if id, ok := lhs.(*syntax.IdentExpr); ok && id.Name == loopVar {
 					hasUpdate = true
+					hasBadUpdate = true
 					return false
 				}
 			}
@@ -658,63 +687,65 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 		}
 		if boundVar != "" && id.Name == boundVar && !isConstExprSyntax(s.RHS) {
 			hasUpdate = true
+			good := false
 			if s.Op == syntax.ASSIGN {
 				if rid, ok := s.RHS.(*syntax.IdentExpr); ok && midpointVars[rid.Name] {
-					return effOp == syntax.LT && allowMidBoundAssign
-				}
-				if isMidpointExpr(s.RHS, loopVar, boundVar) {
-					return effOp == syntax.LT && allowMidBoundAssign
-				}
-				if rbe, ok := s.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
+					good = effOp == syntax.LT && allowMidBoundAssign
+				} else if isMidpointExpr(s.RHS, loopVar, boundVar) {
+					good = effOp == syntax.LT && allowMidBoundAssign
+				} else if rbe, ok := s.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
 					if rid, ok := rbe.Left.(*syntax.IdentExpr); ok && midpointVars[rid.Name] {
 						if step, hasStep := signedIntLitStep(rbe.Right, rbe.Op == syntax.MINUS); hasStep {
-							return ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() < 0) ||
+							good = ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() < 0) ||
 								((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() > 0)
 						}
 					}
 				}
 			}
-			return false
+			if !good {
+				hasBadUpdate = true
+			}
+			return good
 		}
 		if id.Name != loopVar {
 			return false
 		}
 		hasUpdate = true
+		good := false
 		if s.Op == syntax.PLUS_EQ || s.Op == syntax.MINUS_EQ {
 			if step, ok := signedIntLitStep(s.RHS, s.Op == syntax.MINUS_EQ); ok {
-				return stepMakesProgress(effOp, step)
+				good = stepMakesProgress(effOp, step) && recordNEStepDir(step.Sign())
 			}
-			return false
-		}
-		if s.Op != syntax.ASSIGN || isConstExprSyntax(s.RHS) {
-			return false
-		}
-		if _, isCall := s.RHS.(*syntax.CallExpr); isCall {
-			return false
-		}
-		if rbe, ok := s.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
-			if rid, ok := rbe.Left.(*syntax.IdentExpr); ok {
-				step, hasStep := signedIntLitStep(rbe.Right, rbe.Op == syntax.MINUS)
-				if rid.Name == loopVar {
-					// Non-constant delta `i = i + d` is not guaranteed progress.
-					return hasStep && stepMakesProgress(effOp, step)
-				}
-				if boundVar != "" && midpointVars[rid.Name] && hasStep {
-					return ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() > 0) ||
-						((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() < 0)
+		} else if s.Op == syntax.ASSIGN && !isConstExprSyntax(s.RHS) {
+			if _, isCall := s.RHS.(*syntax.CallExpr); !isCall {
+				if rbe, ok := s.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
+					if rid, ok := rbe.Left.(*syntax.IdentExpr); ok {
+						step, hasStep := signedIntLitStep(rbe.Right, rbe.Op == syntax.MINUS)
+						if rid.Name == loopVar {
+							// Non-constant delta `i = i + d` is not guaranteed progress.
+							good = hasStep && stepMakesProgress(effOp, step) && recordNEStepDir(step.Sign())
+						} else if boundVar != "" && midpointVars[rid.Name] && hasStep {
+							good = ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() > 0) ||
+								((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() < 0)
+						}
+					}
 				}
 			}
 		}
-		return false
+		if !good {
+			hasBadUpdate = true
+		}
+		return good
 	}
 	var stmtProgresses func(syntax.Stmt, bool) bool
 	anyProgresses := func(stmts []syntax.Stmt, inSwitch bool) bool {
+		progressed := false
 		for _, sub := range stmts {
 			if stmtProgresses(sub, inSwitch) {
-				return true
+				progressed = true
 			}
 		}
-		return false
+		return progressed
 	}
 	stmtProgresses = func(n syntax.Stmt, inSwitch bool) bool {
 		if n == nil {
@@ -755,7 +786,11 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 				if s.Op == syntax.DEC {
 					sign = -1
 				}
-				return !stepGoesWrongWay(effOp, sign)
+				if stepGoesWrongWay(effOp, sign) || !recordNEStepDir(sign) {
+					hasBadUpdate = true
+					return false
+				}
+				return true
 			}
 			return false
 		case *syntax.AssignStmt:
@@ -764,5 +799,5 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 		return false
 	}
 	good := stmtProgresses(st, false)
-	return hasUpdate && good
+	return hasUpdate && good && !hasBadUpdate
 }

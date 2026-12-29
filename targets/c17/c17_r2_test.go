@@ -107,7 +107,7 @@ int main() {
     if err != io.Err.OK { return 4 }
 
     fopt, oerr := fs.open("` + filepath.ToSlash(renamedPath) + `", fs.OpenMode.READ)
-    if oerr != io.Err.OK { return 5 }
+    if oerr != io.Err.OK || fopt == NIL { return 5 }
     f := fs.File(fopt)
     _, serr := f.stat()
     if serr != io.Err.OK {
@@ -136,7 +136,7 @@ int main() {
 
     // openDir + next + close
     dopt, derr := fs.openDir("` + filepath.ToSlash(workDir) + `")
-    if derr != io.Err.OK { return 10 }
+    if derr != io.Err.OK || dopt == NIL { return 10 }
     d := fs.Dir(dopt)
     [64]char nameBuf = [64]char{'\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0'}
     int entries = 0
@@ -212,7 +212,7 @@ int main() {
     net.SocketAddr bindAddr = net.SocketAddr{lo, 0}
 
     s1Opt, e1 := net.udpBind(bindAddr)
-    if e1 != io.Err.OK { return 1 }
+    if e1 != io.Err.OK || s1Opt == NIL { return 1 }
     s1 := net.UdpSocket(s1Opt)
 
     [16]ui8 v6bytes = [16]ui8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1}
@@ -239,7 +239,7 @@ int main() {
     net.SocketAddr bindAddr = net.SocketAddr{lo, 0}
 
     lnOpt, lerr := net.tcpListen(bindAddr)
-    if lerr != io.Err.OK { return 1 }
+    if lerr != io.Err.OK || lnOpt == NIL { return 1 }
     ln := net.TcpListener(lnOpt)
 
     addr, aerr := ln.localAddr()
@@ -249,14 +249,14 @@ int main() {
     }
 
     cOpt, cerr := net.tcpConnect(addr, time.from[time.SEC](5))
-    if cerr != io.Err.OK {
+    if cerr != io.Err.OK || cOpt == NIL {
         _ = ln.close()
         return 3
     }
     client := net.TcpConn(cOpt)
 
     sOpt, _, acerr := ln.accept()
-    if acerr != io.Err.OK {
+    if acerr != io.Err.OK || sOpt == NIL {
         _ = client.close()
         _ = ln.close()
         return 4

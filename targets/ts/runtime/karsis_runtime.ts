@@ -357,13 +357,13 @@ export class KarsisSlot<T> {
 }
 
 export class KarsisStrBuf {
-  private buf = "";
+  private bytes: number[] = [];
   private code = 0;
 
   constructor(private readonly maxLen: number) {}
 
   len(): number {
-    return this.buf.length;
+    return this.bytes.length;
   }
 
   err(): number {
@@ -372,43 +372,45 @@ export class KarsisStrBuf {
 
   raw(): number[] {
     const out = new Array<number>(this.maxLen).fill(0);
-    for (let i = 0; i < this.buf.length && i < this.maxLen; i++) {
-      out[i] = this.buf.charCodeAt(i) & 0xff;
+    for (let i = 0; i < this.bytes.length && i < this.maxLen; i++) {
+      out[i] = this.bytes[i] & 0xff;
     }
     return out;
   }
 
   reset(): void {
-    this.buf = "";
+    this.bytes = [];
     this.code = 0;
   }
 
   str(s: KarsisView<number>): void {
     if (this.code !== 0) return;
-    if (this.buf.length + s.len > this.maxLen) {
+    if (this.bytes.length + s.len > this.maxLen) {
       this.code = 4; // BUFFER_TOO_SMALL
       return;
     }
-    this.buf += karsisViewToString(s);
+    for (let i = 0; i < s.len; i++) {
+      this.bytes.push(s.data[s.offset + i] & 0xff);
+    }
   }
 
   ch(c: number): void {
     if (this.code !== 0) return;
-    if (this.buf.length >= this.maxLen) {
+    if (this.bytes.length >= this.maxLen) {
       this.code = 4;
       return;
     }
-    this.buf += String.fromCharCode(c & 0xff);
+    this.bytes.push(c & 0xff);
   }
 
   fmt(v: number | bigint | boolean): void {
     if (this.code !== 0) return;
-    const s = String(v);
-    if (this.buf.length + s.length > this.maxLen) {
+    const sv = karsisViewFromString(String(v));
+    if (this.bytes.length + sv.len > this.maxLen) {
       this.code = 4;
       return;
     }
-    this.buf += s;
+    for (let i = 0; i < sv.len; i++) this.bytes.push(sv.data[i] & 0xff);
   }
 
   fmtRadix(v: number | bigint, base: number): void {
@@ -417,12 +419,12 @@ export class KarsisStrBuf {
       this.code = 2; // INVALID_SYNTAX
       return;
     }
-    const s = v.toString(base);
-    if (this.buf.length + s.length > this.maxLen) {
+    const sv = karsisViewFromString(v.toString(base));
+    if (this.bytes.length + sv.len > this.maxLen) {
       this.code = 4;
       return;
     }
-    this.buf += s;
+    for (let i = 0; i < sv.len; i++) this.bytes.push(sv.data[i] & 0xff);
   }
 
   fmtFloat(v: number, precision: number): void {
@@ -432,12 +434,12 @@ export class KarsisStrBuf {
       return;
     }
     const p = Math.max(0, Math.min(100, Math.trunc(precision)));
-    const s = v.toFixed(p);
-    if (this.buf.length + s.length > this.maxLen) {
+    const sv = karsisViewFromString(v.toFixed(p));
+    if (this.bytes.length + sv.len > this.maxLen) {
       this.code = 4;
       return;
     }
-    this.buf += s;
+    for (let i = 0; i < sv.len; i++) this.bytes.push(sv.data[i] & 0xff);
   }
 }
 
@@ -689,6 +691,7 @@ export function karsisConvFmt(v: number | bigint | boolean, buf: KarsisView<numb
 }
 
 export function karsisConvFmtRadix(v: number | bigint, base: number, buf: KarsisView<number>): [number, number] {
+  if (base < 2 || base > 36) return [0, 2]; // INVALID_SYNTAX
   return karsisWriteStrToView(v.toString(base), buf);
 }
 
@@ -1055,8 +1058,19 @@ export function karsisCTRotr(x: number | bigint, k: number | bigint, bits = 32):
   return karsisCTRot(x, k, bits, false);
 }
 
+export function karsisAbsInt(x: number, minVal: number): number {
+  if (x === minVal) karsisFault("overflow");
+  return x < 0 ? -x : x;
+}
+
 export function karsisAbsBig(x: bigint): bigint {
+  if (x === -9223372036854775808n) karsisFault("overflow");
   return x < 0n ? -x : x;
+}
+
+export function karsisFClamp(x: number, lo: number, hi: number): number {
+  if (Number.isNaN(x) || Number.isNaN(lo) || Number.isNaN(hi) || lo > hi) return NaN;
+  return Math.min(Math.max(x, lo), hi);
 }
 
 export function karsisMinBig(a: bigint, b: bigint): bigint {

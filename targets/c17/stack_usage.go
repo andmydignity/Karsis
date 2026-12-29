@@ -39,8 +39,14 @@ func ParseStackUsage(suText string) map[string]StackFrame {
 		}
 		kind := strings.TrimSpace(parts[2])
 		dyn := strings.Contains(kind, "dynamic") && !strings.Contains(kind, "bounded")
-		if prev, ok := frames[name]; !ok || bytes > prev.Bytes || dyn {
-			frames[name] = StackFrame{Bytes: bytes, Dynamic: dyn || prev.Dynamic}
+		if prev, ok := frames[name]; !ok {
+			frames[name] = StackFrame{Bytes: bytes, Dynamic: dyn}
+		} else {
+			if bytes > prev.Bytes {
+				prev.Bytes = bytes
+			}
+			prev.Dynamic = prev.Dynamic || dyn
+			frames[name] = prev
 		}
 	}
 	return frames
@@ -179,11 +185,18 @@ func ComputeMaxStack(entry string, frames map[string]StackFrame, callGraph map[s
 		for _, callee := range callGraph[fn] {
 			sub := dfs(callee)
 			total := fr.Bytes + sub.bytes
-			if total > best.bytes || (sub.dyn && !best.dyn) {
+			dyn := best.dyn || fr.Dynamic || sub.dyn
+			if (sub.dyn && !best.dyn) || (total > best.bytes && (sub.dyn || !best.dyn)) {
 				p := make([]string, 0, 1+len(sub.path))
 				p = append(p, fn)
 				p = append(p, sub.path...)
-				best = memoEntry{bytes: total, path: p, dyn: fr.Dynamic || sub.dyn}
+				if total < best.bytes {
+					total = best.bytes
+				}
+				best = memoEntry{bytes: total, path: p, dyn: dyn}
+			} else if total > best.bytes {
+				best.bytes = total
+				best.dyn = dyn
 			}
 		}
 		delete(visiting, fn)
@@ -212,8 +225,14 @@ func checkStackBudget(outDir, outBin string, cFiles []string, maxStack int) erro
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".su") {
 				if data, rErr := os.ReadFile(filepath.Join(d, e.Name())); rErr == nil {
 					for k, v := range ParseStackUsage(string(data)) {
-						if prev, ok := frames[k]; !ok || v.Bytes > prev.Bytes || v.Dynamic {
-							frames[k] = StackFrame{Bytes: v.Bytes, Dynamic: v.Dynamic || prev.Dynamic}
+						if prev, ok := frames[k]; !ok {
+							frames[k] = v
+						} else {
+							if v.Bytes > prev.Bytes {
+								prev.Bytes = v.Bytes
+							}
+							prev.Dynamic = prev.Dynamic || v.Dynamic
+							frames[k] = prev
 						}
 					}
 				}

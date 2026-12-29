@@ -550,7 +550,7 @@ func (g *generator) emitGlobals() {
 		gn := g.mangleGlobal(gi.Name)
 		if g.opts.Mode == "lib" {
 			fmt.Fprintf(&g.protoBuf, "static const %s %s = %s;\n", ct, gn, val)
-			if gi.Decl != nil && gi.Decl.Vis == syntax.VisPublic && gi.Type.IsCCompatible() {
+			if gi.Decl != nil && gi.Decl.Vis == syntax.VisPublic && gi.Type.IsCCompatible() && !gi.Type.ContainsSecret() {
 				libPrefix := g.prog.LibPrefix
 				if libPrefix == "" {
 					libPrefix = sema.LenPrefix(g.prog.PkgName)

@@ -3,7 +3,7 @@ package ir
 import (
 	"fmt"
 	"math/big"
-	"strconv"
+	"strings"
 
 	"karsis/sema"
 	"karsis/syntax"
@@ -522,11 +522,25 @@ func (l *lowerer) lowerForRangeStmt(st *syntax.ForRangeStmt) *ForRangeStmt {
 	return out
 }
 
+func (l *lowerer) isTypeParamShadowed(name string) bool {
+	if l.varTypes != nil {
+		if _, ok := l.varTypes[name]; ok {
+			return true
+		}
+	}
+	if l.prog != nil && l.prog.GlobalsByName != nil {
+		if _, ok := l.prog.GlobalsByName[name]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (l *lowerer) constInt(e syntax.Expr) (*big.Int, bool) {
 	if e == nil {
 		return nil, false
 	}
-	if id, ok := e.(*syntax.IdentExpr); ok && l.typeEnv != nil {
+	if id, ok := e.(*syntax.IdentExpr); ok && l.typeEnv != nil && !l.isTypeParamShadowed(id.Name) {
 		if ga, ok := l.typeEnv[id.Name]; ok && ga.HasInt && ga.IntVal != nil {
 			return ga.IntVal, true
 		}
@@ -538,9 +552,9 @@ func (l *lowerer) constInt(e syntax.Expr) (*big.Int, bool) {
 	}
 	switch x := e.(type) {
 	case *syntax.IntLitExpr:
-		v, err := strconv.ParseInt(x.Lexeme, 0, 64)
-		if err == nil {
-			return big.NewInt(v), true
+		clean := strings.ReplaceAll(x.Lexeme, "_", "")
+		if v, ok := new(big.Int).SetString(clean, 0); ok {
+			return v, true
 		}
 	case *syntax.UnaryExpr:
 		if x.Op == syntax.MINUS {
@@ -561,7 +575,7 @@ func (l *lowerer) lowerExpr(e syntax.Expr) Expr {
 	switch ex := e.(type) {
 	case *syntax.IdentExpr:
 		// Substitute generic const value parameters into concrete LitInt nodes during IR lowering.
-		if l.typeEnv != nil {
+		if l.typeEnv != nil && !l.isTypeParamShadowed(ex.Name) {
 			if ga, ok := l.typeEnv[ex.Name]; ok && ga.HasInt && ga.IntVal != nil {
 				litT := t
 				if litT == nil {
@@ -901,27 +915,29 @@ func (l *lowerer) lowerCallExpr(ex *syntax.CallExpr, t *sema.Type) *CallExpr {
 		// specialized receiver's concrete type in l.varTypes instead of the shared AST
 		// node's last-checked CallTarget (without mutating the shared CallTarget).
 		if ct.Kind == sema.CallMethod && ct.MethodInst != nil {
-			if me, ok := ce.Callee.(*MemberExpr); ok {
+			if me, ok := ce.Callee.(*MemberExpr); ok && me.Base != nil {
+				var vt *sema.Type
 				if id, ok := me.Base.(*IdentExpr); ok && l.varTypes != nil {
-					if vt, ok := l.varTypes[id.Name]; ok && vt != nil {
-						base := vt
-						if base.Kind == sema.Pointer {
-							base = base.Elem
-						}
-						if base != nil && (base.Kind == sema.Struct || base.Kind == sema.Box) && (ct.MethodInst.Owner == nil || base.Canonical() != ct.MethodInst.Owner.Type.Canonical()) {
-							for _, si := range l.prog.Structs {
-								if si.Type.Canonical() == base.Canonical() {
-									for _, sm := range si.Methods {
-										if sm.Name == me.Name {
-											cloned := *ct
-											cloned.MethodInst = sm
-											ct = &cloned
-											break
-										}
-									}
-									break
-								}
-							}
+					vt = l.varTypes[id.Name]
+				}
+				if vt == nil {
+					vt = me.Base.Type()
+				}
+				if vt == nil {
+					if synME, ok := ex.Callee.(*syntax.MemberExpr); ok {
+						vt = l.exprType(synME.Target)
+					}
+				}
+				if vt != nil {
+					base := vt
+					if base.Kind == sema.Pointer {
+						base = base.Elem
+					}
+					if base != nil && (base.Kind == sema.Struct || base.Kind == sema.Box) && (ct.MethodInst.Owner == nil || base.Canonical() != ct.MethodInst.Owner.Type.Canonical()) {
+						if sm := l.findMethodOnType(base, me.Name); sm != nil {
+							cloned := *ct
+							cloned.MethodInst = sm
+							ct = &cloned
 						}
 					}
 				}
@@ -1009,11 +1025,41 @@ func enumOkValue(t *sema.Type) (int64, bool) {
 	return 0, false
 }
 
+func (l *lowerer) findMethodOnType(base *sema.Type, methodName string) *sema.MethodInstance {
+	canon := base.Canonical()
+	search := func(structs []*sema.StructInstance) *sema.MethodInstance {
+		for _, si := range structs {
+			if si != nil && si.Type != nil && si.Type.Canonical() == canon {
+				for _, sm := range si.Methods {
+					if sm.Name == methodName {
+						return sm
+					}
+				}
+				return nil
+			}
+		}
+		return nil
+	}
+	if sm := search(l.prog.Structs); sm != nil {
+		return sm
+	}
+	for _, dep := range l.prog.ImportedPkgs {
+		if dep == nil {
+			continue
+		}
+		if sm := search(dep.Structs); sm != nil {
+			return sm
+		}
+	}
+	return nil
+}
+
 // propagateAsync computes Func.IsAsync via fixed-point iteration over lowered IR bodies.
 func (l *lowerer) propagateAsync() {
-	all := make([]*Func, 0, len(l.out.Funcs)+len(l.out.Methods))
+	all := make([]*Func, 0, len(l.out.Funcs)+len(l.out.Methods)+len(l.out.Ctors))
 	all = append(all, l.out.Funcs...)
 	all = append(all, l.out.Methods...)
+	all = append(all, l.out.Ctors...)
 
 	for _, fn := range all {
 		if fn.IsProducer {

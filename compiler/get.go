@@ -187,8 +187,8 @@ func GetPackage(projectRoot, spec string, opts ...GetOptions) (LockEntry, error)
 
 	// Rebuild lock entries matching karsis.mod requires.
 	var next []LockEntry
-	for mod := range m.Requires {
-		if e, ok := lockMap[mod]; ok {
+	for mod, reqVer := range m.Requires {
+		if e, ok := lockMap[mod]; ok && e.Version == reqVer {
 			next = append(next, e)
 		}
 	}
@@ -315,7 +315,7 @@ func gitClone(repoURL, dest, ver string) error {
 	if _, err := gitCmd(dest, "init"); err != nil {
 		return err
 	}
-	if _, err := gitCmd(dest, "remote", "add", "origin", repoURL); err != nil {
+	if _, err := gitCmd(dest, "remote", "add", "origin", "--", repoURL); err != nil {
 		return err
 	}
 	if _, err := gitCmd(dest, "fetch", "--depth", "1", "origin", "--", ver); err != nil {

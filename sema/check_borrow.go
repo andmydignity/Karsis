@@ -233,21 +233,42 @@ func (c *Checker) extractBorrowRef(e syntax.Expr, sc *scope) (borrowRef, bool) {
 		cur = sl.Target
 	}
 	var revSegs []borrowPathSeg
+	var revIvs []*Interval
 	for {
 		switch x := cur.(type) {
 		case *syntax.MemberExpr:
 			revSegs = append(revSegs, borrowPathSeg{isIndex: false, text: x.Name})
+			revIvs = append(revIvs, nil)
 			cur = x.Target
 		case *syntax.IndexExpr:
 			var text string
+			var snap *Interval
 			if cv := c.evalConst(x.Index, sc, c.curTypeEnv); cv != nil && cv.IntVal != nil {
 				text = cv.IntVal.String()
+				iv := ConstInterval(new(big.Int).Set(cv.IntVal))
+				snap = &iv
 			} else if id, ok := x.Index.(*syntax.IdentExpr); ok {
 				text = id.Name
+				if c.vraState != nil && !c.vraState.Bot {
+					if vs, exists := c.vraState.Vars[id.Name]; exists && !vs.Iv.Empty {
+						iv := Interval{}
+						if vs.Iv.Lo != nil {
+							iv.Lo = new(big.Int).Set(vs.Iv.Lo)
+						}
+						if vs.Iv.Hi != nil {
+							iv.Hi = new(big.Int).Set(vs.Iv.Hi)
+						}
+						if iv.Lo != nil && iv.Hi != nil && iv.Lo.Cmp(iv.Hi) == 0 {
+							text = iv.Lo.String()
+						}
+						snap = &iv
+					}
+				}
 			} else {
 				text = "*"
 			}
 			revSegs = append(revSegs, borrowPathSeg{isIndex: true, text: text})
+			revIvs = append(revIvs, snap)
 			cur = x.Target
 		case *syntax.UnaryExpr:
 			if x.Op == syntax.STAR {
@@ -269,7 +290,12 @@ done:
 		return borrowRef{}, false
 	}
 	var b strings.Builder
+	var segIvs []*Interval
+	if len(revSegs) > 0 {
+		segIvs = make([]*Interval, len(revSegs))
+	}
 	for i := len(revSegs) - 1; i >= 0; i-- {
+		segIvs[len(revSegs)-1-i] = revIvs[i]
 		if revSegs[i].isIndex {
 			b.WriteByte('[')
 			b.WriteString(revSegs[i].text)
@@ -286,6 +312,7 @@ done:
 		hasSpan: hasSpan,
 		lo:      lo,
 		hi:      hi,
+		segIvs:  segIvs,
 		pos:     e.GetPos(),
 	}
 	return ref, true
@@ -326,6 +353,10 @@ func parseBorrowPath(path string) []borrowPathSeg {
 }
 
 func (c *Checker) indexSegsDisjoint(a, b string) bool {
+	return c.indexSegsDisjointWith(a, b, nil, nil, true)
+}
+
+func (c *Checker) indexSegsDisjointWith(a, b string, aSnap, bSnap *Interval, useCurrentVRA bool) bool {
 	if a == b || a == "*" || b == "*" {
 		return false
 	}
@@ -335,33 +366,40 @@ func (c *Checker) indexSegsDisjoint(a, b string) bool {
 	if aOk && bOk {
 		return av.Cmp(bv) != 0
 	}
-	// Or if VRA proves the two index variables are unequal.
-	if c.vraState != nil && !c.vraState.Bot {
-		if !aOk && !bOk {
-			if c.vraState.diffLe(a, b, Neg1) || c.vraState.diffLe(b, a, Neg1) {
-				return true
-			}
+	// Or if snapshotted intervals (or current VRA at the same program point) prove disjointness.
+	if useCurrentVRA && c.vraState != nil && !c.vraState.Bot && !aOk && !bOk {
+		if c.vraState.diffLe(a, b, Neg1) || c.vraState.diffLe(b, a, Neg1) {
+			return true
 		}
-		segIv := func(s string, v *big.Int, ok bool) (Interval, bool) {
-			if ok {
-				return ConstInterval(v), true
-			}
+	}
+	segIv := func(s string, v *big.Int, ok bool, snap *Interval) (Interval, bool) {
+		if ok {
+			return ConstInterval(v), true
+		}
+		if snap != nil && !snap.Empty {
+			return *snap, true
+		}
+		if useCurrentVRA && c.vraState != nil && !c.vraState.Bot {
 			if vs, exists := c.vraState.Vars[s]; exists && !vs.Iv.Empty {
 				return vs.Iv, true
 			}
-			return Interval{}, false
 		}
-		aIv, haveA := segIv(a, av, aOk)
-		bIv, haveB := segIv(b, bv, bOk)
-		if haveA && haveB {
-			return (aIv.Hi != nil && bIv.Lo != nil && aIv.Hi.Cmp(bIv.Lo) < 0) ||
-				(bIv.Hi != nil && aIv.Lo != nil && bIv.Hi.Cmp(aIv.Lo) < 0)
-		}
+		return Interval{}, false
+	}
+	aIv, haveA := segIv(a, av, aOk, aSnap)
+	bIv, haveB := segIv(b, bv, bOk, bSnap)
+	if haveA && haveB {
+		return (aIv.Hi != nil && bIv.Lo != nil && aIv.Hi.Cmp(bIv.Lo) < 0) ||
+			(bIv.Hi != nil && aIv.Lo != nil && bIv.Hi.Cmp(aIv.Lo) < 0)
 	}
 	return false
 }
 
 func (c *Checker) borrowsOverlap(a, b borrowRef) bool {
+	return c.borrowsOverlapWith(a, b, true)
+}
+
+func (c *Checker) borrowsOverlapWith(a, b borrowRef, useCurrentVRA bool) bool {
 	if a.root != b.root {
 		return false
 	}
@@ -390,8 +428,17 @@ func (c *Checker) borrowsOverlap(a, b borrowRef) bool {
 			if as.text != bs.text {
 				return false
 			}
-		} else if c.indexSegsDisjoint(as.text, bs.text) {
-			return false
+		} else {
+			var aSnap, bSnap *Interval
+			if i < len(a.segIvs) {
+				aSnap = a.segIvs[i]
+			}
+			if i < len(b.segIvs) {
+				bSnap = b.segIvs[i]
+			}
+			if c.indexSegsDisjointWith(as.text, bs.text, aSnap, bSnap, useCurrentVRA) {
+				return false
+			}
 		}
 	}
 	return true
@@ -498,7 +545,7 @@ func (c *Checker) checkBorrowFreeze(pos syntax.Pos, ref borrowRef, isMutAccess b
 			if active.holder == ref.root {
 				continue
 			}
-			if !c.borrowsOverlap(active, ref) {
+			if !c.borrowsOverlapWith(active, ref, false) {
 				continue
 			}
 			if active.isMut && (isMutAccess || isRead) {
@@ -928,6 +975,10 @@ func iterLockRoot(e syntax.Expr) string {
 			return ""
 		case *syntax.SliceExpr:
 			e = ex.Target
+		case *syntax.IndexExpr:
+			e = ex.Target
+		case *syntax.ConversionExpr:
+			e = ex.Expr
 		case *syntax.MemberExpr:
 			e = ex.Target
 		default:

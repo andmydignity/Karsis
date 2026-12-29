@@ -412,13 +412,43 @@ func (g *generator) emitAssignStmt(b *strings.Builder, s *ir.AssignStmt) {
 					tC := g.emitExprC(b, ie.Target, nil)
 					iC := g.emitExprC(b, ie.Index, sema.TSizeT)
 					rC := g.emitExprC(b, s.RHS, bt.Elem)
-					if g.opts.Hardened {
-						ti := g.nextTmp("TI")
-						g.line(b, "size_t %s = (size_t)(%s);", ti, iC)
-						g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, bt.Len)
-						iC = ti
+					rC = stripOuterParens(g.wrapNullableIfNeeded(rC, s.RHS.Type(), bt.Elem))
+					prefix := "KARSIS_" + bt.Canonical()
+					if s.Op == syntax.ASSIGN {
+						if g.opts.Hardened {
+							ti := g.nextTmp("TI")
+							g.line(b, "size_t %s = (size_t)(%s);", ti, iC)
+							g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, bt.Len)
+							iC = ti
+						}
+						g.line(b, "%s_set(%s%s, %s, %s);", prefix, ptrOp, tC, iC, rC)
+						return
 					}
-					g.line(b, "%s_set(%s%s, %s, %s);", "KARSIS_"+bt.Canonical(), ptrOp, tC, iC, rC)
+					tp := g.nextTmp("TP")
+					ti := g.nextTmp("TI")
+					g.line(b, "%s *%s = %s%s;", g.cType(bt), tp, ptrOp, tC)
+					g.line(b, "size_t %s = (size_t)(%s);", ti, iC)
+					if g.opts.Hardened {
+						g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, bt.Len)
+					}
+					elemT := bt.Elem
+					elemC := g.cType(elemT)
+					cur := g.nextTmp("TV")
+					g.line(b, "%s %s = %s_get(%s, %s);", elemC, cur, prefix, tp, ti)
+					op := strings.TrimSuffix(s.Op.String(), "=")
+					if g.opts.Hardened && elemT != nil && !elemT.IsSecret && (elemT.IsInteger() || elemT.Kind == sema.SizeT) {
+						if s.Op == syntax.PLUS_EQ || s.Op == syntax.MINUS_EQ || s.Op == syntax.STAR_EQ {
+							ovf := g.emitHardenedArithC(b, elemT, hardenedArithOpFn(s.Op), cur, rC, "TOVF")
+							g.line(b, "%s_set(%s, %s, %s);", prefix, tp, ti, ovf)
+							return
+						}
+						if s.Op == syntax.SLASH_EQ || s.Op == syntax.PCT_EQ {
+							tr := g.emitHardenedDivCheckC(b, elemT, cur, rC)
+							g.line(b, "%s_set(%s, %s, (%s)(%s %s %s));", prefix, tp, ti, elemC, cur, op, tr)
+							return
+						}
+					}
+					g.line(b, "%s_set(%s, %s, (%s)(%s %s (%s)));", prefix, tp, ti, elemC, cur, op, rC)
 					return
 				}
 			}
@@ -503,6 +533,8 @@ func (g *generator) emitBitsetIndexAssign(b *strings.Builder, ie *ir.IndexExpr, 
 func (g *generator) emitContainerIndexAssign(b *strings.Builder, ie *ir.IndexExpr, opKind syntax.Kind, rhsExpr ir.Expr) {
 	tt := ie.Target.Type()
 	tC := g.emitExprC(b, ie.Target, nil)
+	tp := g.nextTmp("CSP")
+	g.line(b, "%s *%s = &(%s);", g.cType(tt), tp, tC)
 	idxHint := sema.TSizeT
 	if tt.Kind == sema.Slot {
 		idxHint = sema.TSlotHandle
@@ -515,21 +547,26 @@ func (g *generator) emitContainerIndexAssign(b *strings.Builder, ie *ir.IndexExp
 	rhs := g.emitExprC(b, rhsExpr, elemT)
 	rhs = stripOuterParens(g.wrapNullableIfNeeded(rhs, rhsExpr.Type(), elemT))
 	if opKind == syntax.ASSIGN {
-		g.line(b, "%s_set(&%s, %s, %s);", prefix, tC, ti, rhs)
+		g.line(b, "%s_set(%s, %s, %s);", prefix, tp, ti, rhs)
 		return
 	}
 	op := strings.TrimSuffix(opKind.String(), "=")
 	cur := g.nextTmp("CSV")
 	elemC := g.cType(elemT)
-	g.line(b, "%s %s = %s_get(&%s, %s);", elemC, cur, prefix, tC, ti)
-	if g.opts.Hardened && elemT != nil && !elemT.IsSecret &&
-		(elemT.IsInteger() || elemT.Kind == sema.SizeT) &&
-		(opKind == syntax.PLUS_EQ || opKind == syntax.MINUS_EQ || opKind == syntax.STAR_EQ) {
-		ovf := g.emitHardenedArithC(b, elemT, hardenedArithOpFn(opKind), cur, rhs, "COVF")
-		g.line(b, "%s_set(&%s, %s, %s);", prefix, tC, ti, ovf)
-	} else {
-		g.line(b, "%s_set(&%s, %s, (%s)(%s %s (%s)));", prefix, tC, ti, elemC, cur, op, rhs)
+	g.line(b, "%s %s = %s_get(%s, %s);", elemC, cur, prefix, tp, ti)
+	if g.opts.Hardened && elemT != nil && !elemT.IsSecret && (elemT.IsInteger() || elemT.Kind == sema.SizeT) {
+		if opKind == syntax.PLUS_EQ || opKind == syntax.MINUS_EQ || opKind == syntax.STAR_EQ {
+			ovf := g.emitHardenedArithC(b, elemT, hardenedArithOpFn(opKind), cur, rhs, "COVF")
+			g.line(b, "%s_set(%s, %s, %s);", prefix, tp, ti, ovf)
+			return
+		}
+		if opKind == syntax.SLASH_EQ || opKind == syntax.PCT_EQ {
+			tr := g.emitHardenedDivCheckC(b, elemT, cur, rhs)
+			g.line(b, "%s_set(%s, %s, (%s)(%s %s %s));", prefix, tp, ti, elemC, cur, op, tr)
+			return
+		}
 	}
+	g.line(b, "%s_set(%s, %s, (%s)(%s %s (%s)));", prefix, tp, ti, elemC, cur, op, rhs)
 }
 
 func (g *generator) emitMultiAssign(b *strings.Builder, s *ir.AssignStmt, call *ir.CallExpr) {

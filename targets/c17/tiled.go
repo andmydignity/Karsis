@@ -229,6 +229,17 @@ func (g *generator) emitTiledSlotWrapper(dst *strings.Builder, t *sema.Type) {
 	dst.WriteString(sb.String())
 }
 
+func isExprLvalue(ex ir.Expr) bool {
+	switch e := ex.(type) {
+	case *ir.IdentExpr, *ir.DerefExpr, *ir.IndexExpr:
+		return true
+	case *ir.MemberExpr:
+		return isExprLvalue(e.Base) || e.AutoDeref
+	default:
+		return false
+	}
+}
+
 // emitTiledFieldAccess emits a direct hot-chunk or cold-array field expression
 // for `arr[idx].field` (both read and write lvalue!).
 func (g *generator) emitTiledFieldAccess(b *strings.Builder, ie *ir.IndexExpr, fieldName string) string {
@@ -243,8 +254,13 @@ func (g *generator) emitTiledFieldAccess(b *strings.Builder, ie *ir.IndexExpr, f
 		tTmp := g.nextTmp("TOBJ")
 		if isPtr {
 			g.line(b, "%s *%s = (%s);", g.cType(baseT), tTmp, tC)
-		} else {
+		} else if isExprLvalue(ie.Target) {
 			g.line(b, "%s *%s = &(%s);", g.cType(baseT), tTmp, tC)
+			isPtr = true
+		} else {
+			vTmp := g.nextTmp("TVAL")
+			g.line(b, "%s %s = (%s);", g.cType(baseT), vTmp, tC)
+			g.line(b, "%s *%s = &%s;", g.cType(baseT), tTmp, vTmp)
 			isPtr = true
 		}
 		tC = tTmp

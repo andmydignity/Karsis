@@ -33,7 +33,7 @@ func (g *generator) generateLib() string {
 
 	// Exported globals (`extern const`)
 	for _, gi := range g.prog.Globals {
-		if gi.Decl.Vis != syntax.VisPublic || !gi.Type.IsCCompatible() {
+		if gi.Decl.Vis != syntax.VisPublic || !gi.Type.IsCCompatible() || gi.Type.ContainsSecret() {
 			continue
 		}
 		fmt.Fprintf(&h, "extern const %s KARSIS_%s_%s_%s;\n", g.cType(gi.Type), libPrefix, pkgPath, sema.LenPrefix(gi.Name))

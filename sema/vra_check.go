@@ -684,7 +684,8 @@ func matchNilCmp(e syntax.Expr, allowFlipped bool) (name string, op syntax.Kind,
 	return "", 0, false
 }
 
-// exprRefsVar reports whether e references the identifier varName.
+// exprRefsVar reports whether e references the identifier varName
+// (or "this.<field>" / "<x>.len" / "this.<field>.len" member expressions).
 func exprRefsVar(e syntax.Expr, varName string) bool {
 	if varName == "" {
 		return false
@@ -694,9 +695,29 @@ func exprRefsVar(e syntax.Expr, varName string) bool {
 		if found {
 			return false
 		}
-		if id, ok := n.(*syntax.IdentExpr); ok && id.Name == varName {
-			found = true
-			return false
+		switch ex := n.(type) {
+		case *syntax.IdentExpr:
+			if ex.Name == varName {
+				found = true
+				return false
+			}
+		case *syntax.MemberExpr:
+			if _, isThis := ex.Target.(*syntax.ThisExpr); isThis && varName == "this."+ex.Name {
+				found = true
+				return false
+			}
+			if ex.Name == "len" {
+				if id, ok := ex.Target.(*syntax.IdentExpr); ok && varName == id.Name+".len" {
+					found = true
+					return false
+				}
+				if inner, ok := ex.Target.(*syntax.MemberExpr); ok {
+					if _, isThis := inner.Target.(*syntax.ThisExpr); isThis && varName == "this."+inner.Name+".len" {
+						found = true
+						return false
+					}
+				}
+			}
 		}
 		return true
 	})
@@ -1108,7 +1129,7 @@ func (c *Checker) vraCheckCast(pos syntax.Pos, src syntax.Expr, dst *Type) {
 		return
 	}
 	srcT := c.prog.ExprTypes[src]
-	if srcT == nil || (!srcT.IsInteger() && srcT.Kind != UntypedInt && srcT.Kind != Char) {
+	if srcT == nil || (!srcT.IsInteger() && srcT.Kind != UntypedInt && srcT.Kind != Char && srcT.Kind != Bitset) {
 		return
 	}
 	iv := c.vraEval(src).Iv

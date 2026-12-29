@@ -199,6 +199,7 @@ type borrowRef struct {
 	isMut   bool
 	hasSpan bool
 	lo, hi  *big.Int
+	segIvs  []*Interval
 	holder  string
 	pos     syntax.Pos
 }

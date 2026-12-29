@@ -166,6 +166,7 @@ func (s *server) writeMsg(v any) error {
 const (
 	maxContentLength    = 32 << 20 // 32 MiB
 	maxHeaderLineLength = 8 << 10  // 8 KiB
+	maxHeaderLines      = 128
 )
 
 func readLineLimited(r *bufio.Reader, max int) (string, error) {
@@ -188,7 +189,10 @@ func readLineLimited(r *bufio.Reader, max int) (string, error) {
 
 func (s *server) readMsg() ([]byte, error) {
 	contentLen := -1
-	for {
+	for lines := 0; ; lines++ {
+		if lines >= maxHeaderLines {
+			return nil, fmt.Errorf("too many LSP header lines (max %d)", maxHeaderLines)
+		}
 		line, err := readLineLimited(s.in, maxHeaderLineLength)
 		if err != nil {
 			return nil, err
@@ -256,6 +260,8 @@ func (s *server) checkAndPublish(uri string) {
 		if rErr == nil && rel != "." && !strings.HasPrefix(rel, "..") {
 			pkgKey = filepath.ToSlash(rel)
 			pkgDefault = filepath.Base(pkgDir)
+		} else if st, err := os.Stat(filepath.Join(projRoot, "main")); err == nil && st.IsDir() {
+			pkgKey = "__root__"
 		}
 
 		// If the user has unsaved edits for this URI, run fast in-memory parse+check
@@ -387,15 +393,6 @@ func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string) (*sema
 			break
 		}
 	}
-	if cached == nil {
-		for _, k := range keys {
-			cp := s.last[k]
-			if cp != nil && (cp.PkgName == pkgDefault || (pkgKey == "main" && cp.PkgName == "main")) {
-				cached = cp
-				break
-			}
-		}
-	}
 	if cached != nil {
 		deps = cached.ImportedPkgs
 		for _, st := range cached.Structs {
@@ -426,6 +423,7 @@ func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string) (*sema
 		Mode:         "app",
 		PkgName:      pkgDefault,
 		PkgImport:    pkgKey,
+		IsKarex:      filepath.Ext(filePath) == ".krx",
 		VRACheck:     true,
 		ImportedPkgs: deps,
 	})

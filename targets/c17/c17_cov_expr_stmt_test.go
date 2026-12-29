@@ -407,7 +407,7 @@ int main() {
 }
 `
 	mainC := emitMainC(t, src, testkit.Karex(), testkit.Hardened())
-	for _, want := range []string{"_set(&", "_get(&"} {
+	for _, want := range []string{"_set(KARSIS_CSP_", "_get(KARSIS_CSP_"} {
 		if !strings.Contains(mainC, want) {
 			t.Fatalf("expected %q in main.c", want)
 		}

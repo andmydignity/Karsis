@@ -210,6 +210,10 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		if tt != nil {
 			switch tt.Kind {
 			case sema.View:
+				if _, ok := x.Target.(*ir.IdentExpr); !ok {
+					tTmp := e.nextTmp("vt")
+					return fmt.Sprintf("((%s) => %s.data[%s.offset + (%s)])(%s)", tTmp, tTmp, tTmp, idx, tgt)
+				}
 				return fmt.Sprintf("%s.data[%s.offset + (%s)]", tgt, tgt, idx)
 			case sema.Vec, sema.Slot:
 				return fmt.Sprintf("%s.get(%s)", tgt, idx)
@@ -221,19 +225,66 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		if x.Low != nil {
 			lo = e.emitExpr(x.Low)
 		}
-		hiOf := func(def string) string {
-			if x.High != nil {
-				return e.emitExpr(x.High)
+		_, tgtIsIdent := x.Target.(*ir.IdentExpr)
+		loIsSimple := lo == "0"
+		if x.Low != nil {
+			if _, ok := x.Low.(*ir.IdentExpr); ok {
+				loIsSimple = true
+			} else if _, ok := x.Low.(*ir.LitExpr); ok {
+				loIsSimple = true
 			}
-			return def
 		}
 		if tt != nil && tt.Kind == sema.View {
-			return fmt.Sprintf("rt.karsisSubView(%s, %s, %s)", tgt, lo, hiOf(tgt+".len"))
+			if x.High == nil && !tgtIsIdent {
+				tTmp := e.nextTmp("sv")
+				return fmt.Sprintf("((%s) => rt.karsisSubView(%s, %s, %s.len))(%s)", tTmp, tTmp, lo, tTmp, tgt)
+			}
+			hi := tgt + ".len"
+			if x.High != nil {
+				hi = e.emitExpr(x.High)
+			}
+			return fmt.Sprintf("rt.karsisSubView(%s, %s, %s)", tgt, lo, hi)
 		}
 		if tt != nil && tt.Kind == sema.Vec {
-			return fmt.Sprintf("%s.slice(%s, %s)", tgt, lo, hiOf(tgt+".len()"))
+			if x.High == nil && !tgtIsIdent {
+				tTmp := e.nextTmp("sv")
+				return fmt.Sprintf("((%s) => %s.slice(%s, %s.len()))(%s)", tTmp, tTmp, lo, tTmp, tgt)
+			}
+			hi := tgt + ".len()"
+			if x.High != nil {
+				hi = e.emitExpr(x.High)
+			}
+			return fmt.Sprintf("%s.slice(%s, %s)", tgt, lo, hi)
 		}
-		hi := hiOf(tgt + ".length")
+		needTgtTmp := !tgtIsIdent
+		needLoTmp := !loIsSimple
+		if needTgtTmp || needLoTmp {
+			var params, args []string
+			tRef, loRef := tgt, lo
+			if needTgtTmp {
+				tRef = e.nextTmp("st")
+				params = append(params, tRef)
+				args = append(args, tgt)
+			}
+			if needLoTmp {
+				loRef = e.nextTmp("slo")
+				params = append(params, loRef)
+				args = append(args, lo)
+			}
+			hi := tRef + ".length"
+			if x.High != nil {
+				hi = e.emitExpr(x.High)
+			}
+			lenExpr := fmt.Sprintf("(%s) - (%s)", hi, loRef)
+			if lo == "0" {
+				lenExpr = hi
+			}
+			return fmt.Sprintf("((%s) => ({ data: %s, offset: %s, len: %s }))(%s)", strings.Join(params, ", "), tRef, loRef, lenExpr, strings.Join(args, ", "))
+		}
+		hi := tgt + ".length"
+		if x.High != nil {
+			hi = e.emitExpr(x.High)
+		}
 		lenExpr := fmt.Sprintf("(%s) - (%s)", hi, lo)
 		if lo == "0" {
 			lenExpr = hi
@@ -251,8 +302,13 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 			}
 		}
 		tt := x.Base.Type()
-		if x.Name == "len" && tt != nil && tt.Kind == sema.Array {
-			return e.emitExpr(x.Base) + ".length"
+		if x.Name == "len" && tt != nil {
+			if tt.Kind == sema.Array {
+				return e.emitExpr(x.Base) + ".length"
+			}
+			if tt.Kind == sema.Pointer && tt.Elem != nil && tt.Elem.Kind == sema.Array {
+				return e.emitExpr(x.Base) + ".value.length"
+			}
 		}
 		tgt := e.emitExpr(x.Base)
 		if x.AutoDeref {
@@ -442,6 +498,20 @@ func (e *emitter) emitSyntaxExpr(ex syntax.Expr) string {
 	panic(fmt.Sprintf("ts: unsupported syntax.Expr in emitSyntaxExpr: %T", ex))
 }
 
+func tsArrayElemNeedsDeepClone(t *sema.Type) bool {
+	if t == nil {
+		return false
+	}
+	switch t.Kind {
+	case sema.Struct, sema.Box, sema.Vec, sema.Slot, sema.Array:
+		return true
+	case sema.Bitset:
+		return t.Len > 64
+	default:
+		return false
+	}
+}
+
 func (e *emitter) emitExprAs(ex ir.Expr, dst *sema.Type) string {
 	val := e.emitExpr(ex)
 	if dst == nil || ex == nil {
@@ -460,7 +530,7 @@ func (e *emitter) emitExprAs(ex ir.Expr, dst *sema.Type) string {
 	}
 	if dst.Kind == sema.Array && src.Kind == sema.Array {
 		if _, isLit := ex.(*ir.CompositeLitExpr); !isLit {
-			if dst.Elem != nil && dst.Elem.Kind == sema.Array {
+			if tsArrayElemNeedsDeepClone(dst.Elem) {
 				return fmt.Sprintf("rt.karsisCloneArray(%s)", val)
 			}
 			return fmt.Sprintf("[...%s]", val)
@@ -827,7 +897,7 @@ var tsStdCalls = map[string]stdSpec{
 	"math.tryToI64":   {fn: "rt.karsisMathTryToI64"},
 	"math.min":        {kind: stdBigOrMath, fn: "rt.karsisMinBig", alt: "Math.min"},
 	"math.max":        {kind: stdBigOrMath, fn: "rt.karsisMaxBig", alt: "Math.max"},
-	"math.absInt":     {kind: stdBigOrMath, fn: "rt.karsisAbsBig", alt: "Math.abs"},
+	"math.absInt":     {kind: stdSpecial},
 	"math.checkedAdd": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedAdd"},
 	"math.checkedSub": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedSub"},
 	"math.checkedMul": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedMul"},
@@ -920,8 +990,35 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 			u0, ok0 := call.Args[i0].(*ir.UnaryExpr)
 			u1, ok1 := call.Args[i1].(*ir.UnaryExpr)
 			if ok0 && ok1 && u0.Op == syntax.AMP && u1.Op == syntax.AMP {
-				l0, l1 := e.emitExpr(u0.Operand), e.emitExpr(u1.Operand)
+				var params, cargs []string
+				bindLval := func(expr ir.Expr) string {
+					switch ex := expr.(type) {
+					case *ir.IndexExpr:
+						tTmp, iTmp := e.nextTmp("swpT"), e.nextTmp("swpI")
+						params = append(params, tTmp, iTmp)
+						cargs = append(cargs, e.emitExpr(ex.Target), e.emitExpr(ex.Index))
+						if tt := ex.Target.Type(); tt != nil && tt.Kind == sema.View {
+							return fmt.Sprintf("%s.data[%s.offset + (%s)]", tTmp, tTmp, iTmp)
+						}
+						return fmt.Sprintf("%s[%s]", tTmp, iTmp)
+					case *ir.MemberExpr:
+						bTmp := e.nextTmp("swpB")
+						params = append(params, bTmp)
+						cargs = append(cargs, e.emitExpr(ex.Base))
+						if ex.AutoDeref {
+							return bTmp + ".value." + tsIdent(ex.Name)
+						}
+						return bTmp + "." + tsIdent(ex.Name)
+					default:
+						return e.emitExpr(expr)
+					}
+				}
+				l0 := bindLval(u0.Operand)
+				l1 := bindLval(u1.Operand)
 				swap := fmt.Sprintf("([%s, %s] = [%s, %s])", l0, l1, l1, l0)
+				if len(params) > 0 {
+					swap = fmt.Sprintf("((%s) => %s)(%s)", strings.Join(params, ", "), swap, strings.Join(cargs, ", "))
+				}
 				if spec.arity == 1 {
 					return fmt.Sprintf("((%s) ? %s : undefined)", args[0], swap)
 				}
@@ -954,13 +1051,27 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 		return fmt.Sprintf("rt.karsisTimeFrom(%s, %sn)", argStr, unit)
 	case "math.isInf":
 		return fmt.Sprintf("(!Number.isFinite(%s) && !Number.isNaN(%s))", args[0], args[0])
+	case "math.absInt":
+		t := e.stdTypeArg(call, ct, 0)
+		if isBigIntType(t) {
+			return fmt.Sprintf("rt.karsisAbsBig(%s)", args[0])
+		}
+		if t != nil && t.IsSignedInt() {
+			lo, _ := tsIntBounds(t)
+			return fmt.Sprintf("rt.karsisAbsInt(%s, %s)", args[0], lo)
+		}
+		return fmt.Sprintf("Math.abs(%s)", args[0])
 	case "math.clamp":
 		if isBigIntType(e.stdTypeArg(call, ct, 0)) {
 			return fmt.Sprintf("rt.karsisClampBig(%s, %s, %s)", args[0], args[1], args[2])
 		}
-		fallthrough
-	case "math.fclamp":
 		out := fmt.Sprintf("Math.min(Math.max(%s, %s), %s)", args[0], args[1], args[2])
+		if call.Type() != nil && call.Type().Kind == sema.Float {
+			return fmt.Sprintf("Math.fround(%s)", out)
+		}
+		return out
+	case "math.fclamp":
+		out := fmt.Sprintf("rt.karsisFClamp(%s, %s, %s)", args[0], args[1], args[2])
 		if call.Type() != nil && call.Type().Kind == sema.Float {
 			return fmt.Sprintf("Math.fround(%s)", out)
 		}

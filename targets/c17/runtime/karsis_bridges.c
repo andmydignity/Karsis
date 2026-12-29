@@ -152,23 +152,38 @@ static void karsis_fd_release(uint64_t h) {
     pthread_mutex_unlock(&KARSIS_FD_MTX);
 }
 
-static void karsis_fd_nb_acquire(uint64_t h) {
+static int karsis_fd_nb_acquire(uint64_t h) {
     uint32_t idx = karsis_handle_idx(h);
     uint32_t gen = karsis_handle_gen(h);
-    if (idx >= KARSIS_MAX_FDS || gen == 0) return;
+    if (idx >= KARSIS_MAX_FDS || gen == 0) { errno = EBADF; return -1; }
     pthread_mutex_lock(&KARSIS_FD_MTX);
     KARSIS_FD_SLOT *s = &KARSIS_FD_TABLE[idx];
-    if (s->alive && s->gen == gen && s->fd >= 0) {
-        if (s->nb_waiters == 0) {
-            int fl = fcntl(s->fd, F_GETFL, 0);
-            s->orig_fl = fl;
-            if (fl >= 0 && !(fl & O_NONBLOCK)) {
-                fcntl(s->fd, F_SETFL, fl | O_NONBLOCK);
+    if (!s->alive || s->gen != gen || s->fd < 0) {
+        pthread_mutex_unlock(&KARSIS_FD_MTX);
+        errno = EBADF;
+        return -1;
+    }
+    if (s->nb_waiters == 0) {
+        int fl = fcntl(s->fd, F_GETFL, 0);
+        if (fl < 0) {
+            int e = errno;
+            pthread_mutex_unlock(&KARSIS_FD_MTX);
+            errno = e;
+            return -1;
+        }
+        if (!(fl & O_NONBLOCK)) {
+            if (fcntl(s->fd, F_SETFL, fl | O_NONBLOCK) < 0) {
+                int e = errno;
+                pthread_mutex_unlock(&KARSIS_FD_MTX);
+                errno = e;
+                return -1;
             }
         }
-        s->nb_waiters++;
+        s->orig_fl = fl;
     }
+    s->nb_waiters++;
     pthread_mutex_unlock(&KARSIS_FD_MTX);
+    return 0;
 }
 
 static void karsis_fd_nb_release(uint64_t h) {
@@ -534,8 +549,14 @@ void KARSIS_STD_fs_dir_next(size_t *out_n, uint8_t *out_is_dir, int32_t *out_err
     struct dirent *ent = s->pending_ent;
     s->pending_ent = NULL;
     while (!ent) {
+        errno = 0;
         ent = readdir(s->dir);
-        if (!ent) { pthread_mutex_unlock(&KARSIS_FD_MTX); *out_err = 2; return; } /* END_OF_DIR */
+        if (!ent) {
+            int e = errno;
+            pthread_mutex_unlock(&KARSIS_FD_MTX);
+            *out_err = (e != 0) ? karsis_errno_to_io(e) : KARSIS_IO_ERR_END_OF_DIR;
+            return;
+        }
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) ent = NULL;
     }
     size_t len = strlen(ent->d_name);
@@ -748,7 +769,12 @@ void KARSIS_STD_net_ln_accept(KARSIS_OPT_TCP_CONN *out_c, KARSIS_NET_SOCKADDR *o
     int cfd;
     int e = 0;
     if (KARSIS_ACTIVE_ENV != NULL && KARSIS_ACTIVE_ENV->is_producer && KARSIS_ACTIVE_ENV->cancel_fd >= 0) {
-        karsis_fd_nb_acquire(lh);
+        if (karsis_fd_nb_acquire(lh) != 0) {
+            e = errno;
+            karsis_fd_release(lh);
+            *out_err = karsis_errno_to_io(e);
+            return;
+        }
         for (;;) {
             sl = sizeof(ss);
             cfd = accept(fd, (struct sockaddr *)&ss, &sl);
@@ -765,9 +791,22 @@ void KARSIS_STD_net_ln_accept(KARSIS_OPT_TCP_CONN *out_c, KARSIS_NET_SOCKADDR *o
         e = errno;
         karsis_fd_nb_release(lh);
     } else {
-        do {
+        for (;;) {
+            sl = sizeof(ss);
             cfd = accept(fd, (struct sockaddr *)&ss, &sl);
-        } while (cfd < 0 && errno == EINTR);
+            if (cfd >= 0) break;
+            if (errno == EINTR) continue;
+            if (errno != EAGAIN && errno != EWOULDBLOCK) break;
+            struct pollfd pfd;
+            pfd.fd = fd;
+            pfd.events = POLLIN;
+            pfd.revents = 0;
+            int pr;
+            do {
+                pr = poll(&pfd, 1, -1);
+            } while (pr < 0 && errno == EINTR);
+            if (pr < 0) { cfd = -1; break; }
+        }
         e = errno;
     }
     karsis_fd_release(lh);
@@ -904,8 +943,13 @@ void KARSIS_STD_net_udp_recvFrom(size_t *out_n, KARSIS_NET_SOCKADDR *out_peer, i
     if (fd < 0) return;
     struct sockaddr_storage ss;
     socklen_t slen = sizeof(ss);
+    if (buf.len > 0 && buf.data == NULL) {
+        karsis_fd_release(h);
+        *out_err = KARSIS_IO_ERR_INVALID_ARG;
+        return;
+    }
     uint8_t karsis_empty = 0;
-    void *karsis_buf = (buf.len > 0 && buf.data != NULL) ? (void *)buf.data : (void *)&karsis_empty;
+    void *karsis_buf = (buf.len > 0) ? (void *)buf.data : (void *)&karsis_empty;
     ssize_t r;
     do {
 #if defined(__linux__) && defined(MSG_TRUNC)
@@ -948,8 +992,13 @@ void KARSIS_STD_net_udp_sendTo(size_t *out_n, int32_t *out_err, KARSIS_NET_UDP_S
 #else
     (void)dom; (void)dlen;
 #endif
+    if (data.len > 0 && data.data == NULL) {
+        karsis_fd_release(h);
+        *out_err = KARSIS_IO_ERR_INVALID_ARG;
+        return;
+    }
     uint8_t karsis_empty = 0;
-    const void *karsis_ptr = (data.len > 0 && data.data != NULL) ? (const void *)data.data : (const void *)&karsis_empty;
+    const void *karsis_ptr = (data.len > 0) ? (const void *)data.data : (const void *)&karsis_empty;
     ssize_t w;
     do {
         w = sendto(fd, karsis_ptr, data.len, 0, (struct sockaddr *)&ss, slen);

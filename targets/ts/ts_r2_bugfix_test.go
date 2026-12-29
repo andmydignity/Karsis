@@ -97,7 +97,7 @@ int main() {
 	assertContainsAll(t, mainTS,
 		"Math.fround(3.14159265)",
 		"Math.fround(Math.sqrt(",
-		"Math.fround(Math.min(Math.max(",
+		"Math.fround(rt.karsisFClamp(",
 	)
 }
 

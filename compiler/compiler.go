@@ -224,6 +224,8 @@ func Run(opts Options) (*Result, error) {
 			if isDir(filepath.Join(rootPkgDir, modInfo.Name)) {
 				rootImpKey = "__root__"
 			}
+		} else if isDir(filepath.Join(projectRoot, "main")) {
+			rootImpKey = "__root__"
 		}
 		if err := loader.LoadDir(rootPkgDir, rootImpKey, rootPkgName); err != nil {
 			return diagErr(err)

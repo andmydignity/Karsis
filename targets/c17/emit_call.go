@@ -387,13 +387,27 @@ func (g *generator) emitBuiltinMethodCall(b *strings.Builder, ex *ir.CallExpr, c
 		return fmt.Sprintf("((uint8_t)(__atomic_exchange_n(&((%s).v), (uint8_t)((%s) ? 1u : 0u), __ATOMIC_SEQ_CST) ? 1u : 0u))", recv, g.emitExprC(b, ex.Args[0], sema.TBool))
 	case "net.TcpConn.setTimeout":
 		if recvT != nil && recvT.Kind == sema.Nullable {
-			recv += ".value"
+			if g.opts.Hardened {
+				tmp := g.nextTmp("NR")
+				g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
+				g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
+				recv = tmp + "->value"
+			} else {
+				recv += ".value"
+			}
 		}
 		return fmt.Sprintf("KARSIS_STD_net_conn_setTimeout(&%s, (uint64_t)(%s))", recv, g.emitExprC(b, ex.Args[0], sema.TUI64))
 	case "net.TcpConn.close", "net.TcpConn.shutdownWrite", "net.TcpListener.close", "net.UdpSocket.close",
 		"fs.File.flush", "fs.File.close", "fs.Dir.close":
 		if recvT != nil && recvT.Kind == sema.Nullable {
-			recv += ".value"
+			if g.opts.Hardened {
+				tmp := g.nextTmp("NR")
+				g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
+				g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
+				recv = tmp + "->value"
+			} else {
+				recv += ".value"
+			}
 		}
 		return fmt.Sprintf("%s(&%s)", nullableRecvMethods[ct.MethodName], recv)
 	case "conv.StrBuf.reset":

@@ -94,8 +94,8 @@ KARSIS_NORETURN void KARSIS_FAULT_UNWIND(void) {
     karsis_in_fatal_cleanup = 1;
     if (KARSIS_ACTIVE_ENV != NULL && KARSIS_ACTIVE_ENV->is_producer) {
         KARSIS_ENV_T *env = KARSIS_ACTIVE_ENV;
-        KARSIS_ACTIVE_ENV = NULL;
-        KARSIS_CLEANUP_ALL();
+        KARSIS_ACTIVE_ENV = env->prev_env;
+        KARSIS_CLEANUP_TO(env->cleanup_mark);
         karsis_in_fatal_cleanup = 0;
         longjmp(env->buf, 1);
     }
@@ -213,7 +213,10 @@ static void karsis_io_read_locked(size_t *out_n, int32_t *out_err, void *data, s
             KARSIS_WIPE_BYTES(data, max_bytes);
             *out_n = 0; *out_err = KARSIS_IO_ERR_IO_FAIL; return;
         }
-        if (r == 0) { *out_n = 0; *out_err = KARSIS_IO_ERR_END_OF_FILE; return; }
+        if (r == 0) {
+            if (wipe) KARSIS_WIPE_BYTES(data, max_bytes);
+            *out_n = 0; *out_err = KARSIS_IO_ERR_END_OF_FILE; return;
+        }
         *out_n = (size_t)r; *out_err = KARSIS_IO_ERR_OK; return;
     }
 }

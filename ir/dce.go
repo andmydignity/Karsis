@@ -52,7 +52,7 @@ func (p *Program) EliminateDeadCode() {
 	for len(work) > 0 {
 		cur := work[0]
 		work = work[1:]
-		walkStmtsExprs(cur.Body, func(e Expr) bool {
+		visitExpr := func(e Expr) bool {
 			call, ok := e.(*CallExpr)
 			if !ok || call.Target == nil {
 				return false
@@ -66,7 +66,13 @@ func (p *Program) EliminateDeadCode() {
 				enqueue(ctorByInst[call.Target.StructInst])
 			}
 			return false
-		})
+		}
+		for _, cl := range cur.Contracts {
+			for _, pred := range cl.Predicates {
+				walkExpr(pred, visitExpr)
+			}
+		}
+		walkStmtsExprs(cur.Body, visitExpr)
 	}
 
 	keep := func(list []*Func) []*Func {

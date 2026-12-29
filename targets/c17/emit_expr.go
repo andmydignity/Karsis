@@ -893,7 +893,11 @@ func (g *generator) emitLetExprC(b *strings.Builder, ex *ir.LetExpr, hint *sema.
 	}
 	val := g.emitExprC(b, ex.Value, nil)
 	vt := ex.Value.Type()
-	g.line(b, "%s %s = %s;", g.cType(vt), ex.Name, val)
+	cName := mangleVar(ex.Name)
+	g.line(b, "%s %s = %s;", g.cType(vt), cName, val)
+	if vt != nil && vt.ContainsSecret() {
+		g.registerRetWipe(b, cName)
+	}
 	prev, had := g.varTypes[ex.Name]
 	g.varTypes[ex.Name] = vt
 	res := g.emitExprC(b, ex.Body, hint)

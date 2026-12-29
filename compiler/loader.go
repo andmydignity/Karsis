@@ -30,6 +30,7 @@ type PkgLoader struct {
 	VRACheck    bool
 
 	visiting map[string]bool
+	dirToKey map[string]string // canonical abs dir -> canonical impKey
 	Checked  map[string]*sema.CheckedProgram
 	Files    map[string][]*syntax.File // cached parsed ASTs keyed by import key
 	Order    []*sema.CheckedProgram    // topological order (deps first)
@@ -47,6 +48,7 @@ func NewPkgLoader(projectRoot, mode, libPref string, metal bool, maxStreams int,
 		Hardened:    hardened,
 		VRACheck:    vraCheck,
 		visiting:    make(map[string]bool),
+		dirToKey:    make(map[string]string),
 		Checked:     make(map[string]*sema.CheckedProgram),
 		Files:       make(map[string][]*syntax.File),
 	}
@@ -86,6 +88,21 @@ func isStrictlyInside(root, target string) bool {
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return false
 	}
+	realTarget, err := filepath.EvalSymlinks(absTarget)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return true
+		}
+		return false
+	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		return false
+	}
+	realRel, err := filepath.Rel(realRoot, realTarget)
+	if err != nil || realRel == "." || realRel == ".." || strings.HasPrefix(realRel, ".."+string(filepath.Separator)) {
+		return false
+	}
 	return true
 }
 
@@ -102,7 +119,7 @@ func (l *PkgLoader) resolveImportDir(impPath string) (string, error) {
 	rel := filepath.FromSlash(impPath)
 	localCand := filepath.Join(l.ProjectRoot, rel)
 	depsCand := filepath.Join(l.ProjectRoot, "deps", rel)
-	if !isStrictlyInside(l.ProjectRoot, localCand) || !isStrictlyInside(filepath.Join(l.ProjectRoot, "deps"), depsCand) {
+	if !isStrictlyInside(l.ProjectRoot, localCand) || !isStrictlyInside(l.ProjectRoot, depsCand) || !isStrictlyInside(filepath.Join(l.ProjectRoot, "deps"), depsCand) {
 		return "", fmt.Errorf("error: import path %q escapes project root", impPath)
 	}
 
@@ -134,8 +151,34 @@ func (l *PkgLoader) LoadDir(dir, impKey, defaultPkgName string) error {
 	if l.visiting[impKey] {
 		return fmt.Errorf("error: circular package import involving %q", impKey)
 	}
+	if l.dirToKey == nil {
+		l.dirToKey = make(map[string]string)
+	}
+	canonDir := filepath.Clean(dir)
+	if absDir, err := filepath.Abs(dir); err == nil {
+		canonDir = filepath.Clean(absDir)
+	}
+	if prevKey, exists := l.dirToKey[canonDir]; exists && prevKey != impKey {
+		if l.visiting[prevKey] {
+			return fmt.Errorf("error: circular package import involving %q (alias of %q)", impKey, prevKey)
+		}
+		if prog, ok := l.Checked[prevKey]; ok {
+			l.Checked[impKey] = prog
+			if l.Files == nil {
+				l.Files = make(map[string][]*syntax.File)
+			}
+			l.Files[impKey] = l.Files[prevKey]
+			return nil
+		}
+	}
+	l.dirToKey[canonDir] = impKey
 	l.visiting[impKey] = true
-	defer delete(l.visiting, impKey)
+	defer func() {
+		delete(l.visiting, impKey)
+		if _, ok := l.Checked[impKey]; !ok {
+			delete(l.dirToKey, canonDir)
+		}
+	}()
 
 	if l.Files == nil {
 		l.Files = make(map[string][]*syntax.File)
@@ -372,6 +415,8 @@ func CheckPath(path string, metal bool) (*CheckResult, error) {
 		if rErr == nil && rel != "." && !strings.HasPrefix(rel, "..") {
 			pkgKey = filepath.ToSlash(rel)
 			pkgDefault = filepath.Base(absPkg)
+		} else if isDir(filepath.Join(projRoot, "main")) {
+			pkgKey = "__root__"
 		}
 
 		loadErr := loader.LoadDir(pkgDir, pkgKey, pkgDefault)

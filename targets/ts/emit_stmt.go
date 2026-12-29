@@ -7,6 +7,7 @@ import (
 	"karsis/ir"
 	"karsis/sema"
 	"karsis/syntax"
+	"karsis/targets/shared"
 )
 
 func (e *emitter) flushDefersAt(depth int) {
@@ -268,7 +269,11 @@ func (e *emitter) emitStmt(st ir.Stmt) {
 		if te, isTry := s.Init.(*ir.TryExpr); isTry {
 			tmp = e.nextTmp("try")
 			e.line("const %s = %s;", tmp, e.emitExpr(te.Call))
-			e.emitTryErrCheck(fmt.Sprintf("%s[%d]", tmp, len(s.Names)), te.OkValue, te.HasOkValue)
+			var errT *sema.Type
+			if len(e.retTypes) > 0 {
+				errT = e.retTypes[len(e.retTypes)-1]
+			}
+			e.emitTryErrCheck(fmt.Sprintf("%s[%d]", tmp, len(s.Names)), te.OkValue, te.HasOkValue, errT)
 		} else {
 			tmp = e.nextTmp("mv")
 			e.line("const %s = %s;", tmp, e.emitExpr(s.Init))
@@ -460,11 +465,17 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 	if idx, ok := s.LHS[0].(*ir.IndexExpr); ok {
 		tt := idx.Target.Type()
 		if idx.IsBitset && s.Op == syntax.ASSIGN {
-			tgt, idxExpr, rhs := e.emitExpr(idx.Target), e.emitExpr(idx.Index), e.emitExpr(s.RHS)
-			mask, wrap := "(1 << ("+idxExpr+"))", func(ex string) string { return "(" + ex + ") >>> 0" }
+			idxExpr, rhs := e.emitExpr(idx.Index), e.emitExpr(s.RHS)
+			mask, wrap := "(1 << ("+idxExpr+"))", func(ex string) string {
+				if tt != nil && tt.Len > 0 && tt.Len < 32 {
+					return fmt.Sprintf("(((%s) & %d) >>> 0)", ex, (uint32(1)<<tt.Len)-1)
+				}
+				return "(" + ex + ") >>> 0"
+			}
 			if tt != nil && tt.Len > 32 {
 				mask, wrap = "(1n << BigInt("+idxExpr+"))", func(ex string) string { return fmt.Sprintf("BigInt.asUintN(%d, %s)", tt.Len, ex) }
 			}
+			tgt := e.emitBindLHS(idx.Target)
 			if bl, ok := s.RHS.(*ir.LitExpr); ok && bl.Kind == ir.LitBool {
 				op := "& ~"
 				if bl.BoolVal {
@@ -595,8 +606,8 @@ func (e *emitter) emitReturnStmt(s *ir.ReturnStmt) {
 		return
 	}
 	if len(s.Values) == 0 {
-		e.emitEnsureContracts()
 		e.flushAllDefers()
+		e.emitEnsureContracts()
 		e.emitNamedReturnTail(true)
 		return
 	}
@@ -648,8 +659,8 @@ func (e *emitter) emitReturnStmt(s *ir.ReturnStmt) {
 			}
 		}
 	}
-	e.emitEnsureContracts()
 	e.flushAllDefers()
+	e.emitEnsureContracts()
 	e.line("return %s;", retTmp)
 }
 
@@ -671,16 +682,21 @@ func (e *emitter) pushLoopLabel(label string) (string, func()) {
 	}
 }
 
-func (e *emitter) emitTryErrCheck(errExpr string, okValue int64, hasOkValue bool) {
+func (e *emitter) emitTryErrCheck(errExpr string, okValue int64, hasOkValue bool, errT *sema.Type) {
 	okVal := "0"
 	if hasOkValue {
 		okVal = fmt.Sprintf("%d", okValue)
+	} else if v, ok := shared.EnumOkValue(errT); ok {
+		okVal = fmt.Sprintf("%d", v)
 	}
 	e.line("if (%s !== %s) {", errExpr, okVal)
 	e.Indent++
-	e.emitEnsureContracts()
-	e.flushAllDefers()
 	if len(e.retTypes) == 1 {
+		if len(e.retNames) == 1 && e.retNames[0] != "" && e.retTypes[0].Kind != sema.Void {
+			e.line("%s = %s;", tsIdent(e.retNames[0]), errExpr)
+		}
+		e.flushAllDefers()
+		e.emitEnsureContracts()
 		e.line("return %s;", errExpr)
 	} else {
 		parts := make([]string, len(e.retTypes))
@@ -688,6 +704,13 @@ func (e *emitter) emitTryErrCheck(errExpr string, okValue int64, hasOkValue bool
 			parts[i] = tsZeroExpr(e.retTypes[i])
 		}
 		parts[len(e.retTypes)-1] = errExpr
+		for i, n := range e.retNames {
+			if n != "" && i < len(e.retTypes) && e.retTypes[i].Kind != sema.Void {
+				e.line("%s = %s;", tsIdent(n), parts[i])
+			}
+		}
+		e.flushAllDefers()
+		e.emitEnsureContracts()
 		e.line("return [%s];", strings.Join(parts, ", "))
 	}
 	e.Indent--
@@ -696,11 +719,15 @@ func (e *emitter) emitTryErrCheck(errExpr string, okValue int64, hasOkValue bool
 
 func (e *emitter) emitTryExpr(x *ir.TryExpr) string {
 	resT, tmp := x.Type(), e.nextTmp("try")
+	var errT *sema.Type
+	if len(e.retTypes) > 0 {
+		errT = e.retTypes[len(e.retTypes)-1]
+	}
 	e.line("const %s = %s;", tmp, e.emitExpr(x.Call))
 	if resT != nil && resT.Kind != sema.Void {
-		e.emitTryErrCheck(tmp+"[1]", x.OkValue, x.HasOkValue)
+		e.emitTryErrCheck(tmp+"[1]", x.OkValue, x.HasOkValue, errT)
 		return tmp + "[0]"
 	}
-	e.emitTryErrCheck(tmp, x.OkValue, x.HasOkValue)
+	e.emitTryErrCheck(tmp, x.OkValue, x.HasOkValue, errT)
 	return "undefined"
 }

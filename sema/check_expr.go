@@ -324,6 +324,8 @@ func (c *Checker) checkConversionExpr(ex *syntax.ConversionExpr, sc *scope, type
 	if src.Kind == Nullable && dst.Kind != Nullable {
 		if src.Elem != nil && !Equal(StripImmut(StripSecret(dst)), StripImmut(StripSecret(src.Elem))) {
 			c.err(ex.Pos, "nullable unwrap cast from %s must target inner type %s, got %s", src, src.Elem, dst)
+		} else if src.Elem != nil && src.Elem.IsImmut && !dst.IsImmut && (dst.Kind == View || dst.Kind == Pointer) {
+			c.err(ex.Pos, "nullable unwrap cast cannot strip immut from %s to %s", src, dst)
 		}
 		if c.prog.Opts.VRACheck && c.vraState != nil && !c.vraState.Bot {
 			if id, ok := ex.Expr.(*syntax.IdentExpr); ok {
@@ -1150,6 +1152,17 @@ func (c *Checker) checkStdQualifiedCall(ex *syntax.CallExpr, me *syntax.MemberEx
 			argT := c.checkExpr(ex.Args[0].Expr, sc, nil, typeEnv)
 			valid := argT.Kind == Invalid || c.assignableExpr(ex.Args[0].Expr, argT, st)
 			if !valid && argT.Kind == Nullable && argT.Elem != nil && Equal(StripImmut(StripSecret(argT.Elem)), StripImmut(StripSecret(st))) {
+				if argT.Elem.IsImmut && !st.IsImmut && (st.Kind == View || st.Kind == Pointer) {
+					c.err(ex.Args[0].Expr.GetPos(), "nullable unwrap cast cannot strip immut from %s to %s", argT, st)
+				} else if c.prog.Opts.VRACheck && c.vraState != nil && !c.vraState.Bot {
+					if id, ok := ex.Args[0].Expr.(*syntax.IdentExpr); ok {
+						if vs, ok := c.vraState.Vars[id.Name]; !ok || !vs.NotNil {
+							c.err(ex.Pos, "VRA: explicit unwrap of nullable %s to %s requires proving %s != NIL)", argT, st, id.Name)
+						}
+					} else {
+						c.err(ex.Pos, "VRA: explicit unwrap of nullable %s to %s requires proving expression != NIL)", argT, st)
+					}
+				}
 				valid = true
 			}
 			if !valid && st.StructInfo != nil && len(st.StructInfo.Fields) == 1 {
