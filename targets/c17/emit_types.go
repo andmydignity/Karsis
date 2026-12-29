@@ -42,6 +42,7 @@ var stdTypes = map[stdTypeKey]stdTypeInfo{
 	{stdTimePkg, "Duration"}:   {cType: "uint64_t"},
 	{stdTimePkg, "Instant"}:    {cType: "uint64_t"},
 	{stdTimePkg, "Deadline"}:   {cType: "KARSIS_TIME_DEADLINE"},
+	{stdTimePkg, "Cancel"}:     {cType: "KARSIS_TIME_CANCEL"},
 	{stdTimePkg, "SystemTime"}: {cType: "KARSIS_TIME_SYSTEMTIME"},
 	{stdTimePkg, "DateTime"}:   {cType: "KARSIS_TIME_DATETIME"},
 

@@ -146,6 +146,37 @@ int main() {
     if !old || flag.load() {
         return 7
     }
+
+    c0 := time.cancelNone()
+    if c0.cancelled() || c0.expired() || c0.done() {
+        return 8
+    }
+    crem0, chas0 := c0.remaining()
+    if chas0 || !crem0.isZero() {
+        return 9
+    }
+
+    c1 := time.cancelWithDeadline(d1)
+    if c1.cancelled() || c1.expired() || c1.done() {
+        return 10
+    }
+    crem1, chas1 := c1.remaining()
+    if !chas1 || crem1.isZero() {
+        return 11
+    }
+
+    c2 := time.cancelWithFlag(d1, &flag)
+    if c2.done() {
+        return 12
+    }
+    flag.store(true)
+    if !c2.cancelled() || !c2.done() {
+        return 13
+    }
+    crem2, chas2 := c2.remaining()
+    if chas2 || !crem2.isZero() {
+        return 14
+    }
     return 0
 }
 `

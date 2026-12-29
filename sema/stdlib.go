@@ -315,10 +315,18 @@ func initStdlib() {
 	osMod.addFunc("randomBytes", sfn(ts(MakeView(tpT, false)), ts(ioErr), "T"))
 
 	// <time>
+	// <atomic> (standalone Core atomic.Bool wrapper, usable outside --metal)
+	atomicMod := reg(newStdMod("atomic", false))
+	atomicBool := atomicMod.addStruct("Bool", false, privF("v", TBool))
+	atomicMod.addMethod("Bool", "load", imfn(nil, ts(TBool)))
+	atomicMod.addMethod("Bool", "store", sfn(ts(TBool), ts(TVoid)))
+	atomicMod.addMethod("Bool", "swap", sfn(ts(TBool), ts(TBool)))
+
 	timeMod := reg(newStdMod("time", false))
 	timeDuration := timeMod.addOpaque("Duration", "nanos", false)
 	timeInstant := timeMod.addOpaque("Instant", "monoNs", false)
 	timeDeadline := timeMod.addOpaque("Deadline", "deadlineNs", false)
+	timeCancel := timeMod.addOpaque("Cancel", "deadline", false)
 	timeSystemTime := timeMod.addStruct("SystemTime", false, privF("secs", TI64), invF("nanos", TUI32))
 	timeDateTime := timeMod.addStruct("DateTime", false,
 		pubF("year", TI32), pubF("month", TUI8), pubF("day", TUI8),
@@ -335,22 +343,22 @@ func initStdlib() {
 	timeMod.addFunc("sleep", hfn(ts(timeDuration), ts(TVoid)))
 	timeMod.addFunc("after", hfn(ts(timeDuration), ts(timeDeadline)))
 	timeMod.addFunc("noDeadline", sfn(nil, ts(timeDeadline)))
+	timeMod.addFunc("cancelNone", sfn(nil, ts(timeCancel)))
+	timeMod.addFunc("cancelWithDeadline", sfn(ts(timeDeadline), ts(timeCancel)))
+	timeMod.addFunc("cancelWithFlag", sfn(ts(timeDeadline, MakePointer(atomicBool, true)), ts(timeCancel)))
 	timeMod.addMethod("Duration", "to", &StdFunc{TypeParams: []string{"Unit"}, Returns: ts(TUI64), IsImmut: true, Requires: []string{"const Unit > 0"}})
 	timeMod.addMethod("Duration", "isZero", imfn(nil, ts(TBool)))
 	timeMod.addMethod("Instant", "elapsed", himfn(nil, ts(timeDuration)))
 	timeMod.addMethod("Deadline", "expired", himfn(nil, ts(TBool)))
 	timeMod.addMethod("Deadline", "remaining", himfn(nil, ts(timeDuration, TBool)))
+	timeMod.addMethod("Cancel", "cancelled", imfn(nil, ts(TBool)))
+	timeMod.addMethod("Cancel", "expired", himfn(nil, ts(TBool)))
+	timeMod.addMethod("Cancel", "done", himfn(nil, ts(TBool)))
+	timeMod.addMethod("Cancel", "remaining", himfn(nil, ts(timeDuration, TBool)))
 	timeMod.addMethod("SystemTime", "asSecs", imfn(nil, ts(TI64)))
 	timeMod.addMethod("SystemTime", "subsecNanos", imfn(nil, ts(TUI32)))
 	timeMod.addMethod("SystemTime", "toUTC", imfn(nil, ts(timeDateTime)))
 	timeMod.addMethod("DateTime", "toSystemTime", imfn(nil, ts(timeSystemTime)))
-
-	// <atomic> (standalone Core atomic.Bool wrapper, usable outside --metal)
-	atomicMod := reg(newStdMod("atomic", false))
-	atomicMod.addStruct("Bool", false, privF("v", TBool))
-	atomicMod.addMethod("Bool", "load", imfn(nil, ts(TBool)))
-	atomicMod.addMethod("Bool", "store", sfn(ts(TBool), ts(TVoid)))
-	atomicMod.addMethod("Bool", "swap", sfn(ts(TBool), ts(TBool)))
 
 	// <fs>
 	fsMod := reg(newStdMod("fs", true))

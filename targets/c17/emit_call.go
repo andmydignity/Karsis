@@ -364,6 +364,18 @@ func (g *generator) emitBuiltinMethodCall(b *strings.Builder, ex *ir.CallExpr, c
 		tn, td := g.nextTmp("TN"), g.nextTmp("TD")
 		g.line(b, "uint64_t %s = KARSIS_STD_time_now(); uint64_t %s = (%s).deadline_ns;", tn, td, recv)
 		return fmt.Sprintf("((uint8_t)((%s != 0ULL && %s >= %s) ? 1u : 0u))", td, tn, td)
+	case "time.Cancel.cancelled":
+		tc := g.nextTmp("TC")
+		g.line(b, "KARSIS_TIME_CANCEL %s = (%s);", tc, recv)
+		return fmt.Sprintf("((uint8_t)((%s.flag != NULL && __atomic_load_n(&(%s.flag->v), __ATOMIC_SEQ_CST)) ? 1u : 0u))", tc, tc)
+	case "time.Cancel.expired":
+		tn, td := g.nextTmp("TN"), g.nextTmp("TD")
+		g.line(b, "uint64_t %s = KARSIS_STD_time_now(); uint64_t %s = (%s).deadline.deadline_ns;", tn, td, recv)
+		return fmt.Sprintf("((uint8_t)((%s != 0ULL && %s >= %s) ? 1u : 0u))", td, tn, td)
+	case "time.Cancel.done":
+		tc, tn, td := g.nextTmp("TC"), g.nextTmp("TN"), g.nextTmp("TD")
+		g.line(b, "KARSIS_TIME_CANCEL %s = (%s); uint64_t %s = KARSIS_STD_time_now(); uint64_t %s = %s.deadline.deadline_ns;", tc, recv, tn, td, tc)
+		return fmt.Sprintf("((uint8_t)(((%s.flag != NULL && __atomic_load_n(&(%s.flag->v), __ATOMIC_SEQ_CST)) || (%s != 0ULL && %s >= %s)) ? 1u : 0u))", tc, tc, td, tn, td)
 	case "atomic.Bool.load":
 		return fmt.Sprintf("((uint8_t)(__atomic_load_n(&((%s).v), __ATOMIC_SEQ_CST) ? 1u : 0u))", recv)
 	case "atomic.Bool.store":
@@ -716,6 +728,15 @@ func (g *generator) emitStdTimeCall(b *strings.Builder, ex *ir.CallExpr, name st
 		return "KARSIS_STD_time_now()"
 	case "noDeadline":
 		return "((KARSIS_TIME_DEADLINE){ 0ULL })"
+	case "cancelNone":
+		return "((KARSIS_TIME_CANCEL){ { 0ULL }, NULL })"
+	case "cancelWithDeadline":
+		dlC := g.emitExprC(b, ex.Args[0], nil)
+		return fmt.Sprintf("((KARSIS_TIME_CANCEL){ %s, NULL })", dlC)
+	case "cancelWithFlag":
+		dlC := g.emitExprC(b, ex.Args[0], nil)
+		flC := g.emitExprC(b, ex.Args[1], nil)
+		return fmt.Sprintf("((KARSIS_TIME_CANCEL){ %s, (%s) })", dlC, flC)
 	case "after":
 		durC := g.emitExprC(b, ex.Args[0], sema.TUI64)
 		tn := g.nextTmp("TN")

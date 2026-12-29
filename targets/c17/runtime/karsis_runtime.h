@@ -341,6 +341,21 @@ typedef struct KARSIS_IO_TERMINFO { size_t cols; size_t rows; uint8_t isTty; uin
 void KARSIS_STD_io_termInfo(KARSIS_IO_TERMINFO *out_info, int32_t *out_err);
 KARSIS_NORETURN void KARSIS_STD_os_exit(int32_t code);
 size_t KARSIS_STD_os_argc(void);
+#ifndef KARSIS_DEF_TIME_DEADLINE
+#define KARSIS_DEF_TIME_DEADLINE
+typedef struct KARSIS_TIME_DEADLINE { uint64_t deadline_ns; } KARSIS_TIME_DEADLINE;
+#endif
+#ifndef KARSIS_DEF_ATOMIC_BOOL
+#define KARSIS_DEF_ATOMIC_BOOL
+typedef struct KARSIS_ATOMIC_BOOL { uint8_t v; } KARSIS_ATOMIC_BOOL;
+#endif
+#ifndef KARSIS_DEF_TIME_CANCEL
+#define KARSIS_DEF_TIME_CANCEL
+typedef struct KARSIS_TIME_CANCEL {
+    KARSIS_TIME_DEADLINE deadline;
+    const KARSIS_ATOMIC_BOOL *flag;
+} KARSIS_TIME_CANCEL;
+#endif
 #ifndef KARSIS_DEF_TIME_SYSTEMTIME
 #define KARSIS_DEF_TIME_SYSTEMTIME
 typedef struct KARSIS_TIME_SYSTEMTIME { int64_t secs; uint32_t nanos; } KARSIS_TIME_SYSTEMTIME;
@@ -370,6 +385,21 @@ KARSIS_TIME_SYSTEMTIME KARSIS_STD_time_unixNow(void);
 void KARSIS_STD_time_sleep(uint64_t ns);
 #endif
 
+#ifndef KARSIS_DEF_TIME_DEADLINE
+#define KARSIS_DEF_TIME_DEADLINE
+typedef struct KARSIS_TIME_DEADLINE { uint64_t deadline_ns; } KARSIS_TIME_DEADLINE;
+#endif
+#ifndef KARSIS_DEF_ATOMIC_BOOL
+#define KARSIS_DEF_ATOMIC_BOOL
+typedef struct KARSIS_ATOMIC_BOOL { uint8_t v; } KARSIS_ATOMIC_BOOL;
+#endif
+#ifndef KARSIS_DEF_TIME_CANCEL
+#define KARSIS_DEF_TIME_CANCEL
+typedef struct KARSIS_TIME_CANCEL {
+    KARSIS_TIME_DEADLINE deadline;
+    const KARSIS_ATOMIC_BOOL *flag;
+} KARSIS_TIME_CANCEL;
+#endif
 #ifndef KARSIS_DEF_TIME_SYSTEMTIME
 #define KARSIS_DEF_TIME_SYSTEMTIME
 typedef struct KARSIS_TIME_SYSTEMTIME { int64_t secs; uint32_t nanos; } KARSIS_TIME_SYSTEMTIME;

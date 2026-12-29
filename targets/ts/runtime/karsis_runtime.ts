@@ -901,6 +901,40 @@ export function karsisDeadlineRemaining(d: KarsisTimeDeadline): [KarsisTimeDurat
   return [{ nanos: d.deadlineNs - now }, true];
 }
 
+export interface KarsisTimeCancel {
+  deadline: KarsisTimeDeadline;
+  flag: KarsisRef<KarsisAtomicBool> | null;
+}
+
+export function karsisTimeCancelNone(): KarsisTimeCancel {
+  return { deadline: { deadlineNs: 0n }, flag: null };
+}
+
+export function karsisTimeCancelWithDeadline(deadline: KarsisTimeDeadline): KarsisTimeCancel {
+  return { deadline, flag: null };
+}
+
+export function karsisTimeCancelWithFlag(deadline: KarsisTimeDeadline, flag: KarsisRef<KarsisAtomicBool>): KarsisTimeCancel {
+  return { deadline, flag };
+}
+
+export function karsisCancelCancelled(c: KarsisTimeCancel): boolean {
+  return c.flag !== null && c.flag.value.v;
+}
+
+export function karsisCancelExpired(c: KarsisTimeCancel): boolean {
+  return karsisDeadlineExpired(c.deadline);
+}
+
+export function karsisCancelDone(c: KarsisTimeCancel): boolean {
+  return karsisCancelCancelled(c) || karsisCancelExpired(c);
+}
+
+export function karsisCancelRemaining(c: KarsisTimeCancel): [KarsisTimeDuration, boolean] {
+  if (karsisCancelCancelled(c)) return [{ nanos: 0n }, false];
+  return karsisDeadlineRemaining(c.deadline);
+}
+
 export function karsisAtomicBoolLoad(b: KarsisAtomicBool): boolean {
   return b.v;
 }

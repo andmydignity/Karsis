@@ -928,6 +928,13 @@ public:
 | `SystemTime time.unixNow()` | Returns the current wall-clock UTC time since the Unix epoch. *(Level 2)* |
 | `DateTime time.utcNow()` | Returns the current wall-clock UTC calendar time (`time.unixNow().toUTC()`). *(Level 2)* |
 | `void time.sleep(Duration d)` | Suspends the calling task for at least `d` (cancellable on producer tasks per Clause 13.1(3)). Because `Duration` is structurally non-negative (`ui64`), no call-site precondition is required. *(Level 2)* |
+| `Cancel time.cancelNone()` | Returns a zero-heap cancellation token with no deadline and no atomic cancel flag. *(Level 1)* |
+| `Cancel time.cancelWithDeadline(Deadline dl)` | Returns a cancellation token governed by `dl`. *(Level 1)* |
+| `Cancel time.cancelWithFlag(Deadline dl, immut atomic.Bool* flag)` | Returns a cancellation token combining `dl` with an external shared `atomic.Bool` stop flag (non-allocating; safe to share across tasks). *(Level 1)* |
+| `bool Cancel.cancelled() immut` | Returns `true` if the attached `atomic.Bool` flag is non-`NIL` and `true`. *(Level 1)* |
+| `bool Cancel.expired() immut` | Returns `true` if the attached `Deadline` has expired. *(Level 2)* |
+| `bool Cancel.done() immut` | Returns `true` if `cancelled()` or `expired()`. *(Level 2)* |
+| `(Duration rem, bool active) Cancel.remaining() immut` | Returns `(0, false)` if cancelled, no deadline is set, or expired; otherwise returns `deadline.remaining()`. *(Level 2)* |
 
 
 ### 16.4 `<conv>` — Parsing and Formatting *(Level 1 — Core)*

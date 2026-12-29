@@ -316,6 +316,11 @@ func (g *generator) emitMultiCall(b *strings.Builder, call *ir.CallExpr, outPtrs
 			g.line(b, "uint64_t %s = KARSIS_STD_time_now(); uint64_t %s = (%s)->deadline_ns;", tn, td, recv)
 			g.line(b, "if (%s != 0ULL && %s < %s) { *%s = %s - %s; *%s = 1u; } else { *%s = 0ULL; *%s = 0u; }",
 				td, tn, td, outPtrs[0], td, tn, outPtrs[1], outPtrs[0], outPtrs[1])
+		case "time.Cancel.remaining":
+			tc, tn, td := g.nextTmp("TC"), g.nextTmp("TN"), g.nextTmp("TD")
+			g.line(b, "const KARSIS_TIME_CANCEL *%s = (%s); uint64_t %s = KARSIS_STD_time_now(); uint64_t %s = %s->deadline.deadline_ns;", tc, recv, tn, td, tc)
+			g.line(b, "if ((%s->flag != NULL && __atomic_load_n(&(%s->flag->v), __ATOMIC_SEQ_CST)) || %s == 0ULL || %s >= %s) { *%s = 0ULL; *%s = 0u; } else { *%s = %s - %s; *%s = 1u; }",
+				tc, tc, td, tn, td, outPtrs[0], outPtrs[1], outPtrs[0], td, tn, outPtrs[1])
 		case "fs.File.readSecret":
 			bufC := g.emitExprC(b, call.Args[0], nil)
 			tmp := g.nextTmp("FRSB")
