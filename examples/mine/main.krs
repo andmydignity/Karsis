@@ -1,0 +1,58 @@
+import conv
+import io
+
+struct Woman{
+  private:
+  ui64 tc: tc % 2 == 0, 10000000000<=tc<=99999999999
+  ui8 age
+  public:
+  [20]char name
+  [20]char surname
+  Woman(ui8 age, [20]char name, [20]char surname, i64 tc){
+    this.age=age
+    this.name=name
+    this.surname=surname
+    if (tc % 2 !=0 || !(10000000000<=tc<=99999999999)){
+      this.tc=10000000000
+    } else{
+      this.tc=ui64(tc)
+    }
+  }
+  void printAbouts(){
+    _=io.println(this.name)
+    _=io.println(this.surname)
+    a:=conv.StrBuf[4]()
+    a.fmt(this.age)
+    if a.err() != conv.Err.OK{
+      return
+    }
+    _=io.println(a.raw()[:a.len()])
+  }
+}
+
+([N]char answer, io.Err err) askUser[size_t N](immut view[char]msg){
+  const require: N > 0
+  err = io.println(msg)
+  answer=[N]char{}
+  _=try io.readLine(answer[:])
+  err=io.Err.OK
+  return
+}
+
+int main(){
+ name,err:=askUser[20]("Name:") 
+ if err!=io.Err.OK{
+  return 1
+ }
+ surname,errA:=askUser[20]("Name:") 
+ if errA!=io.Err.OK{
+  return 1
+ }
+ woman:=Woman(20,name,surname,1)
+ woman.printAbouts()
+ return 0
+
+}
+
+
+

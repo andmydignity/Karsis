@@ -1,0 +1,66 @@
+package board
+
+import ct
+
+// ============================================================================
+// Deterministic 64-bit Zobrist Hashing (SplitMix64 via ct.wrapAdd/wrapMul)
+// ============================================================================
+
+const ui64 SM_GAMMA = 0x9E3779B97F4A7C15
+const ui64 SM_MUL1  = 0xBF58476D1CE4E5B9
+const ui64 SM_MUL2  = 0x94D049BB133111EB
+const ui64 Z_SIDE   = 0x517CC1B727220A95
+const ui64 Z_C_BASE = 0xD6E8FEB86659FD93
+const ui64 Z_C_MUL  = 0xA24BAED4963EE407
+const ui64 Z_E_BASE = 0x3C6EF372FE94F82B
+const ui64 Z_E_MUL  = 0x9FB21C651E98DF25
+
+ui64 splitmix64(ui64 seed) {
+    secret ui64 z = ct.wrapAdd(secret(seed), secret(SM_GAMMA))
+    ui64 u1 = declassify(z)
+    bitset[64] zb1 = bitset[64](u1)
+    zb1 = zb1 ^ (zb1 >> 30)
+    z = ct.wrapMul(secret(ui64(zb1)), secret(SM_MUL1))
+    ui64 u2 = declassify(z)
+    bitset[64] zb2 = bitset[64](u2)
+    zb2 = zb2 ^ (zb2 >> 27)
+    z = ct.wrapMul(secret(ui64(zb2)), secret(SM_MUL2))
+    ui64 u3 = declassify(z)
+    bitset[64] zb3 = bitset[64](u3)
+    zb3 = zb3 ^ (zb3 >> 31)
+    return ui64(zb3)
+}
+
+public bitset[64] zobristPiece(ui8 color, ui8 piece, ui8 sq) {
+    require: {
+        color < 2
+        piece < 6
+        sq < 64
+    }
+    ui64 idx = ui64(color) * 384 + ui64(piece) * 64 + ui64(sq) + 1
+    ui64 s = declassify(ct.wrapMul(secret(idx), secret(SM_GAMMA)))
+    return bitset[64](splitmix64(s))
+}
+
+public bitset[64] zobristSide() {
+    return bitset[64](splitmix64(Z_SIDE))
+}
+
+public bitset[64] zobristCastle(ui8 castling) {
+    ui8 c = castling
+    if c >= 16 {
+        c = c % 16
+    }
+    ui64 k = declassify(ct.wrapMul(secret(ui64(c) + 1), secret(Z_C_MUL)))
+    ui64 s = declassify(ct.wrapAdd(secret(Z_C_BASE), secret(k)))
+    return bitset[64](splitmix64(s))
+}
+
+public bitset[64] zobristEp(ui8 file) {
+    require: {
+        file < 8
+    }
+    ui64 k = declassify(ct.wrapMul(secret(ui64(file) + 1), secret(Z_E_MUL)))
+    ui64 s = declassify(ct.wrapAdd(secret(Z_E_BASE), secret(k)))
+    return bitset[64](splitmix64(s))
+}

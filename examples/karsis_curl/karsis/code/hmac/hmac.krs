@@ -1,0 +1,71 @@
+package hmac
+
+import ct
+import sha256
+
+// ============================================================================
+// HMAC-SHA-256 (RFC 2104 / FIPS 198-1), constant-time over key *and* message.
+//
+//   HMAC(K, m) = H((K' ^ opad) || H((K' ^ ipad) || m))
+//
+// Keys longer than one block are hashed first (RFC 2104 §2). Everything that
+// touches key material is `secret`: the compiler rejects any branch/index that
+// depends on it, and every stack buffer below is zeroized before returning.
+// ============================================================================
+
+public const size_t TAG_LEN = 32
+public const size_t MAX_KEY = 4096
+public const size_t MAX_MSG = 4096
+
+private void xorPad(view[secret ui8] pad, immut view[secret ui8] key, ui8 v) {
+    require: pad.len >= 64, key.len >= 64
+    for i := range 0..63 {
+        size_t k = size_t(i)
+        pad[k] = ct.xor(key[k], secret(v))
+    }
+}
+
+public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[secret ui8] out) {
+    require: key.len <= 4096, msg.len <= 4096, out.len >= 32
+
+    // K' : the key zero-padded (or hashed, then zero-padded) to the block size.
+    [64](secret ui8) kb = [64](secret ui8){}
+    if key.len > 64 {
+        [32](secret ui8) kh = [32](secret ui8){}
+        sha256.digest(key, kh[0:32])
+        for i := range 0..31 {
+            size_t k = size_t(i)
+            kb[k] = kh[k]
+        }
+        ct.wipe(kh[0:32])
+    } else {
+        for i := range 0..63 {
+            size_t k = size_t(i)
+            if k < key.len {
+                kb[k] = key[k]
+            }
+        }
+    }
+
+    [64](secret ui8) pad = [64](secret ui8){}
+    [8](secret ui32) h = [8](secret ui32){}
+    [32](secret ui8) inner = [32](secret ui8){}
+
+    // Inner hash: H((K' ^ ipad) || msg)
+    xorPad(pad[0:64], kb[0:64], 0x36)
+    sha256.init(h[0:8])
+    _ = sha256.absorb(h[0:8], pad[0:64])
+    used := sha256.absorb(h[0:8], msg)
+    sha256.finish(h[0:8], msg, used, ui64(msg.len) + 64, inner[0:32])
+
+    // Outer hash: H((K' ^ opad) || inner)
+    xorPad(pad[0:64], kb[0:64], 0x5c)
+    sha256.init(h[0:8])
+    _ = sha256.absorb(h[0:8], pad[0:64])
+    sha256.finish(h[0:8], inner[0:32], 0, 96, out)
+
+    ct.wipe(kb[0:64])
+    ct.wipe(pad[0:64])
+    ct.wipe(h[0:8])
+    ct.wipe(inner[0:32])
+}

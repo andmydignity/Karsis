@@ -1,0 +1,600 @@
+package board
+
+// ============================================================================
+// Core Chess Types, Constants, and Board Representation
+// Uses bitset[64] bitboards and compact 4-byte Move structs.
+// ============================================================================
+
+public const ui8 WHITE = 0
+public const ui8 BLACK = 1
+
+public const ui8 PAWN   = 0
+public const ui8 KNIGHT = 1
+public const ui8 BISHOP = 2
+public const ui8 ROOK   = 3
+public const ui8 QUEEN  = 4
+public const ui8 KING   = 5
+public const ui8 NONE_PIECE = 6
+
+// Castling rights bits (in bitset[4]):
+// bit 0: White kingside  (K)
+// bit 1: White queenside (Q)
+// bit 2: Black kingside  (k)
+// bit 3: Black queenside (q)
+public const ui8 CASTLE_WK = 1
+public const ui8 CASTLE_WQ = 2
+public const ui8 CASTLE_BK = 4
+public const ui8 CASTLE_BQ = 8
+
+// Move flags (stored in Move.flags)
+public const ui8 FLAG_QUIET       = 0
+public const ui8 FLAG_DOUBLE_PUSH = 1
+public const ui8 FLAG_CASTLE      = 2
+public const ui8 FLAG_EN_PASSANT  = 3
+public const ui8 FLAG_CAPTURE     = 4
+
+public const ui8 NO_SQ = 64
+
+// Type aliases (`as`, Clause 6.4.5) and compile-time assertion (`const require:`, Clause 11.2)
+public bitset[64] as Bitboard
+public immut view[char] as Str
+const require: NO_SQ == 64
+
+// Compact 4-byte Move representation (same size as uint32_t, zero bit-twiddling)
+public struct Move {
+    public:
+    ui8 from
+    ui8 to
+    ui8 promo  // NONE_PIECE if not a promotion, else KNIGHT..QUEEN
+    ui8 flags  // FLAG_QUIET..FLAG_CAPTURE
+
+    bool isValid() immut {
+        return this.from < 64 && this.to < 64
+    }
+
+    bool isCapture() immut {
+        return this.flags == FLAG_CAPTURE || this.flags == FLAG_EN_PASSANT
+    }
+
+    bool isPromo() immut {
+        return this.promo >= KNIGHT && this.promo <= QUEEN
+    }
+
+    bool isTactical() immut {
+        return this.isCapture() || this.isPromo()
+    }
+
+    bool eq(Move other) immut {
+        return this.from == other.from &&
+               this.to == other.to &&
+               this.promo == other.promo &&
+               this.flags == other.flags
+    }
+}
+
+public bool moveIsValid(Move m) {
+    return m.from < 64 && m.to < 64
+}
+
+public bool moveIsCapture(Move m) {
+    return m.flags == FLAG_CAPTURE || m.flags == FLAG_EN_PASSANT
+}
+
+public bool moveIsPromo(Move m) {
+    return m.promo >= KNIGHT && m.promo <= QUEEN
+}
+
+public bool moveIsTactical(Move m) {
+    return moveIsCapture(m) || moveIsPromo(m)
+}
+
+public bool moveEq(Move a, Move b) {
+    return a.from == b.from &&
+           a.to == b.to &&
+           a.promo == b.promo &&
+           a.flags == b.flags
+}
+
+public Move emptyMove() {
+    return Move{NO_SQ, NO_SQ, NONE_PIECE, FLAG_QUIET}
+}
+
+public struct MoveList {
+    public:
+    [256]Move moves
+    size_t count
+
+    void clear() {
+        this.count = 0
+    }
+
+    void push(Move m) {
+        if this.count < 256 {
+            this.moves[this.count] = m
+            this.count = this.count + 1
+        }
+    }
+}
+
+public void moveListClear(MoveList* list) {
+    list.count = 0
+}
+
+public void moveListPush(MoveList* list, Move m) {
+    size_t c = list.count
+    if c < 256 {
+        list.moves[c] = m
+        list.count = c + 1
+    }
+}
+
+public struct UndoState {
+    public:
+    ui8 capturedPiece
+    ui8 castling
+    ui8 epSq
+    ui16 halfmove
+    ui16 fullmove
+    bitset[64] hash
+}
+
+public struct Board {
+    public:
+    // 2 colors * 6 pieces bitboards: pieces[color][piece]
+    [2][6]bitset[64] pieces
+    // Occupancy per color and total
+    [2]bitset[64] occ
+    bitset[64] allOcc
+    // Mailbox for O(1) piece lookup: 0..5 for WHITE, 6..11 for BLACK, 12 for empty
+    [64]ui8 mailbox
+    // Game state
+    ui8 side       // WHITE (0) or BLACK (1)
+    ui8 castling   // bitmask using CASTLE_WK..CASTLE_BQ
+    ui8 epSq       // 0..63 or NO_SQ (64)
+    ui16 halfmove  // 50-move clock
+    ui16 fullmove  // fullmove counter
+    bitset[64] hash
+}
+
+public ui8 encodeMailbox(ui8 color, ui8 piece) {
+    require: {
+        color < 2
+        piece < 6
+    }
+    return color * 6 + piece
+}
+
+public ui8 mailboxColor(ui8 mb) {
+    require: {
+        mb < 12
+    }
+    if mb < 6 {
+        return WHITE
+    }
+    return BLACK
+}
+
+public ui8 mailboxPiece(ui8 mb) {
+    require: {
+        mb < 12
+    }
+    if mb < 6 {
+        return mb
+    }
+    return mb - 6
+}
+
+public ui8 oppColor(ui8 c) {
+    require: {
+        c < 2
+    }
+    if c == WHITE {
+        return BLACK
+    }
+    return WHITE
+}
+
+public ui8 sqOf(ui8 file, ui8 rank) {
+    require: {
+        file < 8
+        rank < 8
+    }
+    return rank * 8 + file
+}
+
+public ui8 fileOf(ui8 sq) {
+    require: {
+        sq < 64
+    }
+    return sq % 8
+}
+
+public ui8 rankOf(ui8 sq) {
+    require: {
+        sq < 64
+    }
+    return sq / 8
+}
+
+public Board emptyBoard() {
+    Board b = Board{}
+    b.side = WHITE
+    b.castling = 0
+    b.epSq = NO_SQ
+    b.halfmove = 0
+    b.fullmove = 1
+    b.hash = bitset[64]{}
+    for i := range 0..63 {
+        if i >= 0 && i < 64 {
+            b.mailbox[size_t(i)] = 12
+        }
+    }
+    return b
+}
+
+public void putPiece(Board* b, ui8 color, ui8 piece, ui8 sq) {
+    require: {
+        color < 2
+        piece < 6
+        sq < 64
+    }
+    bitset[64] bb = bitset[64](ui64(1)) << sq
+    size_t cIdx = size_t(color)
+    size_t pIdx = size_t(piece)
+    size_t sIdx = size_t(sq)
+    b.pieces[cIdx][pIdx] = b.pieces[cIdx][pIdx] | bb
+    b.occ[cIdx] = b.occ[cIdx] | bb
+    b.allOcc = b.allOcc | bb
+    b.mailbox[sIdx] = encodeMailbox(color, piece)
+    b.hash = b.hash ^ zobristPiece(color, piece, sq)
+}
+
+public void removePiece(Board* b, ui8 color, ui8 piece, ui8 sq) {
+    require: {
+        color < 2
+        piece < 6
+        sq < 64
+    }
+    bitset[64] bb = bitset[64](ui64(1)) << sq
+    bitset[64] nbb = ~bb
+    size_t cIdx = size_t(color)
+    size_t pIdx = size_t(piece)
+    size_t sIdx = size_t(sq)
+    b.pieces[cIdx][pIdx] = b.pieces[cIdx][pIdx] & nbb
+    b.occ[cIdx] = b.occ[cIdx] & nbb
+    b.allOcc = b.allOcc & nbb
+    b.mailbox[sIdx] = 12
+    b.hash = b.hash ^ zobristPiece(color, piece, sq)
+}
+
+public void movePiece(Board* b, ui8 color, ui8 piece, ui8 from, ui8 to) {
+    require: {
+        color < 2
+        piece < 6
+        from < 64
+        to < 64
+    }
+    bitset[64] fromBB = bitset[64](ui64(1)) << from
+    bitset[64] toBB = bitset[64](ui64(1)) << to
+    bitset[64] toggle = fromBB | toBB
+    size_t cIdx = size_t(color)
+    size_t pIdx = size_t(piece)
+    b.pieces[cIdx][pIdx] = b.pieces[cIdx][pIdx] ^ toggle
+    b.occ[cIdx] = b.occ[cIdx] ^ toggle
+    b.allOcc = b.allOcc ^ toggle
+    b.mailbox[size_t(from)] = 12
+    b.mailbox[size_t(to)] = encodeMailbox(color, piece)
+    b.hash = b.hash ^ zobristPiece(color, piece, from)
+    b.hash = b.hash ^ zobristPiece(color, piece, to)
+}
+
+public ui8 kingSquare(immut Board* b, ui8 color) {
+    require: {
+        color < 2
+    }
+    bitset[64] kbb = b.pieces[size_t(color)][size_t(KING)]
+    return ctz64(kbb)
+}
+
+public bitset[64] computeHash(immut Board* b) {
+    bitset[64] h = bitset[64]{}
+    for s := range 0..63 {
+        if s >= 0 && s < 64 {
+            ui8 sq = ui8(s)
+            ui8 mb = b.mailbox[size_t(sq)]
+            if mb < 12 {
+                ui8 col = mailboxColor(mb)
+                ui8 pc = mailboxPiece(mb)
+                if col < 2 && pc < 6 {
+                    h = h ^ zobristPiece(col, pc, sq)
+                }
+            }
+        }
+    }
+    if b.side == BLACK {
+        h = h ^ zobristSide()
+    }
+    h = h ^ zobristCastle(b.castling)
+    ui8 ep = b.epSq
+    if ep < 64 {
+        ui8 ef = fileOf(ep)
+        if ef < 8 {
+            h = h ^ zobristEp(ef)
+        }
+    }
+    return h
+}
+
+// Clear castling rights when a king or rook moves or is captured.
+public ui8 updateCastleRights(ui8 cur, ui8 from, ui8 to) {
+    ui8 r = cur
+    if r >= 16 {
+        r = r % 16
+    }
+    bitset[4] b = bitset[4](r)
+    if from == 4 || to == 4 {
+        b[0] = false
+        b[1] = false
+    }
+    if from == 7 || to == 7 {
+        b[0] = false
+    }
+    if from == 0 || to == 0 {
+        b[1] = false
+    }
+    if from == 60 || to == 60 {
+        b[2] = false
+        b[3] = false
+    }
+    if from == 63 || to == 63 {
+        b[2] = false
+    }
+    if from == 56 || to == 56 {
+        b[3] = false
+    }
+    return ui8(b)
+}
+
+public bool hasCastleRight(ui8 rights, ui8 bitIdx) {
+    require: {
+        bitIdx < 4
+    }
+    ui8 r = rights
+    if r >= 16 {
+        r = r % 16
+    }
+    bitset[4] b = bitset[4](r)
+    return b[bitIdx]
+}
+
+public UndoState makeMove(Board* b, Move m) {
+    UndoState u = UndoState{
+        NONE_PIECE,
+        b.castling,
+        b.epSq,
+        b.halfmove,
+        b.fullmove,
+        b.hash,
+    }
+    ui8 mFrom = m.from
+    ui8 mTo = m.to
+    ui8 mPromo = m.promo
+    ui8 mFlags = m.flags
+    if mFrom >= 64 || mTo >= 64 {
+        return u
+    }
+    ui8 us = b.side
+    if us >= 2 {
+        return u
+    }
+    ui8 them = oppColor(us)
+    if them >= 2 {
+        return u
+    }
+    ui8 mbFrom = b.mailbox[size_t(mFrom)]
+    if mbFrom >= 12 {
+        return u
+    }
+    ui8 piece = mailboxPiece(mbFrom)
+    if piece >= 6 {
+        return u
+    }
+
+    // Remove old EP hash
+    ui8 oldEp = b.epSq
+    if oldEp < 64 {
+        ui8 oef = fileOf(oldEp)
+        if oef < 8 {
+            b.hash = b.hash ^ zobristEp(oef)
+        }
+        b.epSq = NO_SQ
+    }
+    // Remove old castling hash
+    b.hash = b.hash ^ zobristCastle(b.castling)
+
+    // Reset or increment halfmove clock
+    ui16 hm = b.halfmove
+    if piece == PAWN || m.isCapture() {
+        b.halfmove = 0
+    } else if hm < 65535 {
+        b.halfmove = hm + 1
+    }
+
+    // Handle capture
+    if mFlags == FLAG_EN_PASSANT {
+        ui8 capSq = mTo
+        if us == WHITE && mTo >= 8 {
+            capSq = mTo - 8
+        } else if us == BLACK && mTo < 56 {
+            capSq = mTo + 8
+        }
+        if capSq < 64 {
+            u.capturedPiece = PAWN
+            removePiece(b, them, PAWN, capSq)
+        }
+    } else if mFlags == FLAG_CAPTURE {
+        ui8 mbTo = b.mailbox[size_t(mTo)]
+        if mbTo < 12 {
+            ui8 capP = mailboxPiece(mbTo)
+            if capP < 6 {
+                u.capturedPiece = capP
+                removePiece(b, them, capP, mTo)
+            }
+        }
+    }
+
+    // Move the piece
+    movePiece(b, us, piece, mFrom, mTo)
+
+    // Handle promotion
+    if mPromo >= KNIGHT && mPromo <= QUEEN {
+        removePiece(b, us, PAWN, mTo)
+        putPiece(b, us, mPromo, mTo)
+    }
+
+    // Handle castling rook move
+    if mFlags == FLAG_CASTLE {
+        if mTo == 6 {
+            movePiece(b, WHITE, ROOK, 7, 5)
+        } else if mTo == 2 {
+            movePiece(b, WHITE, ROOK, 0, 3)
+        } else if mTo == 62 {
+            movePiece(b, BLACK, ROOK, 63, 61)
+        } else if mTo == 58 {
+            movePiece(b, BLACK, ROOK, 56, 59)
+        }
+    }
+
+    // Handle double pawn push (set EP square)
+    if mFlags == FLAG_DOUBLE_PUSH {
+        ui8 newEp = NO_SQ
+        if us == WHITE && mFrom < 56 {
+            newEp = mFrom + 8
+        } else if us == BLACK && mFrom >= 8 {
+            newEp = mFrom - 8
+        }
+        b.epSq = newEp
+        if newEp < 64 {
+            ui8 nef = fileOf(newEp)
+            if nef < 8 {
+                b.hash = b.hash ^ zobristEp(nef)
+            }
+        }
+    }
+
+    // Update castling rights & hash
+    b.castling = updateCastleRights(b.castling, mFrom, mTo)
+    b.hash = b.hash ^ zobristCastle(b.castling)
+
+    // Switch side
+    b.side = them
+    b.hash = b.hash ^ zobristSide()
+    ui16 fm = b.fullmove
+    if us == BLACK && fm < 65535 {
+        b.fullmove = fm + 1
+    }
+
+    return u
+}
+
+public void unmakeMove(Board* b, Move m, UndoState u) {
+    ui8 mFrom = m.from
+    ui8 mTo = m.to
+    ui8 mPromo = m.promo
+    ui8 mFlags = m.flags
+    if mFrom >= 64 || mTo >= 64 {
+        return
+    }
+    ui8 them = b.side
+    if them >= 2 {
+        return
+    }
+    ui8 us = oppColor(them)
+    if us >= 2 {
+        return
+    }
+    b.side = us
+    b.castling = u.castling
+    b.epSq = u.epSq
+    b.halfmove = u.halfmove
+    b.fullmove = u.fullmove
+
+    // Undo castling rook move
+    if mFlags == FLAG_CASTLE {
+        if mTo == 6 {
+            movePiece(b, WHITE, ROOK, 5, 7)
+        } else if mTo == 2 {
+            movePiece(b, WHITE, ROOK, 3, 0)
+        } else if mTo == 62 {
+            movePiece(b, BLACK, ROOK, 61, 63)
+        } else if mTo == 58 {
+            movePiece(b, BLACK, ROOK, 59, 56)
+        }
+    }
+
+    // Undo promotion
+    if mPromo >= KNIGHT && mPromo <= QUEEN {
+        removePiece(b, us, mPromo, mTo)
+        putPiece(b, us, PAWN, mFrom)
+    } else {
+        ui8 mbTo = b.mailbox[size_t(mTo)]
+        if mbTo < 12 {
+            ui8 piece = mailboxPiece(mbTo)
+            if piece < 6 {
+                movePiece(b, us, piece, mTo, mFrom)
+            }
+        }
+    }
+
+    // Restore captured piece
+    ui8 capP = u.capturedPiece
+    if mFlags == FLAG_EN_PASSANT {
+        ui8 capSq = mTo
+        if us == WHITE && mTo >= 8 {
+            capSq = mTo - 8
+        } else if us == BLACK && mTo < 56 {
+            capSq = mTo + 8
+        }
+        if capSq < 64 {
+            putPiece(b, them, PAWN, capSq)
+        }
+    } else if capP < 6 {
+        putPiece(b, them, capP, mTo)
+    }
+
+    // Restore exact hash (avoids any drift)
+    b.hash = u.hash
+}
+
+// Null move make/unmake (for optional null-move pruning or testing)
+public ui8 makeNullMove(Board* b) {
+    ui8 oldEp = b.epSq
+    if oldEp < 64 {
+        ui8 oef = fileOf(oldEp)
+        if oef < 8 {
+            b.hash = b.hash ^ zobristEp(oef)
+        }
+        b.epSq = NO_SQ
+    }
+    ui8 curSide = b.side
+    if curSide < 2 {
+        b.side = oppColor(curSide)
+    }
+    b.hash = b.hash ^ zobristSide()
+    return oldEp
+}
+
+public void unmakeNullMove(Board* b, ui8 oldEp) {
+    ui8 curSide = b.side
+    if curSide < 2 {
+        b.side = oppColor(curSide)
+    }
+    b.hash = b.hash ^ zobristSide()
+    b.epSq = oldEp
+    if oldEp < 64 {
+        ui8 oef = fileOf(oldEp)
+        if oef < 8 {
+            b.hash = b.hash ^ zobristEp(oef)
+        }
+    }
+}

@@ -1,0 +1,134 @@
+package vault
+
+import ct
+import sha256
+import hmac
+import kdf
+
+// ============================================================================
+// The public face of the vault: plain `ui8` views in, plain `ui8` views out.
+//
+// `secret` never crosses this boundary implicitly. Inputs are promoted with
+// secret(...) on entry, and the *only* declassification points in the whole
+// program are the ones below: a digest/tag/derived key leaving the vault, and
+// the single-bit verdict of a constant-time comparison.
+// ============================================================================
+
+// Copies public bytes into caller-owned `secret` storage (the explicit,
+// element-wise form of secret(...) promotion). Positions >= src.len stay as-is.
+private void promote(immut view[ui8] src, view[secret ui8] dst) {
+    require: dst.len >= 4096
+    for i := range 0..4095 {
+        size_t k = size_t(i)
+        if k < src.len {
+            dst[k] = secret(src[k])
+        }
+    }
+}
+
+public void sha256Digest(immut view[ui8] msg, view[ui8] out) {
+    require: msg.len <= 4096, out.len >= 32
+    [4096](secret ui8) m = [4096](secret ui8){}
+    [32](secret ui8) d = [32](secret ui8){}
+    promote(msg, m[0:4096])
+    sha256.digest(m[0:msg.len], d[0:32])
+    ct.declassifySlice(out, d[0:32])
+    ct.wipe(m[0:4096])
+    ct.wipe(d[0:32])
+}
+
+// SHA-256 of `blocks` consecutive 64-byte blocks, each filled with `fill`
+// (streaming: constant memory no matter how large the input is).
+public void sha256Repeated(ui8 fill, ui32 blocks, view[ui8] out) {
+    require: blocks <= 10000000, out.len >= 32
+    [64](secret ui8) buf = [64](secret ui8){}
+    for i := range 0..63 {
+        buf[size_t(i)] = secret(fill)
+    }
+    [8](secret ui32) h = [8](secret ui32){}
+    [32](secret ui8) d = [32](secret ui8){}
+    sha256.init(h[0:8])
+    ui32 n = 0
+    for n < blocks {
+        _ = sha256.absorb(h[0:8], buf[0:64])
+        n++
+    }
+    sha256.finish(h[0:8], buf[0:64], 64, ui64(blocks) * 64, d[0:32])
+    ct.declassifySlice(out, d[0:32])
+    ct.wipe(buf[0:64])
+    ct.wipe(h[0:8])
+    ct.wipe(d[0:32])
+}
+
+public void hmacSha256(immut view[ui8] key, immut view[ui8] msg, view[ui8] tag) {
+    require: key.len <= 4096, msg.len <= 4096, tag.len >= 32
+    [4096](secret ui8) k = [4096](secret ui8){}
+    [4096](secret ui8) m = [4096](secret ui8){}
+    [32](secret ui8) d = [32](secret ui8){}
+    promote(key, k[0:4096])
+    promote(msg, m[0:4096])
+    hmac.mac(k[0:key.len], m[0:msg.len], d[0:32])
+    ct.declassifySlice(tag, d[0:32])
+    ct.wipe(k[0:4096])
+    ct.wipe(m[0:4096])
+    ct.wipe(d[0:32])
+}
+
+public void pbkdf2Sha256(immut view[ui8] password, immut view[ui8] salt, ui32 iters, view[ui8] dk) {
+    require: password.len <= 4096, salt.len <= 128, iters >= 1, dk.len <= 256
+    [4096](secret ui8) p = [4096](secret ui8){}
+    [4096](secret ui8) s = [4096](secret ui8){}
+    [256](secret ui8) d = [256](secret ui8){}
+    promote(password, p[0:4096])
+    promote(salt, s[0:4096])
+    kdf.pbkdf2(p[0:password.len], s[0:salt.len], iters, d[0:256])
+    for i := range 0..255 {
+        size_t k = size_t(i)
+        if k < dk.len {
+            dk[k] = declassify(d[k])
+        }
+    }
+    ct.wipe(p[0:4096])
+    ct.wipe(s[0:4096])
+    ct.wipe(d[0:256])
+}
+
+public void hkdfSha256(immut view[ui8] ikm, immut view[ui8] salt, immut view[ui8] info, view[ui8] okm) {
+    require: ikm.len <= 4096, salt.len <= 4096, info.len <= 128, okm.len <= 256
+    [4096](secret ui8) im = [4096](secret ui8){}
+    [4096](secret ui8) sl = [4096](secret ui8){}
+    [4096](secret ui8) nf = [4096](secret ui8){}
+    [32](secret ui8) prk = [32](secret ui8){}
+    [256](secret ui8) d = [256](secret ui8){}
+    promote(ikm, im[0:4096])
+    promote(salt, sl[0:4096])
+    promote(info, nf[0:4096])
+    kdf.hkdfExtract(sl[0:salt.len], im[0:ikm.len], prk[0:32])
+    kdf.hkdfExpand(prk[0:32], nf[0:info.len], d[0:256])
+    for i := range 0..255 {
+        size_t k = size_t(i)
+        if k < okm.len {
+            okm[k] = declassify(d[k])
+        }
+    }
+    ct.wipe(im[0:4096])
+    ct.wipe(sl[0:4096])
+    ct.wipe(nf[0:4096])
+    ct.wipe(prk[0:32])
+    ct.wipe(d[0:256])
+}
+
+// Constant-time equality of two byte strings (<= 64 bytes); only the final
+// one-bit verdict is declassified. Differing lengths compare unequal (lengths
+// are public).
+public bool tagEquals(immut view[ui8] a, immut view[ui8] b) {
+    require: a.len <= 64, b.len <= 64
+    [4096](secret ui8) x = [4096](secret ui8){}
+    [4096](secret ui8) y = [4096](secret ui8){}
+    promote(a, x[0:4096])
+    promote(b, y[0:4096])
+    secret bool eq = ct.eq(x[0:a.len], y[0:b.len])
+    ct.wipe(x[0:4096])
+    ct.wipe(y[0:4096])
+    return declassify(eq)
+}

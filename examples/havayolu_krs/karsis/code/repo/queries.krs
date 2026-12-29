@@ -1,0 +1,316 @@
+package repo
+
+import pgwire
+
+// ============================================================================
+// Havayolu Full CRUD Repository — Ported from internal/repository/*.go
+// Pure .krs: zero heap, zero libpq, zero C FFI, quote-escaped SQL builder!
+// Covers: Ucus, Ucak, Havayolu, Yolcu, Bilet (bilet_al), Personel,
+//         Gorev (personel_ata), and Bagaj.
+// ============================================================================
+
+// ---- 1. UCUSLAR ------------------------------------------------------------
+public size_t encodeListUcus(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT u.ucus_id, ka.kod, ia.kod, u.kalkis_tarih, h.ad, u.terminal_no FROM ucus u JOIN havalimani ka ON ka.havalimani_id = u.kalkis_havalimani JOIN havalimani ia ON ia.havalimani_id = u.inis_havalimani JOIN havayolu h ON h.havayol_id = u.havayol_id ORDER BY u.kalkis_tarih, u.ucus_id;"))
+}
+
+public size_t encodeSearchUcus(view[ui8] txBuf, immut view[char] q) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "SELECT u.ucus_id, ka.kod, ia.kod, u.kalkis_tarih, h.ad, u.terminal_no FROM ucus u JOIN havalimani ka ON ka.havalimani_id = u.kalkis_havalimani JOIN havalimani ia ON ia.havalimani_id = u.inis_havalimani JOIN havayolu h ON h.havayol_id = u.havayol_id WHERE ka.kod ILIKE ")
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, q) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, " OR ia.kod ILIKE ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, q) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, " ORDER BY u.ucus_id;") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeAddUcus(view[ui8] txBuf, int kalkisId, int inisId, immut view[char] kalkisTarih, immut view[char] inisTarih, int ucakId, immut view[char] terminal, int havayolId) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "INSERT INTO ucus (kalkis_havalimani, inis_havalimani, kalkis_tarih, inis_tarih, ucak_id, terminal_no, havayol_id) VALUES (")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, kalkisId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, inisId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, kalkisTarih) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, inisTarih) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, ucakId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, terminal) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, havayolId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteUcus(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM ucus WHERE ucus_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 2. UCAKLAR ------------------------------------------------------------
+public size_t encodeListUcak(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT a.ucak_id, m.model_adi, a.uretim_yili, a.ucus_saati, a.bakim_durumu FROM ucak a JOIN ucak_model m ON m.ucak_model_id = a.ucak_model_id ORDER BY a.ucak_id;"))
+}
+
+public size_t encodeAddUcak(view[ui8] txBuf, int modelId, int yil, immut view[char] durum) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "INSERT INTO ucak (ucak_model_id, uretim_yili, bakim_durumu) VALUES (")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, modelId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, yil) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, durum) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteUcak(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM ucak WHERE ucak_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 3. HAVAYOLLARI --------------------------------------------------------
+public size_t encodeListHavayolu(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT havayol_id, ad, kurulus_yil, ulke FROM havayolu ORDER BY havayol_id;"))
+}
+
+public size_t encodeAddHavayolu(view[ui8] txBuf, immut view[char] ad, int kurulusYil, immut view[char] ulke) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "INSERT INTO havayolu (ad, kurulus_yil, ulke) VALUES (")
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, ad) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, kurulusYil) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, ulke) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteHavayolu(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM havayolu WHERE havayol_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 4. YOLCULAR -----------------------------------------------------------
+public size_t encodeListYolcu(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT yolcu_id, isim, soyisim, cinsiyet, kimlik_no, ulke, mil_miktari FROM yolcu ORDER BY yolcu_id;"))
+}
+
+public size_t encodeAddYolcu(view[ui8] txBuf, immut view[char] isim, immut view[char] soyisim, immut view[char] cinsiyet, immut view[char] kimlik, immut view[char] ulke, immut view[char] dogum) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "INSERT INTO yolcu (isim, soyisim, cinsiyet, kimlik_no, ulke, dogum_tarih) VALUES (")
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, isim) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, soyisim) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, cinsiyet) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, kimlik) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, ulke) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, dogum) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteYolcu(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM yolcu WHERE yolcu_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 5. BILETLER (uses stored function `bilet_al(...)`!) -------------------
+public size_t encodeListBilet(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT b.bilet_id, y.isim || ' ' || y.soyisim, ka.kod || '-' || ia.kod, k.koltuk_no, k.sinif, COALESCE(o.fiyat, 0) FROM ucus_bileti b JOIN yolcu y ON y.yolcu_id = b.yolcu_id JOIN koltuk k ON k.koltuk_id = b.koltuk_id JOIN ucus u ON u.ucus_id = k.ucus_id JOIN havalimani ka ON ka.havalimani_id = u.kalkis_havalimani JOIN havalimani ia ON ia.havalimani_id = u.inis_havalimani LEFT JOIN odeme o ON o.bilet_id = b.bilet_id ORDER BY b.bilet_id DESC;"))
+}
+
+public size_t encodeBiletAl(view[ui8] txBuf, int yolcuId, int ucusId, immut view[char] koltukNo, immut view[char] yontem) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "SELECT bilet_al(")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, yolcuId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, ucusId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, koltukNo) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, yontem) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteBilet(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM ucus_bileti WHERE bilet_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 6. PERSONELLER --------------------------------------------------------
+public size_t encodeListPersonel(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT p.personel_id, p.isim, p.soyisim, p.giris_tarihi, p.cinsiyet FROM personel p ORDER BY p.personel_id;"))
+}
+
+public size_t encodeAddPersonel(view[ui8] txBuf, immut view[char] isim, immut view[char] soyisim, immut view[char] giris, immut view[char] cinsiyet, immut view[char] dogum) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "INSERT INTO personel (isim, soyisim, giris_tarihi, cinsiyet, dogum_tarih) VALUES (")
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, isim) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, soyisim) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, giris) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, cinsiyet) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendQuoted(sql[0:1024], p, dogum) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeletePersonel(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM personel WHERE personel_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 7. GOREVLER (uses stored function `personel_ata(...)`!) ---------------
+public size_t encodeListGorev(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT g.gorev_id, p.isim || ' ' || p.soyisim, g.ucus_id, ka.kod || '-' || ia.kod FROM sefer_gorevi g JOIN personel p ON p.personel_id = g.personel_id JOIN ucus u ON u.ucus_id = g.ucus_id JOIN havalimani ka ON ka.havalimani_id = u.kalkis_havalimani JOIN havalimani ia ON ia.havalimani_id = u.inis_havalimani ORDER BY g.gorev_id DESC;"))
+}
+
+public size_t encodePersonelAta(view[ui8] txBuf, int personelId, int ucusId) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "SELECT personel_ata(")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, personelId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, ucusId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteGorev(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM sefer_gorevi WHERE gorev_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+// ---- 8. BAGAJ --------------------------------------------------------------
+public size_t encodeListBagaj(view[ui8] txBuf) {
+    require: txBuf.len >= 512
+    return pgwire.encodeQuery(txBuf, view[ui8]("SELECT b.bagaj_id, y.isim || ' ' || y.soyisim, b.ucus_id, b.agirlik, b.hacim FROM bagaj b JOIN yolcu y ON y.yolcu_id = b.yolcu_id ORDER BY b.bagaj_id DESC;"))
+}
+
+public size_t encodeAddBagaj(view[ui8] txBuf, int yolcuId, int ucusId, immut view[char] agirlik, immut view[char] hacim) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "INSERT INTO bagaj (yolcu_id, ucus_id, agirlik, hacim) VALUES (")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, yolcuId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, ucusId) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, agirlik) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ", ") }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, hacim) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ");") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}
+
+public size_t encodeDeleteBagaj(view[ui8] txBuf, int id) {
+    require: txBuf.len >= 512
+    [1024]ui8 sql = [1024]ui8{}
+    size_t p = sqlAppendRaw(sql[0:1024], 0, "DELETE FROM bagaj WHERE bagaj_id = ")
+    if p <= 1024 { p = sqlAppendInt(sql[0:1024], p, id) }
+    if p <= 1024 { p = sqlAppendRaw(sql[0:1024], p, ";") }
+    if p <= 1024 {
+        return pgwire.encodeQuery(txBuf, sql[0:p])
+    }
+    return 0
+}

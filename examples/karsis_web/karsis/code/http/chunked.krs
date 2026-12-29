@@ -1,0 +1,244 @@
+package http
+
+// ============================================================================
+// HTTP/1.1 Header Strip + Transfer-Encoding: chunked Decoder (Zero-Heap)
+// ============================================================================
+
+public struct HttpRespMeta {
+    public:
+    size_t bodyStart
+    ui16 statusCode
+    bool isChunked
+    bool hasContentLength
+    ui64 contentLength
+    size_t locStart
+    size_t locLen
+}
+
+bool containsIgnoreCase(immut view[char] hay, immut view[char] needle) {
+    if needle.len == 0 || hay.len < needle.len {
+        return false
+    }
+    size_t limit = hay.len - needle.len
+    for i := range 0..2047 {
+        size_t ii = size_t(i)
+        if ii > limit { break }
+        bool match = true
+        for j := range 0..63 {
+            size_t jj = size_t(j)
+            if jj >= needle.len { break }
+            size_t hi = ii + jj
+            if hi >= hay.len { match = false; break }
+            ui8 a = ui8(hay[hi])
+            ui8 b = ui8(needle[jj])
+            if a >= ui8('A') && a <= ui8('Z') { a = a + 32 }
+            if b >= ui8('A') && b <= ui8('Z') { b = b + 32 }
+            if a != b { match = false; break }
+        }
+        if match { return true }
+    }
+    return false
+}
+
+public HttpRespMeta parseHeaders(immut view[char] raw) {
+    HttpRespMeta m = HttpRespMeta{}
+    // Parse status code from "HTTP/1.x 200 ..."
+    if raw.len >= 12 {
+        ui16 code = 0
+        for i := range 9..11 {
+            size_t ii = size_t(i)
+            if ii >= raw.len { break }
+            ui8 c = ui8(raw[ii])
+            if c >= ui8('0') && c <= ui8('9') && code <= 6000 {
+                code = code * 10 + ui16(c - ui8('0'))
+            }
+        }
+        m.statusCode = code
+    }
+    // Find \r\n\r\n separator (handles large CSP headers like Wikipedia's ~10KB header!)
+    size_t bStart = 0
+    for i := range 0..16380 {
+        size_t ii = size_t(i)
+        if ii >= 16380 || ii + 3 >= raw.len { break }
+        if raw[ii] == '\r' && raw[ii + 1] == '\n' && raw[ii + 2] == '\r' && raw[ii + 3] == '\n' {
+            bStart = ii + 4
+            break
+        }
+    }
+    m.bodyStart = bStart
+    if bStart > 0 && bStart <= raw.len {
+        immut view[char] hdrs = raw[0:bStart]
+        m.isChunked = containsIgnoreCase(hdrs, "transfer-encoding: chunked")
+        // Parse Content-Length: <N> if present
+        immut view[char] clNeedle = "content-length:"
+        if hdrs.len >= clNeedle.len {
+            size_t clLimit = hdrs.len - clNeedle.len
+            for i := range 0..8191 {
+                size_t ii = size_t(i)
+                if ii > clLimit { break }
+                if ii > 0 && hdrs[ii - 1] != '\n' { continue }
+                bool match = true
+                for j := range 0..14 {
+                    size_t jj = size_t(j)
+                    if jj >= clNeedle.len { break }
+                    size_t hi = ii + jj
+                    if hi >= hdrs.len { match = false; break }
+                    ui8 a = ui8(hdrs[hi])
+                    if a >= ui8('A') && a <= ui8('Z') { a = a + 32 }
+                    if a != ui8(clNeedle[jj]) { match = false; break }
+                }
+                if match {
+                    size_t vStart = ii + 15
+                    for k := range 0..15 {
+                        _ = k
+                        if vStart < 65536 && vStart < hdrs.len && (hdrs[vStart] == ' ' || hdrs[vStart] == '\t') {
+                            vStart = vStart + 1
+                        } else {
+                            break
+                        }
+                    }
+                    ui64 clVal = 0
+                    bool sawDig = false
+                    if vStart <= 65536 {
+                        for k := range 0..18 {
+                            size_t vi = vStart + size_t(k)
+                            if vi >= hdrs.len { break }
+                            char ch = hdrs[vi]
+                            if ch >= '0' && ch <= '9' {
+                                if clVal <= 1000000000 {
+                                    clVal = clVal * 10 + ui64(ui8(ch) - ui8('0'))
+                                    sawDig = true
+                                }
+                            } else {
+                                break
+                            }
+                        }
+                    }
+                    if sawDig {
+                        m.hasContentLength = true
+                        m.contentLength = clVal
+                    }
+                    break
+                }
+            }
+        }
+        // Extract Location: header value for 301/302/303/307/308 redirects
+        if m.statusCode == 301 || m.statusCode == 302 || m.statusCode == 303 || m.statusCode == 307 || m.statusCode == 308 {
+            immut view[char] needle = "location:"
+            if hdrs.len >= needle.len {
+                size_t limit = hdrs.len - needle.len
+                for i := range 0..8191 {
+                    size_t ii = size_t(i)
+                    if ii > limit { break }
+                    // Match start of header line (after \n or at offset 0)
+                    if ii > 0 && hdrs[ii - 1] != '\n' { continue }
+                    bool match = true
+                    for j := range 0..8 {
+                        size_t jj = size_t(j)
+                        if jj >= needle.len { break }
+                        size_t hi = ii + jj
+                        if hi >= hdrs.len { match = false; break }
+                        ui8 a = ui8(hdrs[hi])
+                        if a >= ui8('A') && a <= ui8('Z') { a = a + 32 }
+                        if a != ui8(needle[jj]) { match = false; break }
+                    }
+                    if match {
+                        size_t vStart = ii + 9
+                        // Skip leading spaces/tabs
+                        for k := range 0..15 {
+                            _ = k
+                            if vStart < 65536 && vStart < hdrs.len && (hdrs[vStart] == ' ' || hdrs[vStart] == '\t') {
+                                vStart = vStart + 1
+                            } else {
+                                break
+                            }
+                        }
+                        size_t vLen = 0
+                        if vStart <= 65536 {
+                            for k := range 0..511 {
+                                size_t vi = vStart + size_t(k)
+                                if vi >= hdrs.len { break }
+                                char ch = hdrs[vi]
+                                if ch == '\r' || ch == '\n' { break }
+                                if vLen < 1024 { vLen = vLen + 1 }
+                            }
+                        }
+                        m.locStart = vStart
+                        m.locLen = vLen
+                        break
+                    }
+                }
+            }
+        }
+    }
+    return m
+}
+
+ui32 hexVal(char c) {
+    if c >= '0' && c <= '9' { return ui32(ui8(c) - ui8('0')) }
+    if c >= 'a' && c <= 'f' { return ui32(ui8(c) - ui8('a')) + 10 }
+    if c >= 'A' && c <= 'F' { return ui32(ui8(c) - ui8('A')) + 10 }
+    return 16
+}
+
+// Decode RFC 9112 chunked transfer coding into outBuf
+public size_t decodeChunked(immut view[char] src, view[char] out) {
+    size_t pos = 0
+    size_t outPos = 0
+
+    for chunk := range 0..1023 {
+        _ = chunk
+        if pos >= src.len || outPos >= out.len {
+            break
+        }
+        // Parse hex chunk size
+        size_t cSize = 0
+        bool sawDigit = false
+        for i := range 0..15 {
+            _ = i
+            if pos >= src.len { break }
+            char ch = src[pos]
+            ui32 hv = hexVal(ch)
+            if hv < 16 {
+                if cSize <= 1048576 {
+                    cSize = cSize * 16 + size_t(hv)
+                }
+                sawDigit = true
+                pos = pos + 1
+            } else {
+                break
+            }
+        }
+        // Skip optional chunk extensions until \r\n
+        for i := range 0..127 {
+            _ = i
+            if pos >= src.len { break }
+            if src[pos] == '\n' {
+                pos = pos + 1
+                break
+            }
+            pos = pos + 1
+        }
+        if !sawDigit || cSize == 0 {
+            break
+        }
+        // Copy chunk payload
+        for i := range 0..65535 {
+            size_t ii = size_t(i)
+            if ii >= cSize || pos >= src.len { break }
+            if outPos < out.len {
+                out[outPos] = src[pos]
+                outPos = outPos + 1
+            }
+            pos = pos + 1
+        }
+        // Skip trailing \r\n
+        for i := range 0..1 {
+            _ = i
+            if pos < src.len && (src[pos] == '\r' || src[pos] == '\n') {
+                pos = pos + 1
+            }
+        }
+    }
+    return outPos
+}

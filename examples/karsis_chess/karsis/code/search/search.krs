@@ -1,0 +1,553 @@
+package search
+
+import board
+import movegen
+import eval
+import math
+
+// ============================================================================
+// Iterative Explicit-Stack Negamax + Alpha-Beta + Quiescence Search
+// Zero recursion (Clause 10.3), zero heap allocation, VRA-proved bounds!
+// ============================================================================
+
+public const i32 SCORE_INF  = 30000
+public const i32 SCORE_MATE = 29000
+public const i32 SCORE_MATE_THRESHOLD = 28000
+
+const size_t MAX_PLY = 24
+const size_t MAX_Q_DEPTH = 4
+const require: MAX_PLY == 24
+
+const [6]i32 MVV_VALUE = [6]i32{100, 320, 330, 500, 900, 10000}
+
+struct SearchFrame {
+    board.MoveList moves
+    [256]i32 scores
+    size_t moveIdx
+    i32 alpha
+    i32 beta
+    i32 origAlpha
+    i32 bestScore
+    board.Move bestMove
+    board.Move ttMove
+    i8 depth
+    bool inQSearch
+    bool entered
+    bool waitingChild
+    board.Move playedMove
+    board.UndoState undo
+    size_t ply
+}
+
+public struct SearchResult {
+    public:
+    board.Move bestMove
+    i32 score
+    i8 depth
+    ui64 nodes
+    ui64 qnodes
+    ui64 ttHits
+    [16]board.Move pv
+    size_t pvLen
+}
+
+public struct Searcher {
+    public:
+    TranspositionTable tt
+    [24][2]board.Move killers
+    [2][64][64]i32 history
+    [24]SearchFrame frames
+}
+
+public void clearHeuristics(Searcher* s) {
+    for p := range 0..23 {
+        if p >= 0 && p < 24 {
+            s.killers[size_t(p)][0] = board.emptyMove()
+            s.killers[size_t(p)][1] = board.emptyMove()
+        }
+    }
+    for c := range 0..1 {
+        for f := range 0..63 {
+            for t := range 0..63 {
+                if c >= 0 && c < 2 && f >= 0 && f < 64 && t >= 0 && t < 64 {
+                    s.history[size_t(c)][size_t(f)][size_t(t)] = 0
+                }
+            }
+        }
+    }
+}
+
+i32 mvvLva(immut board.Board* b, board.Move m) {
+    ui8 mf = m.from
+    ui8 mt = m.to
+    if mf >= 64 || mt >= 64 {
+        return 0
+    }
+    ui8 atkMb = b.mailbox[size_t(mf)]
+    i32 atkVal = 0
+    if atkMb < 12 {
+        ui8 ap = board.mailboxPiece(atkMb)
+        if ap < 6 {
+            atkVal = MVV_VALUE[size_t(ap)]
+        }
+    }
+    i32 vicVal = 0
+    if m.flags == board.FLAG_EN_PASSANT {
+        vicVal = MVV_VALUE[0]
+    } else {
+        ui8 vicMb = b.mailbox[size_t(mt)]
+        if vicMb < 12 {
+            ui8 vp = board.mailboxPiece(vicMb)
+            if vp < 6 {
+                vicVal = MVV_VALUE[size_t(vp)]
+            }
+        }
+    }
+    return vicVal * 10 - atkVal
+}
+
+void scoreMovesFrame(Searcher* s, immut board.Board* b, size_t sp) {
+    require: {
+        sp < MAX_PLY
+    }
+    ui8 us = b.side
+    size_t cIdx = 0
+    if us == board.BLACK {
+        cIdx = 1
+    }
+    size_t ply = s.frames[sp].ply
+    board.Move ttM = s.frames[sp].ttMove
+    size_t cnt = s.frames[sp].moves.count
+    for i := range 0..255 {
+        _ = i
+        size_t idx = size_t(i)
+        if idx >= cnt || idx >= 256 {
+            break
+        }
+        board.Move m = s.frames[sp].moves.moves[idx]
+        if board.moveIsValid(ttM) && board.moveEq(m, ttM) {
+            s.frames[sp].scores[idx] = 10000000
+        } else if board.moveIsCapture(m) {
+            s.frames[sp].scores[idx] = 1000000 + mvvLva(b, m)
+        } else if board.moveIsPromo(m) {
+            s.frames[sp].scores[idx] = 900000 + i32(m.promo) * 100
+        } else if ply < MAX_PLY && board.moveEq(m, s.killers[ply][0]) {
+            s.frames[sp].scores[idx] = 800000
+        } else if ply < MAX_PLY && board.moveEq(m, s.killers[ply][1]) {
+            s.frames[sp].scores[idx] = 700000
+        } else if m.from < 64 && m.to < 64 {
+            ui8 mf = m.from
+            ui8 mt = m.to
+            if mf < 64 && mt < 64 {
+                s.frames[sp].scores[idx] = s.history[cIdx][size_t(mf)][size_t(mt)]
+            } else {
+                s.frames[sp].scores[idx] = 0
+            }
+        } else {
+            s.frames[sp].scores[idx] = 0
+        }
+    }
+}
+
+// Selection-sort next best move into position `idx`
+void pickBestMove(board.MoveList* list, view[i32] scores, size_t idx) {
+    if idx >= list.count || idx >= scores.len {
+        return
+    }
+    size_t bestIdx = idx
+    i32 bestScore = scores[idx]
+    for j := range 0..255 {
+        _ = j
+        size_t jj = size_t(j)
+        if jj <= idx { continue }
+        if jj >= list.count || jj >= scores.len { break }
+        if scores[jj] > bestScore {
+            bestScore = scores[jj]
+            bestIdx = jj
+        }
+    }
+    if bestIdx != idx && bestIdx < 256 && idx < 256 && bestIdx < scores.len && idx < scores.len {
+        board.Move tm = list.moves[idx]
+        list.moves[idx] = list.moves[bestIdx]
+        list.moves[bestIdx] = tm
+        i32 ts = scores[idx]
+        scores[idx] = scores[bestIdx]
+        scores[bestIdx] = ts
+    }
+}
+
+// Safe negation for scores within [-SCORE_INF, SCORE_INF]
+i32 negScore(i32 sc) {
+    i32 c = math.clamp(sc, -SCORE_INF, SCORE_INF)
+    return -c
+}
+
+// Core iterative explicit-stack Negamax + Alpha-Beta + Quiescence search
+(i32 score, board.Move bestMove, ui64 nodes, ui64 qnodes) searchFixedDepth(
+    Searcher* s,
+    immut board.Board* rootBoard,
+    i8 targetDepth,
+    i32 nodeLimit,
+) {
+    require: {
+        targetDepth >= 1
+        targetDepth <= 10
+        nodeLimit >= 1
+    }
+    board.Board b = rootBoard
+    nodes = 0
+    qnodes = 0
+
+    // Initialize root frame (sp = 0)
+    size_t sp = 0
+    s.frames[0].alpha = -SCORE_INF
+    s.frames[0].beta = SCORE_INF
+    s.frames[0].origAlpha = -SCORE_INF
+    s.frames[0].depth = targetDepth
+    s.frames[0].inQSearch = false
+    s.frames[0].entered = false
+    s.frames[0].waitingChild = false
+    s.frames[0].ply = 0
+    s.frames[0].moveIdx = 0
+    s.frames[0].bestScore = -SCORE_INF
+    s.frames[0].bestMove = board.emptyMove()
+    s.frames[0].ttMove = board.emptyMove()
+
+    i32 lastChildScore = 0
+    bool hasReturn = false
+
+    // Bounded loop: VRA-proved termination with built-in node cap
+    for iter := range 0..5000000 {
+        if iter >= nodeLimit {
+            break
+        }
+        if sp >= MAX_PLY {
+            break
+        }
+
+        // Case 1: Receiving result from child frame
+        if s.frames[sp].waitingChild && hasReturn {
+            hasReturn = false
+            s.frames[sp].waitingChild = false
+
+            // Undo child's move
+            board.unmakeMove(&b, s.frames[sp].playedMove, s.frames[sp].undo)
+
+            i32 childScore = negScore(lastChildScore)
+            board.Move cm = s.frames[sp].playedMove
+
+            if childScore > s.frames[sp].bestScore {
+                s.frames[sp].bestScore = childScore
+                s.frames[sp].bestMove = cm
+            }
+            if childScore > s.frames[sp].alpha {
+                s.frames[sp].alpha = childScore
+            }
+
+            // Alpha-beta beta cutoff!
+            if s.frames[sp].alpha >= s.frames[sp].beta {
+                // Record killer & history for quiet moves
+                if !s.frames[sp].inQSearch && !board.moveIsTactical(cm) {
+                    size_t ply = s.frames[sp].ply
+                    if ply < MAX_PLY {
+                        if !board.moveEq(s.killers[ply][0], cm) {
+                            s.killers[ply][1] = s.killers[ply][0]
+                            s.killers[ply][0] = cm
+                        }
+                    }
+                    if cm.from < 64 && cm.to < 64 {
+                        size_t cIdx = 0
+                        if b.side == board.BLACK { cIdx = 1 }
+                        i32 curH = s.history[cIdx][size_t(cm.from)][size_t(cm.to)]
+                        i32 d = i32(s.frames[sp].depth)
+                        if d < 0 { d = 0 }
+                        if d > 12 { d = 12 }
+                        i32 bonus = d * d
+                        if curH < 500000 {
+                            s.history[cIdx][size_t(cm.from)][size_t(cm.to)] = curH + bonus
+                        }
+                    }
+                }
+                // Force loop end for this node
+                s.frames[sp].moveIdx = s.frames[sp].moves.count
+            }
+        }
+
+        // Case 2: First entry into this frame
+        if !s.frames[sp].entered {
+            s.frames[sp].entered = true
+            nodes = nodes + 1
+            if s.frames[sp].inQSearch {
+                qnodes = qnodes + 1
+            }
+
+            // 1. Transposition Table probe (non-root)
+            ttOk, ttE := ttProbe(&s.tt, b.hash)
+            if ttOk {
+                s.frames[sp].ttMove = ttE.bestMove
+                if sp > 0 && !s.frames[sp].inQSearch && ttE.depth >= s.frames[sp].depth {
+                    i32 ttScore = ttE.score
+                    if ttE.flag == TT_EXACT {
+                        lastChildScore = ttScore
+                        hasReturn = true
+                        if sp == 0 { break }
+                        sp = sp - 1
+                        continue
+                    } else if ttE.flag == TT_LOWER && ttScore > s.frames[sp].alpha {
+                        s.frames[sp].alpha = ttScore
+                    } else if ttE.flag == TT_UPPER && ttScore < s.frames[sp].beta {
+                        s.frames[sp].beta = ttScore
+                    }
+                    if s.frames[sp].alpha >= s.frames[sp].beta {
+                        lastChildScore = ttScore
+                        hasReturn = true
+                        if sp == 0 { break }
+                        sp = sp - 1
+                        continue
+                    }
+                }
+            }
+
+            // 2. Quiescence stand-pat evaluation
+            if s.frames[sp].inQSearch {
+                i32 standPat = eval.evaluate(&b)
+                if standPat >= s.frames[sp].beta {
+                    lastChildScore = s.frames[sp].beta
+                    hasReturn = true
+                    if sp == 0 { break }
+                    sp = sp - 1
+                    continue
+                }
+                if standPat > s.frames[sp].alpha {
+                    s.frames[sp].alpha = standPat
+                }
+                s.frames[sp].bestScore = standPat
+
+                // Stop qsearch if max qdepth reached
+                if s.frames[sp].ply >= MAX_PLY - 1 || s.frames[sp].depth <= -i8(MAX_Q_DEPTH) {
+                    lastChildScore = standPat
+                    hasReturn = true
+                    if sp == 0 { break }
+                    sp = sp - 1
+                    continue
+                }
+            }
+
+            // 3. Generate legal moves
+            bool capsOnly = s.frames[sp].inQSearch
+            movegen.generateLegal(&b, &s.frames[sp].moves, capsOnly)
+
+            // Check terminal positions (mate / stalemate)
+            if !capsOnly && s.frames[sp].moves.count == 0 {
+                i32 termScore = 0
+                ui8 curSide = b.side
+                if curSide < 2 && movegen.inCheck(&b, curSide) {
+                    size_t plyVal = s.frames[sp].ply
+                    i32 p = 0
+                    if plyVal < 100 {
+                        p = i32(plyVal)
+                    } else {
+                        p = 100
+                    }
+                    termScore = -SCORE_MATE + p
+                }
+                lastChildScore = termScore
+                hasReturn = true
+                if sp == 0 { break }
+                sp = sp - 1
+                continue
+            }
+
+            // 4. Score moves for ordering
+            scoreMovesFrame(s, &b, sp)
+            s.frames[sp].moveIdx = 0
+        }
+
+        // Case 3: Iterate to next move
+        if s.frames[sp].moveIdx < s.frames[sp].moves.count {
+            size_t mi = s.frames[sp].moveIdx
+            if mi >= 256 {
+                break
+            }
+            pickBestMove(&s.frames[sp].moves, s.frames[sp].scores[0:256], mi)
+            s.frames[sp].moveIdx = mi + 1
+
+            board.Move m = s.frames[sp].moves.moves[mi]
+            board.UndoState u = board.makeMove(&b, m)
+
+            s.frames[sp].playedMove = m
+            s.frames[sp].undo = u
+
+            i8 curD = s.frames[sp].depth
+            i8 nextDepth = 0
+            if curD > -100 {
+                nextDepth = curD - 1
+            }
+            bool nextQ = s.frames[sp].inQSearch
+            if !nextQ && nextDepth <= 0 {
+                nextQ = true
+                nextDepth = 0
+            }
+
+            size_t nextSp = sp + 1
+            if nextSp >= MAX_PLY {
+                // Leaf fallback
+                i32 leafScore = negScore(eval.evaluate(&b))
+                board.unmakeMove(&b, m, u)
+                if leafScore > s.frames[sp].bestScore {
+                    s.frames[sp].bestScore = leafScore
+                    s.frames[sp].bestMove = m
+                }
+                if leafScore > s.frames[sp].alpha {
+                    s.frames[sp].alpha = leafScore
+                }
+                if s.frames[sp].alpha >= s.frames[sp].beta {
+                    s.frames[sp].moveIdx = s.frames[sp].moves.count
+                }
+                continue
+            }
+
+            // Push child frame
+            s.frames[sp].waitingChild = true
+            s.frames[nextSp].alpha = negScore(s.frames[sp].beta)
+            s.frames[nextSp].beta = negScore(s.frames[sp].alpha)
+            s.frames[nextSp].origAlpha = negScore(s.frames[sp].beta)
+            s.frames[nextSp].depth = nextDepth
+            s.frames[nextSp].inQSearch = nextQ
+            s.frames[nextSp].entered = false
+            s.frames[nextSp].waitingChild = false
+            s.frames[nextSp].ply = nextSp
+            s.frames[nextSp].moveIdx = 0
+            s.frames[nextSp].bestScore = -SCORE_INF
+            s.frames[nextSp].bestMove = board.emptyMove()
+            s.frames[nextSp].ttMove = board.emptyMove()
+            sp = nextSp
+            continue
+        }
+
+        // Case 4: All moves exhausted — store TT and return to parent
+        i32 retScore = s.frames[sp].bestScore
+        if !s.frames[sp].inQSearch {
+            ui8 flag = TT_EXACT
+            if retScore <= s.frames[sp].origAlpha {
+                flag = TT_UPPER
+            } else if retScore >= s.frames[sp].beta {
+                flag = TT_LOWER
+            }
+            ttStore(&s.tt, b.hash, s.frames[sp].depth, retScore, flag, s.frames[sp].bestMove)
+        }
+
+        lastChildScore = retScore
+        hasReturn = true
+        if sp == 0 {
+            break
+        }
+        sp = sp - 1
+    }
+
+    return {s.frames[0].bestScore, s.frames[0].bestMove, nodes, qnodes}
+}
+
+// Extract Principal Variation by walking the Transposition Table
+size_t extractPv(Searcher* s, immut board.Board* rootBoard, board.Move rootBest, view[board.Move] pvOut) {
+    if !board.moveIsValid(rootBest) || pvOut.len == 0 {
+        return 0
+    }
+    board.Board b = rootBoard
+    pvOut[0] = rootBest
+    size_t len = 1
+    _ = board.makeMove(&b, rootBest)
+
+    for step := range 1..15 {
+        _ = step
+        if len >= pvOut.len {
+            break
+        }
+        // Nullable T? probe + flow-sensitive narrowing (Clauses 6.2(4), 11.1)
+        size_t? hitIdx = ttProbeSlot(&s.tt, b.hash)
+        if hitIdx != NIL {
+            size_t uIdx = size_t(hitIdx)
+            if uIdx >= 32768 { break }
+            board.Move bm = s.tt.entries[uIdx].bestMove
+            if !board.moveIsValid(bm) {
+                break
+            }
+            // Validate move legality before following PV
+            board.MoveList legal = board.MoveList{}
+            movegen.generateLegal(&b, &legal, false)
+            bool found = false
+            for i := range 0..255 {
+                _ = i
+                if size_t(i) >= legal.count { break }
+                if board.moveEq(legal.moves[size_t(i)], bm) {
+                    found = true
+                    break
+                }
+            }
+            if !found {
+                break
+            }
+            pvOut[len] = bm
+            len = len + 1
+            _ = board.makeMove(&b, bm)
+        } else {
+            break
+        }
+    }
+    return len
+}
+
+// Public entry point: Iterative Deepening from depth 1 to maxDepth
+public SearchResult iterativeDeepening(Searcher* s, immut board.Board* rootBoard, i8 maxDepth, i32 nodeLimit) {
+    require: {
+        maxDepth >= 1
+        maxDepth <= 8
+        nodeLimit >= 100
+    }
+    clearHeuristics(s)
+    SearchResult res = SearchResult{}
+    res.bestMove = board.emptyMove()
+    res.score = 0
+    res.depth = 0
+    res.nodes = 0
+    res.qnodes = 0
+    res.ttHits = 0
+    res.pvLen = 0
+
+    ui64 startHits = s.tt.hits
+
+    for d := range 1..8 {
+        if d > i32(maxDepth) {
+            break
+        }
+        i8 dd = i8(d)
+        if dd < 1 || dd > 8 {
+            break
+        }
+        sc, bm, n, qn := searchFixedDepth(s, rootBoard, dd, nodeLimit)
+        ui64 rn = res.nodes
+        if rn < 1000000000000 && n < 1000000000000 {
+            res.nodes = rn + n
+        }
+        ui64 rqn = res.qnodes
+        if rqn < 1000000000000 && qn < 1000000000000 {
+            res.qnodes = rqn + qn
+        }
+        res.depth = dd
+        res.score = sc
+        if board.moveIsValid(bm) {
+            res.bestMove = bm
+        }
+        // Stop early if forced mate found
+        if sc >= SCORE_MATE_THRESHOLD || sc <= -SCORE_MATE_THRESHOLD {
+            break
+        }
+    }
+
+    ui64 endHits = s.tt.hits
+    if endHits >= startHits {
+        res.ttHits = endHits - startHits
+    }
+    res.pvLen = extractPv(s, rootBoard, res.bestMove, res.pv[0:16])
+    return res
+}

@@ -1,0 +1,284 @@
+package vmm
+
+import metal
+
+// Real x86-64 4-level paging bit layout (PML4 -> PDPT -> PD -> PT)
+public const ui64 PTE_PRESENT = 1
+public const ui64 PTE_WRITABLE = 2
+public const ui64 PTE_USER = 4
+public const ui64 PTE_PWT = 8
+public const ui64 PTE_PCD = 16
+public const ui64 PTE_ADDR_MASK = 0x000FFFFFFFFFF000
+public const ui64 PTE_NX = 0x8000000000000000
+public const ui64 PTE_IDX_MASK = 0xFF
+public const ui64 PTE_OFF_MASK = 0xFFF
+
+public const size_t MAX_TABLES = 32
+public const size_t ENTRIES_PER_TABLE = 512
+
+public struct PageTablePool {
+private:
+    [32][512]ui64 tables
+    size_t usedTables: usedTables >= 1 && usedTables <= 32
+    size_t rootIdx
+    size_t mappedCount: mappedCount <= 16384
+public:
+    PageTablePool() {
+        this.tables = [32][512]ui64{}
+        this.usedTables = 1
+        this.rootIdx = 0
+        this.mappedCount = 0
+    }
+
+    size_t tablesUsed() immut {
+        return this.usedTables
+    }
+
+    size_t mappings() immut {
+        return this.mappedCount
+    }
+
+    (bitset[64] flags) encodeFlags(metal.PageFlags f) immut {
+        bitset[64] bits = bitset[64](PTE_PRESENT)
+        if f.write {
+            bits = bits | bitset[64](PTE_WRITABLE)
+        }
+        if f.user {
+            bits = bits | bitset[64](PTE_USER)
+        }
+        if f.device {
+            bits = bits | bitset[64](PTE_PWT) | bitset[64](PTE_PCD)
+        } else if !f.cacheable {
+            bits = bits | bitset[64](PTE_PCD)
+        }
+        if !f.exec {
+            bits = bits | bitset[64](PTE_NX)
+        }
+        flags = bits
+        return
+    }
+
+    (size_t tblIdx, metal.Err err) allocTable() {
+        tblIdx = 0
+        err = metal.Err.OUT_OF_MEMORY
+        size_t idx = this.usedTables
+        if idx >= MAX_TABLES {
+            return
+        }
+        this.usedTables = idx + 1
+        for size_t i = 0; i < ENTRIES_PER_TABLE; i++ {
+            this.tables[idx][i] = 0
+        }
+        tblIdx = idx
+        err = metal.Err.OK
+        return
+    }
+
+    metal.Err mapPage(metal.VirtAddr va, metal.PageFrame pa, metal.PageFlags flags) {
+        if !va.isPageAligned() {
+            return metal.Err.UNALIGNED
+        }
+        bitset[64] v = bitset[64](va.value())
+        size_t i4 = size_t(ui64(v >> ui8(39)) % 512)
+        size_t i3 = size_t(ui64(v >> ui8(30)) % 512)
+        size_t i2 = size_t(ui64(v >> ui8(21)) % 512)
+        size_t i1 = size_t(ui64(v >> ui8(12)) % 512)
+        bitset[64] pPresent = bitset[64](PTE_PRESENT)
+        bitset[64] pRW = bitset[64](PTE_WRITABLE)
+        bitset[64] pUser = bitset[64](PTE_USER)
+        bitset[64] pIdx = bitset[64](PTE_IDX_MASK)
+
+        // Walk/allocate PML4 -> PDPT
+        size_t t3 = 0
+        bitset[64] e4 = bitset[64](this.tables[0][i4])
+        if ui64(e4 & pPresent) == 0 {
+            nt, err := this.allocTable()
+            if err != metal.Err.OK {
+                return err
+            }
+            t3 = nt
+            this.tables[0][i4] = ui64((bitset[64](ui64(t3)) << ui8(12)) | pPresent | pRW | pUser)
+        } else {
+            t3 = size_t(ui64((e4 >> ui8(12)) & pIdx))
+        }
+        if t3 >= MAX_TABLES {
+            return metal.Err.FAULT
+        }
+
+        // Walk/allocate PDPT -> PD
+        size_t t2 = 0
+        bitset[64] e3 = bitset[64](this.tables[t3][i3])
+        if ui64(e3 & pPresent) == 0 {
+            nt, err := this.allocTable()
+            if err != metal.Err.OK {
+                return err
+            }
+            t2 = nt
+            this.tables[t3][i3] = ui64((bitset[64](ui64(t2)) << ui8(12)) | pPresent | pRW | pUser)
+        } else {
+            t2 = size_t(ui64((e3 >> ui8(12)) & pIdx))
+        }
+        if t2 >= MAX_TABLES {
+            return metal.Err.FAULT
+        }
+
+        // Walk/allocate PD -> PT
+        size_t t1 = 0
+        bitset[64] e2 = bitset[64](this.tables[t2][i2])
+        if ui64(e2 & pPresent) == 0 {
+            nt, err := this.allocTable()
+            if err != metal.Err.OK {
+                return err
+            }
+            t1 = nt
+            this.tables[t2][i2] = ui64((bitset[64](ui64(t1)) << ui8(12)) | pPresent | pRW | pUser)
+        } else {
+            t1 = size_t(ui64((e2 >> ui8(12)) & pIdx))
+        }
+        if t1 >= MAX_TABLES {
+            return metal.Err.FAULT
+        }
+
+        if ui64(bitset[64](this.tables[t1][i1]) & pPresent) != 0 {
+            return metal.Err.ALREADY_MAPPED
+        }
+        bitset[64] pte = (bitset[64](pa.value()) & bitset[64](PTE_ADDR_MASK)) | this.encodeFlags(flags)
+        this.tables[t1][i1] = ui64(pte)
+        size_t mc = this.mappedCount
+        if mc < 16384 {
+            this.mappedCount = mc + 1
+        }
+        metal.fence(metal.BarrierKind.FULL)
+        if metal.HAS_MMU {
+            metal.tlbFlushPage(va)
+        }
+        return metal.Err.OK
+    }
+
+    (metal.PhysAddr? pa, ui64 rawPte, metal.Err err) translate(metal.VirtAddr va) immut {
+        pa = NIL
+        rawPte = 0
+        err = metal.Err.NOT_MAPPED
+        bitset[64] v = bitset[64](va.value())
+        size_t i4 = size_t(ui64(v >> ui8(39)) % 512)
+        size_t i3 = size_t(ui64(v >> ui8(30)) % 512)
+        size_t i2 = size_t(ui64(v >> ui8(21)) % 512)
+        size_t i1 = size_t(ui64(v >> ui8(12)) % 512)
+        bitset[64] off = v & bitset[64](PTE_OFF_MASK)
+        bitset[64] pPresent = bitset[64](PTE_PRESENT)
+        bitset[64] pIdx = bitset[64](PTE_IDX_MASK)
+
+        bitset[64] e4 = bitset[64](this.tables[0][i4])
+        if ui64(e4 & pPresent) == 0 {
+            return
+        }
+        size_t t3 = size_t(ui64((e4 >> ui8(12)) & pIdx))
+        if t3 >= MAX_TABLES {
+            err = metal.Err.FAULT
+            return
+        }
+        bitset[64] e3 = bitset[64](this.tables[t3][i3])
+        if ui64(e3 & pPresent) == 0 {
+            return
+        }
+        size_t t2 = size_t(ui64((e3 >> ui8(12)) & pIdx))
+        if t2 >= MAX_TABLES {
+            err = metal.Err.FAULT
+            return
+        }
+        bitset[64] e2 = bitset[64](this.tables[t2][i2])
+        if ui64(e2 & pPresent) == 0 {
+            return
+        }
+        size_t t1 = size_t(ui64((e2 >> ui8(12)) & pIdx))
+        if t1 >= MAX_TABLES {
+            err = metal.Err.FAULT
+            return
+        }
+        bitset[64] e1 = bitset[64](this.tables[t1][i1])
+        if ui64(e1 & pPresent) == 0 {
+            return
+        }
+        ui64 phys = ui64((e1 & bitset[64](PTE_ADDR_MASK)) | off)
+        pa = metal.PhysAddr(phys)
+        rawPte = ui64(e1)
+        err = metal.Err.OK
+        return
+    }
+
+    metal.Err unmapPage(metal.VirtAddr va) {
+        if !va.isPageAligned() {
+            return metal.Err.UNALIGNED
+        }
+        bitset[64] v = bitset[64](va.value())
+        size_t i4 = size_t(ui64(v >> ui8(39)) % 512)
+        size_t i3 = size_t(ui64(v >> ui8(30)) % 512)
+        size_t i2 = size_t(ui64(v >> ui8(21)) % 512)
+        size_t i1 = size_t(ui64(v >> ui8(12)) % 512)
+        bitset[64] pPresent = bitset[64](PTE_PRESENT)
+        bitset[64] pIdx = bitset[64](PTE_IDX_MASK)
+
+        bitset[64] e4 = bitset[64](this.tables[0][i4])
+        if ui64(e4 & pPresent) == 0 {
+            return metal.Err.NOT_MAPPED
+        }
+        size_t t3 = size_t(ui64((e4 >> ui8(12)) & pIdx))
+        if t3 >= MAX_TABLES {
+            return metal.Err.FAULT
+        }
+        bitset[64] e3 = bitset[64](this.tables[t3][i3])
+        if ui64(e3 & pPresent) == 0 {
+            return metal.Err.NOT_MAPPED
+        }
+        size_t t2 = size_t(ui64((e3 >> ui8(12)) & pIdx))
+        if t2 >= MAX_TABLES {
+            return metal.Err.FAULT
+        }
+        bitset[64] e2 = bitset[64](this.tables[t2][i2])
+        if ui64(e2 & pPresent) == 0 {
+            return metal.Err.NOT_MAPPED
+        }
+        size_t t1 = size_t(ui64((e2 >> ui8(12)) & pIdx))
+        if t1 >= MAX_TABLES {
+            return metal.Err.FAULT
+        }
+        if ui64(bitset[64](this.tables[t1][i1]) & pPresent) == 0 {
+            return metal.Err.NOT_MAPPED
+        }
+        this.tables[t1][i1] = 0
+        size_t mc = this.mappedCount
+        if mc > 0 {
+            this.mappedCount = mc - 1
+        }
+        metal.fence(metal.BarrierKind.FULL)
+        if metal.HAS_MMU {
+            metal.tlbFlushPage(va)
+        }
+        return metal.Err.OK
+    }
+}
+
+public PageTablePool newTablePool() {
+    return PageTablePool()
+}
+
+public metal.Err mapPage(PageTablePool* p, metal.VirtAddr va, metal.PageFrame pa, metal.PageFlags flags) {
+    return p.mapPage(va, pa, flags)
+}
+
+public (metal.PhysAddr? pa, ui64 rawPte, metal.Err err) translate(immut PageTablePool* p, metal.VirtAddr va) {
+    pa, rawPte, err = p.translate(va)
+    return
+}
+
+public metal.Err unmapPage(PageTablePool* p, metal.VirtAddr va) {
+    return p.unmapPage(va)
+}
+
+public size_t tablesUsed(immut PageTablePool* p) {
+    return p.tablesUsed()
+}
+
+public size_t mappingCount(immut PageTablePool* p) {
+    return p.mappings()
+}

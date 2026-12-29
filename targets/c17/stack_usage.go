@@ -1,0 +1,177 @@
+package c17
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// StackFrame holds one GCC -fstack-usage entry.
+type StackFrame struct {
+	Bytes   int64
+	Dynamic bool
+}
+
+// ParseStackUsage parses GCC -fstack-usage (.su) text into func -> StackFrame.
+func ParseStackUsage(suText string) map[string]StackFrame {
+	frames := make(map[string]StackFrame)
+	for _, line := range strings.Split(suText, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 3 {
+			continue
+		}
+		loc := parts[0]
+		colon := strings.LastIndexByte(loc, ':')
+		if colon < 0 || colon+1 >= len(loc) {
+			continue
+		}
+		name := strings.TrimSpace(loc[colon+1:])
+		bytes, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		if err != nil {
+			continue
+		}
+		kind := strings.TrimSpace(parts[2])
+		dyn := strings.Contains(kind, "dynamic") && !strings.Contains(kind, "bounded")
+		if prev, ok := frames[name]; !ok || bytes > prev.Bytes || dyn {
+			frames[name] = StackFrame{Bytes: bytes, Dynamic: dyn || prev.Dynamic}
+		}
+	}
+	return frames
+}
+
+var (
+	cFuncDefRe = regexp.MustCompile(`(?m)^(?:static\s+|inline\s+|KARSIS_NOIPA\s+)*(?:const\s+)?[A-Za-z_][A-Za-z0-9_*\s]*\b([A-Za-z_][A-Za-z0-9_]*)\s*\([^;]*\)\s*\{`)
+	cCallRe    = regexp.MustCompile(`\b([A-Za-z_][A-Za-z0-9_]*)\s*\(`)
+)
+
+// ExtractCCallGraph builds a conservative direct call graph from generated C source.
+func ExtractCCallGraph(cSrc string, knownFuncs map[string]StackFrame) map[string][]string {
+	cg := make(map[string][]string)
+	matches := cFuncDefRe.FindAllStringSubmatchIndex(cSrc, -1)
+	for _, m := range matches {
+		fn := cSrc[m[2]:m[3]]
+		// Match balanced braces starting at the '{' ending the regex match.
+		open := m[1] - 1
+		depth := 0
+		end := open
+		for end < len(cSrc) {
+			if cSrc[end] == '{' {
+				depth++
+			} else if cSrc[end] == '}' {
+				depth--
+				if depth == 0 {
+					break
+				}
+			}
+			end++
+		}
+		body := cSrc[open:end]
+		seen := map[string]bool{fn: true}
+		for _, cm := range cCallRe.FindAllStringSubmatch(body, -1) {
+			callee := cm[1]
+			if seen[callee] || callee == "if" || callee == "for" || callee == "while" || callee == "switch" || callee == "return" || callee == "sizeof" {
+				continue
+			}
+			seen[callee] = true
+			cg[fn] = append(cg[fn], callee)
+		}
+	}
+	return cg
+}
+
+// ComputeMaxStack returns the worst-case static stack size (in bytes) along any
+// call path starting at entry, the critical path, and whether any dynamic frame
+// was encountered.
+func ComputeMaxStack(entry string, frames map[string]StackFrame, callGraph map[string][]string) (int64, []string, bool) {
+	type memoEntry struct {
+		bytes int64
+		path  []string
+		dyn   bool
+	}
+	memo := make(map[string]memoEntry)
+	visiting := make(map[string]bool)
+
+	var dfs func(fn string) memoEntry
+	dfs = func(fn string) memoEntry {
+		if m, ok := memo[fn]; ok {
+			return m
+		}
+		if visiting[fn] {
+			return memoEntry{dyn: true, path: []string{fn}}
+		}
+		visiting[fn] = true
+		fr := frames[fn]
+		best := memoEntry{bytes: fr.Bytes, path: []string{fn}, dyn: fr.Dynamic}
+		for _, callee := range callGraph[fn] {
+			sub := dfs(callee)
+			total := fr.Bytes + sub.bytes
+			if total > best.bytes || (sub.dyn && !best.dyn) {
+				p := make([]string, 0, 1+len(sub.path))
+				p = append(p, fn)
+				p = append(p, sub.path...)
+				best = memoEntry{bytes: total, path: p, dyn: fr.Dynamic || sub.dyn}
+			}
+		}
+		delete(visiting, fn)
+		memo[fn] = best
+		return best
+	}
+
+	res := dfs(entry)
+	return res.bytes, res.path, res.dyn
+}
+
+func checkStackBudget(outDir, outBin string, cFiles []string, maxStack int) error {
+	frames := make(map[string]StackFrame)
+	scanDirs := []string{outDir, filepath.Dir(outBin)}
+	seenDir := make(map[string]bool)
+	for _, d := range scanDirs {
+		if d == "" || seenDir[d] {
+			continue
+		}
+		seenDir[d] = true
+		entries, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".su") {
+				if data, rErr := os.ReadFile(filepath.Join(d, e.Name())); rErr == nil {
+					for k, v := range ParseStackUsage(string(data)) {
+						if prev, ok := frames[k]; !ok || v.Bytes > prev.Bytes || v.Dynamic {
+							frames[k] = StackFrame{Bytes: v.Bytes, Dynamic: v.Dynamic || prev.Dynamic}
+						}
+					}
+				}
+			}
+		}
+	}
+	var allC strings.Builder
+	for _, cf := range cFiles {
+		if data, err := os.ReadFile(cf); err == nil {
+			allC.Write(data)
+			allC.WriteByte('\n')
+		}
+	}
+	cg := ExtractCCallGraph(allC.String(), frames)
+	entry := "main"
+	if _, ok := frames[entry]; !ok {
+		entry = "karsis_user_main"
+	}
+	total, path, hasDyn := ComputeMaxStack(entry, frames, cg)
+	fmt.Fprintf(os.Stderr, "max stack: %d bytes (%s)\n", total, strings.Join(path, " -> "))
+	if hasDyn {
+		return fmt.Errorf("stack usage verification failed: dynamic/unbounded frame detected along %s", strings.Join(path, " -> "))
+	}
+	if total > int64(maxStack) {
+		return fmt.Errorf("stack budget exceeded: %d bytes > --max-stack=%d (%s)", total, maxStack, strings.Join(path, " -> "))
+	}
+	return nil
+}

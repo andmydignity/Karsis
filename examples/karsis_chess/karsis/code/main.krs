@@ -1,0 +1,420 @@
+import io
+import conv
+import time
+import board
+import movegen
+import eval
+import search
+
+// ============================================================================
+// KARSIS CHESS  —  Full-Language Zero-Heap Bitboard Chess Engine (Pure .krs)
+//
+// Karsis Language Features Showcased:
+//   * Multi-package DAG (board, movegen, eval, search, main)
+//   * Zero dynamic heap allocation & zero recursion (Clause 10.3)
+//   * bitset[64] bitboards, shifts, masks, O(1) popcount & binary-search ctz64
+//   * `as` type aliases (Clause 6.4.5) & `const require:` assertions (Clause 11.2)
+//   * Closed `enum` + exhaustive `switch` + `try` error propagation (Clauses 9.1, 9.3)
+//   * Block-scoped LIFO `defer` inside loop bodies (Clause 9.3)
+//   * `struct` with `private:` field invariants & constructors (Clauses 6.4.1, 11.2)
+//   * `interface` with Liskov contracts & static monomorphization (Clauses 6.4.3, 11.3)
+//   * Nullable `T?` + flow-sensitive narrowing (Clauses 6.2(4), 11.1)
+//   * `box` second-class aggregate with borrowed pointers (Clause 6.4.4)
+//   * Concurrent `stream[ui64, 4]` producer + fault-tolerant `service` (Clauses 13.1, 10.4)
+//   * `secret` + `<ct>` wrapping primitives in Zobrist hashing (Clauses 7.5, 16.7)
+//   * Variadic parameters `T...` (Clause 6.2(5)) & generics `[type T]` (Clause 7.6)
+// ============================================================================
+
+// Variadic parameter helper over first-class `int...` (Clause 6.2(5))
+int sumAll(int... nums) {
+    int total = 0
+    for _, v := range nums {
+        int val = v
+        if total < 1000000 && total > -1000000 && val < 1000000 && val > -1000000 {
+            total = total + val
+        }
+    }
+    return total
+}
+
+void printBanner(immut view[char] line) {
+    _ = io.println(line)
+}
+
+// Generic helper deduced by structural matching (Clause 7.6)
+bool valuesMatch[type T](T a, T b) {
+    return a == b
+}
+
+// Error propagation with `try` over FenErr enum (Clause 9.3)
+board.FenErr loadAndValidate(board.Board* b, immut view[char] fen, immut view[char] sampleUci) {
+    try board.parseFenInto(b, fen)
+    _, uciErr := board.parseUciMove(sampleUci)
+    if uciErr != board.FenErr.OK {
+        return uciErr
+    }
+    return board.FenErr.OK
+}
+
+// Second-class `box` holding borrowed pointers (Clause 6.4.4)
+box EngineSession {
+    public:
+    search.Searcher* engine
+    board.Board* game
+
+    search.SearchResult think(i8 depth, i32 nodeLimit) {
+        require: {
+            depth >= 1
+            depth <= 8
+            nodeLimit >= 100
+        }
+        return search.iterativeDeepening(this.engine, this.game, depth, nodeLimit)
+    }
+}
+
+void printU64(ui64 v) {
+    [32]char buf = [32]char{}
+    n, err := conv.fmt(v, buf[0:32])
+    if err == conv.Err.OK {
+        _ = io.print(buf[0:n])
+    } else {
+        _ = io.print("?")
+    }
+}
+
+void printI32(i32 v) {
+    [32]char buf = [32]char{}
+    n, err := conv.fmt(i64(v), buf[0:32])
+    if err == conv.Err.OK {
+        _ = io.print(buf[0:n])
+    } else {
+        _ = io.print("?")
+    }
+}
+
+void printMove(board.Move m) {
+    [8]char mb = [8]char{}
+    mn := board.formatMoveUci(m, mb[0:8])
+    if mn > 0 && mn <= 8 {
+        _ = io.print(mb[0:mn])
+    } else {
+        _ = io.print("0000")
+    }
+}
+
+void printScore(i32 sc) {
+    if sc >= search.SCORE_MATE_THRESHOLD {
+        i32 plies = search.SCORE_MATE - sc
+        i32 moves = (plies + 1) / 2
+        _ = io.print("M")
+        printI32(moves)
+    } else if sc <= -search.SCORE_MATE_THRESHOLD {
+        i32 plies = search.SCORE_MATE + sc
+        i32 moves = (plies + 1) / 2
+        _ = io.print("-M")
+        printI32(moves)
+    } else {
+        if sc >= 0 { _ = io.print("+") }
+        printI32(sc)
+        _ = io.print("cp")
+    }
+}
+
+// Concurrent stream producer (Clause 13.1): computes perft cases off-thread
+// Packet layout: [caseId, depth, gotNodes, expectedNodes]
+(stream[ui64, 4] out) perftStreamProducer() {
+    b1, e1 := board.parseFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+    if e1 == board.FenErr.OK {
+        n1 := movegen.perft(&b1, 3)
+        out <- [4]ui64{1, 3, n1, 8902}
+    }
+    b2, e2 := board.parseFen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+    if e2 == board.FenErr.OK {
+        n2 := movegen.perft(&b2, 3)
+        out <- [4]ui64{2, 3, n2, 97862}
+    }
+    b3, e3 := board.parseFen("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1")
+    if e3 == board.FenErr.OK {
+        n3 := movegen.perft(&b3, 3)
+        out <- [4]ui64{3, 3, n3, 2812}
+    }
+    b4, e4 := board.parseFen("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1")
+    if e4 == board.FenErr.OK {
+        n4 := movegen.perft(&b4, 3)
+        out <- [4]ui64{4, 3, n4, 9467}
+    }
+    b5, e5 := board.parseFen("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8")
+    if e5 == board.FenErr.OK {
+        n5 := movegen.perft(&b5, 2)
+        out <- [4]ui64{5, 2, n5, 1486}
+    }
+    out.close()
+    return
+}
+
+struct AuditCounts {
+    public:
+    int passed
+    int failed
+}
+
+// Fault-tolerant `service` consumer (Clause 10.4 + 11.4)
+service void perftStreamAuditor(stream[ui64, 4] inp, AuditCounts* counts) {
+    for pkt := range inp {
+        caseId := pkt[0]
+        depth := pkt[1]
+        got := pkt[2]
+        expected := pkt[3]
+        ok := valuesMatch(got, expected)
+        if ok {
+            _ = io.print("  [PASS] Stream Case #")
+            int p = counts.passed
+            if p < 1000000 { counts.passed = p + 1 }
+        } else {
+            _ = io.print("  [FAIL] Stream Case #")
+            int f = counts.failed
+            if f < 1000000 { counts.failed = f + 1 }
+        }
+        printU64(caseId)
+        _ = io.print(" D")
+        printU64(depth)
+        _ = io.print(": nodes=")
+        printU64(got)
+        if !ok {
+            _ = io.print(" (expected ")
+            printU64(expected)
+            _ = io.print(")")
+        }
+        _ = io.println("")
+    }
+}
+
+bool runTactic(
+    search.Searcher* engine,
+    immut view[char] name,
+    immut view[char] fen,
+    i8 depth,
+    immut view[char] expectedUci,
+    bool showBoard,
+) {
+    require: {
+        depth >= 1
+        depth <= 8
+    }
+    b, fenErr := board.parseFen(fen)
+    if fenErr != board.FenErr.OK {
+        _ = io.print("  [FAIL] ")
+        _ = io.print(name)
+        _ = io.print(" — ")
+        board.printFenErr(fenErr)
+        _ = io.println("")
+        return false
+    }
+    search.ttClear(&engine.tt)
+    t0 := time.now()
+    res := search.iterativeDeepening(engine, &b, depth, 2000000)
+    elapsed := t0.elapsed()
+    ms := elapsed.to[time.MS]()
+
+    [8]char gotBuf = [8]char{}
+    gn := board.formatMoveUci(res.bestMove, gotBuf[0:8])
+    bool match = gn == expectedUci.len
+    if match {
+        for i := range 0..7 {
+            if size_t(i) < gn && size_t(i) < expectedUci.len {
+                if gotBuf[size_t(i)] != expectedUci[size_t(i)] {
+                    match = false
+                }
+            }
+        }
+    }
+
+    if match {
+        _ = io.print("  [SOLVED] ")
+    } else {
+        _ = io.print("  [MISS]   ")
+    }
+    _ = io.print(name)
+    _ = io.print(": best=")
+    printMove(res.bestMove)
+    _ = io.print(" score=")
+    printScore(res.score)
+    _ = io.print(" nodes=")
+    printU64(res.nodes)
+    _ = io.print(" qnodes=")
+    printU64(res.qnodes)
+    _ = io.print(" tt=")
+    printU64(res.ttHits)
+    _ = io.print(" (")
+    printU64(ui64(ms))
+    _ = io.println(" ms)")
+
+    if res.pvLen > 0 {
+        _ = io.print("           PV: ")
+        for i := range 0..15 {
+            if size_t(i) >= res.pvLen { break }
+            printMove(res.pv[size_t(i)])
+            _ = io.print(" ")
+        }
+        _ = io.println("")
+    }
+    if showBoard {
+        board.printBoard(&b)
+    }
+    return match
+}
+
+int main() {
+    printBanner("============================================================================")
+    printBanner("  KARSIS CHESS  |  Full-Language Zero-Heap Bitboard Engine in Pure .krs")
+    printBanner("  Features: try/enum, defer, box, interface, T?, stream+service, secret+ct")
+    printBanner("============================================================================")
+
+    immut view[char] startFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+
+    // ---- 1. Concurrent stream[ui64, 4] + fault-tolerant service Perft ----
+    _ = io.println("\n[1] Concurrent stream[ui64, 4] + service Perft Verification")
+    tPerft := time.now()
+    AuditCounts counts = AuditCounts{0, 0}
+    perftStream := perftStreamProducer()
+    perftStreamAuditor(perftStream, &counts)
+    int perftPassed = counts.passed
+    int perftFailed = counts.failed
+    perftMs := tPerft.elapsed().to[time.MS]()
+    [2]int caseCounts = [2]int{perftPassed, perftFailed}
+    int totalPerftCases = sumAll(caseCounts[0:2]...)
+    _ = io.print("  >> Streamed Perft: ")
+    printI32(perftPassed)
+    _ = io.print(" / ")
+    printI32(totalPerftCases)
+    _ = io.print(" passed (")
+    printU64(ui64(perftMs))
+    _ = io.println(" ms)")
+
+    // ---- 2. `try` Error Propagation + Interface Eval Check ----
+    _ = io.println("\n[2] `try` Error Propagation & Interface Static Dispatch")
+    board.Board testB = board.emptyBoard()
+    loadErr := loadAndValidate(&testB, startFen, "e2e4")
+    if loadErr == board.FenErr.OK {
+        sc := eval.evaluateViaInterface(&testB)
+        _ = io.print("  [PASS] try loadAndValidate(\"startpos\", \"e2e4\") -> OK, interface eval=")
+        printScore(sc)
+        _ = io.println("")
+    } else {
+        _ = io.print("  [FAIL] ")
+        board.printFenErr(loadErr)
+        _ = io.println("")
+    }
+
+    board.Board badB = board.emptyBoard()
+    badErr := loadAndValidate(&badB, "invalid_fen", "e2e4")
+    if badErr != board.FenErr.OK {
+        _ = io.print("  [PASS] try rejected bad FEN -> ")
+        board.printFenErr(badErr)
+        _ = io.println("")
+    }
+
+    // ---- 3. Tactical Puzzle Suite (Iterative Alpha-Beta + QSearch + TT?) ----
+    _ = io.println("\n[3] Tactical Search & Forced Mate Suite")
+    search.Searcher engine = search.Searcher{}
+    search.ttClear(&engine.tt)
+
+    ui32 solved = 0
+    if runTactic(&engine, "Mate-in-1 (Scholar)", "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", 2, "h5f7", false) {
+        solved = solved + 1
+    }
+    if runTactic(&engine, "Mate-in-1 (Back Rank)", "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1", 2, "e1e8", false) {
+        solved = solved + 1
+    }
+    if runTactic(&engine, "Mate-in-2 (Back Rank)", "3r2k1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1", 4, "e2e8", true) {
+        solved = solved + 1
+    }
+    if runTactic(&engine, "Mate-in-2 (Doubled Battery)", "5rk1/5ppp/8/8/8/8/4QPPP/4R1K1 w - - 0 1", 4, "e2e8", false) {
+        solved = solved + 1
+    }
+    _ = io.print("  >> Solved ")
+    printU64(ui64(solved))
+    _ = io.println(" / 4 tactical positions")
+
+    // ---- 4. Engine-vs-Engine Self-Play via `box EngineSession` ----
+    _ = io.println("\n[4] Engine-vs-Engine Self-Play via `box EngineSession` (Depth 3)")
+    game, gameErr := board.parseFen(startFen)
+    if gameErr != board.FenErr.OK {
+        _ = io.print("  [FAIL] ")
+        board.printFenErr(gameErr)
+        _ = io.println("")
+        return 1
+    }
+    search.ttClear(&engine.tt)
+
+    ui64 totalNodes = 0
+    ui64 totalMs = 0
+
+    for ply := range 0..15 {
+        board.MoveList legal = board.MoveList{}
+        movegen.generateLegal(&game, &legal, false)
+        if legal.count == 0 {
+            ui8 gs = game.side
+            if gs < 2 && movegen.inCheck(&game, gs) {
+                _ = io.println("  >> CHECKMATE!")
+            } else {
+                _ = io.println("  >> STALEMATE!")
+            }
+            break
+        }
+
+        // Borrow engine + game inside a non-copyable `box EngineSession` (Clause 6.4.4)
+        t0 := time.now()
+        EngineSession sess = EngineSession{&engine, &game}
+        res := sess.think(3, 1500000)
+        el := t0.elapsed()
+        ms := el.to[time.MS]()
+
+        ui64 rn = res.nodes
+        if totalNodes < 1000000000000 && rn < 1000000000000 {
+            totalNodes = totalNodes + rn
+        }
+        ui64 msU = ui64(ms)
+        if totalMs < 1000000000000 && msU < 1000000000000 {
+            totalMs = totalMs + msU
+        }
+
+        if ply % 2 == 0 {
+            _ = io.print("  ")
+            printI32(i32(ply / 2) + 1)
+            _ = io.print(". ")
+        } else {
+            _ = io.print("     ... ")
+        }
+        printMove(res.bestMove)
+        _ = io.print("  [")
+        printScore(res.score)
+        _ = io.print("]  nodes=")
+        printU64(res.nodes)
+        _ = io.print(" tt=")
+        printU64(res.ttHits)
+        _ = io.print("  ")
+        printU64(ui64(ms))
+        _ = io.println("ms")
+
+        _ = board.makeMove(&game, res.bestMove)
+    }
+
+    _ = io.println("\n  Final Position after Self-Play:")
+    board.printBoard(&game)
+    _ = io.print("  Total search nodes: ")
+    printU64(totalNodes)
+    _ = io.print("  |  Total time: ")
+    printU64(totalMs)
+    _ = io.print(" ms  |  Static eval: ")
+    printScore(eval.evaluate(&game))
+    _ = io.println("")
+
+    _ = io.println("\n============================================================================")
+    if perftFailed == 0 && perftPassed == 5 && solved == 4 {
+        _ = io.println("  RESULT: ALL CHECKS PASSED — FULL-LANGUAGE KARSIS ENGINE READY")
+        return 0
+    }
+    _ = io.println("  RESULT: CHECK FAILED")
+    return 1
+}

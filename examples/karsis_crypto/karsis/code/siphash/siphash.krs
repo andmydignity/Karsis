@@ -1,0 +1,139 @@
+package siphash
+
+import ct
+
+// ============================================================================
+// SipHash-2-4 Constant-Time Keyed PRF / MAC (Pure .krs)
+// Official reference vector:
+//   key = 00 01 02 ... 0f
+//   msg = 00 01 02 ... 0e (15 bytes)
+//   tag = 0xa129ca6149be45e5 (little-endian: e5 45 be 49 61 ca 29 a1)
+// ============================================================================
+
+private secret ui64 loadLE64(immut view[secret ui8] b, size_t off) {
+    require: off <= 128
+    secret ui64 acc = 0
+    for i := range 0..7 {
+        if i >= 0 && i < 8 {
+            size_t idx = off + size_t(i)
+            if idx < b.len {
+                secret ui64 byteW = ui64(b[idx])
+                ui8 shift = ui8(i) * 8
+                acc = ct.or(acc, ct.shl(byteW, shift))
+            }
+        }
+    }
+    return acc
+}
+
+private (secret ui64 r0, secret ui64 r1, secret ui64 r2, secret ui64 r3) sipRound(secret ui64 v0, secret ui64 v1, secret ui64 v2, secret ui64 v3) {
+    v0 = ct.wrapAdd(v0, v1)
+    v1 = ct.rotl(v1, 13)
+    v1 = ct.xor(v1, v0)
+    v0 = ct.rotl(v0, 32)
+
+    v2 = ct.wrapAdd(v2, v3)
+    v3 = ct.rotl(v3, 16)
+    v3 = ct.xor(v3, v2)
+
+    v0 = ct.wrapAdd(v0, v3)
+    v3 = ct.rotl(v3, 21)
+    v3 = ct.xor(v3, v0)
+
+    v2 = ct.wrapAdd(v2, v1)
+    v1 = ct.rotl(v1, 17)
+    v1 = ct.xor(v1, v2)
+    v2 = ct.rotl(v2, 32)
+
+    return {v0, v1, v2, v3}
+}
+
+public ui64 mac(immut view[ui8] key, immut view[ui8] msg) {
+    require: key.len >= 16, msg.len <= 1024
+    [16](secret ui8) sk = [16](secret ui8){}
+    for i := range 0..15 {
+        if i >= 0 && i < 16 {
+            size_t idx = size_t(i)
+            if idx < key.len {
+                sk[idx] = secret(key[idx])
+            }
+        }
+    }
+
+    secret ui64 k0 = loadLE64(sk[0:16], 0)
+    secret ui64 k1 = loadLE64(sk[0:16], 8)
+
+    secret ui64 v0 = ct.xor(k0, 0x736f6d6570736575)
+    secret ui64 v1 = ct.xor(k1, 0x646f72616e646f6d)
+    secret ui64 v2 = ct.xor(k0, 0x6c7967656e657261)
+    secret ui64 v3 = ct.xor(k1, 0x7465646279746573)
+
+    size_t n = msg.len
+    size_t fullBlocks = n / 8
+
+    // Full 8-byte blocks (up to 128 blocks = 1024 bytes)
+    for b := range 0..127 {
+        if b >= 0 && b < 128 {
+            size_t bi = size_t(b)
+            if bi < fullBlocks {
+                size_t off = bi * 8
+                [8](secret ui8) blk = [8](secret ui8){}
+                for j := range 0..7 {
+                    if j >= 0 && j < 8 {
+                        size_t pos = off + size_t(j)
+                        if pos < msg.len {
+                            blk[size_t(j)] = secret(msg[pos])
+                        }
+                    }
+                }
+                secret ui64 m = loadLE64(blk[0:8], 0)
+                v3 = ct.xor(v3, m)
+                v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+                v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+                v0 = ct.xor(v0, m)
+                ct.wipe(blk[0:8])
+            }
+        }
+    }
+
+    // Final partial block with message length byte in high 8 bits
+    size_t tailOff = fullBlocks * 8
+    size_t rem = n % 8
+    secret ui64 last = ct.shl(secret(ui64(n)), 56)
+    for j := range 0..6 {
+        if j >= 0 && j < 7 {
+            size_t jj = size_t(j)
+            size_t idx = tailOff + jj
+            if jj < rem && idx < msg.len && idx < 1024 {
+                secret ui64 byteW = ui64(secret(msg[idx]))
+                ui8 shift = ui8(j) * 8
+                last = ct.or(last, ct.shl(byteW, shift))
+            }
+        }
+    }
+
+    v3 = ct.xor(v3, last)
+    v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+    v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+    v0 = ct.xor(v0, last)
+
+    // Finalization (4 rounds)
+    v2 = ct.xor(v2, 0xff)
+    v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+    v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+    v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+    v0, v1, v2, v3 = sipRound(v0, v1, v2, v3)
+
+    secret ui64 tag = ct.xor(ct.xor(v0, v1), ct.xor(v2, v3))
+    ct.wipe(sk[0:16])
+    return declassify(tag)
+}
+
+public bool verify(immut view[ui8] key, immut view[ui8] msg, ui64 expected) {
+    require: key.len >= 16, msg.len <= 1024
+    ui64 actual = mac(key, msg)
+    [1](secret ui64) a = [1](secret ui64){secret(actual)}
+    [1](secret ui64) b = [1](secret ui64){secret(expected)}
+    secret bool eq = ct.eq(a[0:1], b[0:1])
+    return declassify(eq)
+}

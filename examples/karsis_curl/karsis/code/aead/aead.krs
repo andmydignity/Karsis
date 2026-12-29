@@ -1,0 +1,153 @@
+package aead
+
+import ct
+import chacha20
+import poly1305
+
+// ============================================================================
+// RFC 8439 AEAD_CHACHA20_POLY1305 (Seal & Open with Constant-Time Tag Check)
+// ============================================================================
+
+public const size_t AEAD_KEY_LEN   = 32
+public const size_t AEAD_NONCE_LEN = 12
+public const size_t AEAD_TAG_LEN   = 16
+
+void writeLe64(view[secret ui8] dst, size_t off, ui64 v) {
+    if off >= 65536 || off + 7 >= dst.len {
+        return
+    }
+    secret ui64 sv = secret(v)
+    for i := range 0..7 {
+        size_t idx = off + size_t(i)
+        if idx < dst.len {
+            dst[idx] = ct.trunc[ui8](ct.shr(sv, ui8(i * 8)))
+        }
+    }
+}
+
+void computeTag(
+    immut view[ui8] key,
+    immut view[ui8] nonce,
+    immut view[ui8] aad,
+    immut view[ui8] ciphertext,
+    view[secret ui8] tagOut,
+) {
+    require: {
+        key.len == 32
+        nonce.len == 12
+        tagOut.len == 16
+    }
+    // Derive 32-byte Poly1305 one-time key using ChaCha20 block counter 0
+    [32]ui8 zeros = [32]ui8{}
+    [32]ui8 otkPub = [32]ui8{}
+    chacha20.xorStream(key, 0, nonce, zeros[0:32], otkPub[0:32])
+    [32](secret ui8) otk = [32](secret ui8){}
+    for i := range 0..31 {
+        size_t ii = size_t(i)
+        otk[ii] = secret(otkPub[ii])
+    }
+
+    // Build RFC 8439 MAC input: aad || pad16 || ct || pad16 || le64(|aad|) || le64(|ct|)
+    // Sized for full 16KB TLS 1.3 records (RFC 8446 Section 5.1)
+    [17408](secret ui8) macBuf = [17408](secret ui8){}
+    size_t pos = 0
+    for i := range 0..1023 {
+        size_t ii = size_t(i)
+        if ii >= aad.len || pos >= 17408 {
+            break
+        }
+        macBuf[pos] = secret(aad[ii])
+        pos = pos + 1
+    }
+    size_t remA = aad.len % 16
+    if remA != 0 {
+        size_t padA = 16 - remA
+        for i := range 0..15 {
+            if size_t(i) >= padA || pos >= 17408 { break }
+            macBuf[pos] = 0
+            pos = pos + 1
+        }
+    }
+    for i := range 0..16999 {
+        size_t ii = size_t(i)
+        if ii >= ciphertext.len || pos >= 17408 {
+            break
+        }
+        macBuf[pos] = secret(ciphertext[ii])
+        pos = pos + 1
+    }
+    size_t remC = ciphertext.len % 16
+    if remC != 0 {
+        size_t padC = 16 - remC
+        for i := range 0..15 {
+            if size_t(i) >= padC || pos >= 17408 { break }
+            macBuf[pos] = 0
+            pos = pos + 1
+        }
+    }
+    if pos <= 17392 {
+        writeLe64(macBuf[0:17408], pos, ui64(aad.len))
+        writeLe64(macBuf[0:17408], pos + 8, ui64(ciphertext.len))
+        pos = pos + 16
+    }
+    if pos <= 17408 {
+        poly1305.mac(otk[0:32], macBuf[0:pos], tagOut)
+    }
+    ct.wipe(otk[0:32])
+    ct.wipe(macBuf[0:17408])
+}
+
+public void seal(
+    immut view[ui8] key,
+    immut view[ui8] nonce,
+    immut view[ui8] aad,
+    immut view[ui8] plaintext,
+    view[ui8] ciphertext,
+    view[ui8] tagOut,
+) {
+    require: {
+        key.len == 32
+        nonce.len == 12
+        tagOut.len == 16
+    }
+    if ciphertext.len == plaintext.len {
+        chacha20.xorStream(key, 1, nonce, plaintext, ciphertext)
+    }
+    [16](secret ui8) secTag = [16](secret ui8){}
+    computeTag(key, nonce, aad, ciphertext, secTag[0:16])
+    ct.declassifySlice(tagOut, secTag[0:16])
+    ct.wipe(secTag[0:16])
+}
+
+// Constant-time authenticated decryption: returns true iff tag verifies!
+public bool open(
+    immut view[ui8] key,
+    immut view[ui8] nonce,
+    immut view[ui8] aad,
+    immut view[ui8] ciphertext,
+    immut view[ui8] tag,
+    view[ui8] plaintext,
+) {
+    require: {
+        key.len == 32
+        nonce.len == 12
+        tag.len == 16
+    }
+    [16](secret ui8) expectedTag = [16](secret ui8){}
+    computeTag(key, nonce, aad, ciphertext, expectedTag[0:16])
+    [16](secret ui8) recvTag = [16](secret ui8){}
+    for i := range 0..15 {
+        size_t ii = size_t(i)
+        recvTag[ii] = secret(tag[ii])
+    }
+    bool ok = declassify(ct.eq(expectedTag[0:16], recvTag[0:16]))
+    ct.wipe(expectedTag[0:16])
+    ct.wipe(recvTag[0:16])
+    if !ok {
+        return false
+    }
+    if plaintext.len == ciphertext.len {
+        chacha20.xorStream(key, 1, nonce, ciphertext, plaintext)
+    }
+    return true
+}

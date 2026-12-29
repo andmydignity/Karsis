@@ -1,0 +1,194 @@
+package movegen
+
+import board
+
+// ============================================================================
+// Pure bitset[64] Attack Generation (Leapers + Sliding Rays)
+// ============================================================================
+
+public bitset[64] pawnAttacksBB(ui8 color, ui8 sq) {
+    require: {
+        color < 2
+        sq < 64
+    }
+    bitset[64] b = board.singleBit(sq)
+    if color == board.WHITE {
+        return board.shiftNW(b) | board.shiftNE(b)
+    }
+    return board.shiftSW(b) | board.shiftSE(b)
+}
+
+public bitset[64] knightAttacks(ui8 sq) {
+    require: {
+        sq < 64
+    }
+    bitset[64] b = board.singleBit(sq)
+    bitset[64] l1 = (b & board.NOT_FILE_A) >> 1
+    bitset[64] l2 = (b & board.NOT_FILE_AB) >> 2
+    bitset[64] r1 = (b & board.NOT_FILE_H) << 1
+    bitset[64] r2 = (b & board.NOT_FILE_GH) << 2
+    bitset[64] h1 = l1 | r1
+    bitset[64] h2 = l2 | r2
+    return (h1 << 16) | (h1 >> 16) | (h2 << 8) | (h2 >> 8)
+}
+
+public bitset[64] kingAttacks(ui8 sq) {
+    require: {
+        sq < 64
+    }
+    bitset[64] b = board.singleBit(sq)
+    bitset[64] atk = board.shiftE(b) | board.shiftW(b)
+    bitset[64] line = b | atk
+    atk = atk | board.shiftN(line) | board.shiftS(line)
+    return atk
+}
+
+// Classical ray-sliding attacks in bitset[64] (fast, zero-memory, 100% VRA-proved)
+public bitset[64] bishopAttacks(ui8 sq, bitset[64] occ) {
+    require: {
+        sq < 64
+    }
+    bitset[64] attacks = board.ZERO_BB
+    bitset[64] start = board.singleBit(sq)
+
+    // NE
+    bitset[64] cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftNE(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    // NW
+    cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftNW(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    // SE
+    cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftSE(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    // SW
+    cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftSW(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    return attacks
+}
+
+public bitset[64] rookAttacks(ui8 sq, bitset[64] occ) {
+    require: {
+        sq < 64
+    }
+    bitset[64] attacks = board.ZERO_BB
+    bitset[64] start = board.singleBit(sq)
+
+    // N
+    bitset[64] cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftN(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    // S
+    cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftS(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    // E
+    cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftE(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    // W
+    cur = start
+    for step := range 0..6 {
+        _ = step
+        cur = board.shiftW(cur)
+        if cur == board.ZERO_BB { break }
+        attacks = attacks | cur
+        if (cur & occ) != board.ZERO_BB { break }
+    }
+    return attacks
+}
+
+public bitset[64] queenAttacks(ui8 sq, bitset[64] occ) {
+    require: {
+        sq < 64
+    }
+    return bishopAttacks(sq, occ) | rookAttacks(sq, occ)
+}
+
+// Returns true if square `sq` is attacked by any piece of `byColor`
+public bool isSquareAttacked(immut board.Board* b, ui8 sq, ui8 byColor) {
+    require: {
+        sq < 64
+        byColor < 2
+    }
+    size_t c = size_t(byColor)
+    ui8 pawnDefColor = board.oppColor(byColor)
+    if pawnDefColor >= 2 {
+        return false
+    }
+    if (pawnAttacksBB(pawnDefColor, sq) & b.pieces[c][size_t(board.PAWN)]) != board.ZERO_BB {
+        return true
+    }
+    if (knightAttacks(sq) & b.pieces[c][size_t(board.KNIGHT)]) != board.ZERO_BB {
+        return true
+    }
+    if (kingAttacks(sq) & b.pieces[c][size_t(board.KING)]) != board.ZERO_BB {
+        return true
+    }
+    bitset[64] bq = b.pieces[c][size_t(board.BISHOP)] | b.pieces[c][size_t(board.QUEEN)]
+    if bq != board.ZERO_BB {
+        if (bishopAttacks(sq, b.allOcc) & bq) != board.ZERO_BB {
+            return true
+        }
+    }
+    bitset[64] rq = b.pieces[c][size_t(board.ROOK)] | b.pieces[c][size_t(board.QUEEN)]
+    if rq != board.ZERO_BB {
+        if (rookAttacks(sq, b.allOcc) & rq) != board.ZERO_BB {
+            return true
+        }
+    }
+    return false
+}
+
+public bool inCheck(immut board.Board* b, ui8 color) {
+    require: {
+        color < 2
+    }
+    ui8 kSq = board.kingSquare(b, color)
+    if kSq >= 64 {
+        return false
+    }
+    ui8 opp = board.oppColor(color)
+    if opp >= 2 {
+        return false
+    }
+    return isSquareAttacked(b, kSq, opp)
+}

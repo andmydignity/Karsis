@@ -1,0 +1,64 @@
+package vault
+
+import ct
+
+// ============================================================================
+// Constant-Time Bytecode Seal (<ct>, secret ui64, declassify)
+// Cryptographically authenticates a compiled shader program BEFORE the VM
+// is permitted to execute it. Zero secret-dependent branches or indices.
+// ============================================================================
+
+public enum SealStatus {
+    AUTHENTIC = 0,
+    TAMPERED = 1,
+}
+
+private secret ui64 mixWord(secret ui64 state, secret ui64 word, secret ui64 roundConst) {
+    secret ui64 x = ct.xor(state, word)
+    secret ui64 a = ct.wrapAdd(x, roundConst)
+    secret ui64 r = ct.rotl(a, 17)
+    secret ui64 m = ct.wrapMul(r, 0x9e3779b97f4a7c15)
+    return ct.xor(m, ct.shr(m, 29))
+}
+
+public ui64 signBytecode(immut view[int] ops, int progLen, ui64 keyLo, ui64 keyHi) {
+    require: 0 <= progLen <= 64
+    secret ui64 s0 = ct.xor(secret(keyLo), 0x736f6d6570736575)
+    secret ui64 s1 = ct.xor(secret(keyHi), 0x646f72616e646f6d)
+
+    for i := range 0..63 {
+        if i >= 0 && i < progLen && size_t(i) < ops.len {
+            int rawOp = ops[size_t(i)]
+            ui64 uOp = 0
+            if rawOp >= 0 {
+                uOp = ui64(rawOp)
+            }
+            secret ui64 w = secret(uOp)
+            s0 = mixWord(s0, w, 0x6c7967656e657261)
+            s1 = mixWord(s1, s0, 0x7465646279746573)
+            secret ui64 swapFlag = ct.and(s0, 1)
+            [1](secret ui64) fa = [1](secret ui64){swapFlag}
+            [1](secret ui64) fb = [1](secret ui64){1}
+            secret bool doSwap = ct.eq(fa[0:1], fb[0:1])
+            ct.cswap(doSwap, &s0, &s1)
+            ct.wipe(fa[0:1])
+            ct.wipe(fb[0:1])
+        }
+    }
+
+    secret ui64 tag = ct.xor(s0, ct.rotl(s1, 13))
+    return declassify(tag)
+}
+
+public SealStatus verifyBytecode(immut view[int] ops, int progLen, ui64 keyLo, ui64 keyHi, ui64 expectedTag) {
+    require: 0 <= progLen <= 64
+    ui64 actual = signBytecode(ops, progLen, keyLo, keyHi)
+    [1](secret ui64) a = [1](secret ui64){secret(actual)}
+    [1](secret ui64) b = [1](secret ui64){secret(expectedTag)}
+    secret bool ok = ct.eq(a[0:1], b[0:1])
+    bool match = declassify(ok)
+    if match {
+        return SealStatus.AUTHENTIC
+    }
+    return SealStatus.TAMPERED
+}

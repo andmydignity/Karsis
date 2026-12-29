@@ -1,0 +1,451 @@
+package x25519
+
+import ct
+
+// ============================================================================
+// RFC 7748 X25519 (Curve25519 ECDH) — Pure Constant-Time Karsis
+// Field elements mod p = 2^255 - 19 stored as 5x51-bit limbs in secret ui64.
+// Uses exact 64x64->128-bit widening multiplication via ct.wideningMul[ui64]!
+// Zero secret-dependent branches; Montgomery ladder uses ct.cswap.
+// ============================================================================
+
+public const size_t X25519_KEY_LEN = 32
+
+const ui64 MASK51 = 0x7FFFFFFFFFFFF
+const ui64 TWO_P0 = 0xFFFFFFFFFFFDA // 2 * (2^51 - 19)
+const ui64 TWO_P1 = 0xFFFFFFFFFFFFE // 2 * (2^51 - 1)
+const ui64 P0     = 0x7FFFFFFFFFFFED // 2^51 - 19
+const ui64 P1     = 0x7FFFFFFFFFFFFF // 2^51 - 1
+
+// 128-bit unsigned accumulator helper using ct.addCarry / ct.shr / ct.shl
+(secret ui64 lo, secret ui64 hi) add128(secret ui64 aLo, secret ui64 aHi, secret ui64 bLo, secret ui64 bHi) {
+    sumLo, c := ct.addCarry(aLo, bLo, false)
+    sumHi, _ := ct.addCarry(aHi, bHi, c)
+    return {sumLo, sumHi}
+}
+
+(secret ui64 lo, secret ui64 hi) mulAdd128(secret ui64 aLo, secret ui64 aHi, secret ui64 x, secret ui64 y) {
+    pLo, pHi := ct.wideningMul(x, y)
+    sLo, sHi := add128(aLo, aHi, pLo, pHi)
+    return {sLo, sHi}
+}
+
+// Shift 128-bit value right by 51 bits (returns lower 64 bits of shifted value)
+secret ui64 shr51(secret ui64 lo, secret ui64 hi) {
+    return ct.or(ct.shr(lo, 51), ct.shl(hi, 13))
+}
+
+void feZero(view[secret ui64] out) {
+    require: { out.len == 5 }
+    out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0
+}
+
+void feOne(view[secret ui64] out) {
+    require: { out.len == 5 }
+    out[0] = 1; out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0
+}
+
+void feCopy(view[secret ui64] dst, immut view[secret ui64] src) {
+    require: { dst.len == 5, src.len == 5 }
+    dst[0] = src[0]; dst[1] = src[1]; dst[2] = src[2]; dst[3] = src[3]; dst[4] = src[4]
+}
+
+void feAdd(view[secret ui64] out, immut view[secret ui64] a, immut view[secret ui64] b) {
+    require: { out.len == 5, a.len == 5, b.len == 5 }
+    out[0] = ct.wrapAdd(a[0], b[0])
+    out[1] = ct.wrapAdd(a[1], b[1])
+    out[2] = ct.wrapAdd(a[2], b[2])
+    out[3] = ct.wrapAdd(a[3], b[3])
+    out[4] = ct.wrapAdd(a[4], b[4])
+}
+
+// Unsigned subtraction: out = (a + 2p) - b (always non-negative for reduced inputs)
+void feSub(view[secret ui64] out, immut view[secret ui64] a, immut view[secret ui64] b) {
+    require: { out.len == 5, a.len == 5, b.len == 5 }
+    secret ui64 t0 = ct.wrapSub(ct.wrapAdd(a[0], secret(TWO_P0)), b[0])
+    secret ui64 t1 = ct.wrapSub(ct.wrapAdd(a[1], secret(TWO_P1)), b[1])
+    secret ui64 t2 = ct.wrapSub(ct.wrapAdd(a[2], secret(TWO_P1)), b[2])
+    secret ui64 t3 = ct.wrapSub(ct.wrapAdd(a[3], secret(TWO_P1)), b[3])
+    secret ui64 t4 = ct.wrapSub(ct.wrapAdd(a[4], secret(TWO_P1)), b[4])
+    // Carry propagate once to keep limbs small
+    secret ui64 c = ct.shr(t0, 51); out[0] = ct.and(t0, secret(MASK51))
+    t1 = ct.wrapAdd(t1, c); c = ct.shr(t1, 51); out[1] = ct.and(t1, secret(MASK51))
+    t2 = ct.wrapAdd(t2, c); c = ct.shr(t2, 51); out[2] = ct.and(t2, secret(MASK51))
+    t3 = ct.wrapAdd(t3, c); c = ct.shr(t3, 51); out[3] = ct.and(t3, secret(MASK51))
+    t4 = ct.wrapAdd(t4, c); c = ct.shr(t4, 51); out[4] = ct.and(t4, secret(MASK51))
+    out[0] = ct.wrapAdd(out[0], ct.wrapMul(c, secret(ui64(19))))
+}
+
+void feMul(view[secret ui64] out, immut view[secret ui64] a, immut view[secret ui64] b) {
+    require: { out.len == 5, a.len == 5, b.len == 5 }
+    secret ui64 a0 = a[0]; secret ui64 a1 = a[1]; secret ui64 a2 = a[2]; secret ui64 a3 = a[3]; secret ui64 a4 = a[4]
+    secret ui64 b0 = b[0]; secret ui64 b1 = b[1]; secret ui64 b2 = b[2]; secret ui64 b3 = b[3]; secret ui64 b4 = b[4]
+
+    secret ui64 b1_19 = ct.wrapMul(b1, secret(ui64(19)))
+    secret ui64 b2_19 = ct.wrapMul(b2, secret(ui64(19)))
+    secret ui64 b3_19 = ct.wrapMul(b3, secret(ui64(19)))
+    secret ui64 b4_19 = ct.wrapMul(b4, secret(ui64(19)))
+
+    secret ui64 t0L = 0; secret ui64 t0H = 0
+    t0L, t0H = mulAdd128(t0L, t0H, a0, b0)
+    t0L, t0H = mulAdd128(t0L, t0H, a1, b4_19)
+    t0L, t0H = mulAdd128(t0L, t0H, a2, b3_19)
+    t0L, t0H = mulAdd128(t0L, t0H, a3, b2_19)
+    t0L, t0H = mulAdd128(t0L, t0H, a4, b1_19)
+
+    secret ui64 t1L = 0; secret ui64 t1H = 0
+    t1L, t1H = mulAdd128(t1L, t1H, a0, b1)
+    t1L, t1H = mulAdd128(t1L, t1H, a1, b0)
+    t1L, t1H = mulAdd128(t1L, t1H, a2, b4_19)
+    t1L, t1H = mulAdd128(t1L, t1H, a3, b3_19)
+    t1L, t1H = mulAdd128(t1L, t1H, a4, b2_19)
+
+    secret ui64 t2L = 0; secret ui64 t2H = 0
+    t2L, t2H = mulAdd128(t2L, t2H, a0, b2)
+    t2L, t2H = mulAdd128(t2L, t2H, a1, b1)
+    t2L, t2H = mulAdd128(t2L, t2H, a2, b0)
+    t2L, t2H = mulAdd128(t2L, t2H, a3, b4_19)
+    t2L, t2H = mulAdd128(t2L, t2H, a4, b3_19)
+
+    secret ui64 t3L = 0; secret ui64 t3H = 0
+    t3L, t3H = mulAdd128(t3L, t3H, a0, b3)
+    t3L, t3H = mulAdd128(t3L, t3H, a1, b2)
+    t3L, t3H = mulAdd128(t3L, t3H, a2, b1)
+    t3L, t3H = mulAdd128(t3L, t3H, a3, b0)
+    t3L, t3H = mulAdd128(t3L, t3H, a4, b4_19)
+
+    secret ui64 t4L = 0; secret ui64 t4H = 0
+    t4L, t4H = mulAdd128(t4L, t4H, a0, b4)
+    t4L, t4H = mulAdd128(t4L, t4H, a1, b3)
+    t4L, t4H = mulAdd128(t4L, t4H, a2, b2)
+    t4L, t4H = mulAdd128(t4L, t4H, a3, b1)
+    t4L, t4H = mulAdd128(t4L, t4H, a4, b0)
+
+    // Carry chain (51-bit limbs)
+    secret ui64 r0 = ct.and(t0L, secret(MASK51))
+    secret ui64 c = shr51(t0L, t0H)
+    t1L, t1H = add128(t1L, t1H, c, 0)
+    secret ui64 r1 = ct.and(t1L, secret(MASK51))
+    c = shr51(t1L, t1H)
+    t2L, t2H = add128(t2L, t2H, c, 0)
+    secret ui64 r2 = ct.and(t2L, secret(MASK51))
+    c = shr51(t2L, t2H)
+    t3L, t3H = add128(t3L, t3H, c, 0)
+    secret ui64 r3 = ct.and(t3L, secret(MASK51))
+    c = shr51(t3L, t3H)
+    t4L, t4H = add128(t4L, t4H, c, 0)
+    secret ui64 r4 = ct.and(t4L, secret(MASK51))
+    c = shr51(t4L, t4H)
+
+    r0 = ct.wrapAdd(r0, ct.wrapMul(c, secret(ui64(19))))
+    c = ct.shr(r0, 51)
+    r0 = ct.and(r0, secret(MASK51))
+    r1 = ct.wrapAdd(r1, c)
+    c = ct.shr(r1, 51)
+    r1 = ct.and(r1, secret(MASK51))
+    r2 = ct.wrapAdd(r2, c)
+
+    out[0] = r0; out[1] = r1; out[2] = r2; out[3] = r3; out[4] = r4
+}
+
+void feMulA24(view[secret ui64] out, immut view[secret ui64] a) {
+    require: { out.len == 5, a.len == 5 }
+    secret ui64 a24 = secret(ui64(121665))
+    secret ui64 t0 = ct.wrapMul(a[0], a24)
+    secret ui64 t1 = ct.wrapMul(a[1], a24)
+    secret ui64 t2 = ct.wrapMul(a[2], a24)
+    secret ui64 t3 = ct.wrapMul(a[3], a24)
+    secret ui64 t4 = ct.wrapMul(a[4], a24)
+    // wait: a[i] < 2^52 * 121665 could exceed 64 bits -> use wideningMul!
+    secret ui64 l0 = 0; secret ui64 h0 = 0; l0, h0 = ct.wideningMul(a[0], a24)
+    secret ui64 l1 = 0; secret ui64 h1 = 0; l1, h1 = ct.wideningMul(a[1], a24)
+    secret ui64 l2 = 0; secret ui64 h2 = 0; l2, h2 = ct.wideningMul(a[2], a24)
+    secret ui64 l3 = 0; secret ui64 h3 = 0; l3, h3 = ct.wideningMul(a[3], a24)
+    secret ui64 l4 = 0; secret ui64 h4 = 0; l4, h4 = ct.wideningMul(a[4], a24)
+    _ = t0; _ = t1; _ = t2; _ = t3; _ = t4
+
+    secret ui64 r0 = ct.and(l0, secret(MASK51))
+    secret ui64 c = shr51(l0, h0)
+    l1, h1 = add128(l1, h1, c, 0)
+    secret ui64 r1 = ct.and(l1, secret(MASK51))
+    c = shr51(l1, h1)
+    l2, h2 = add128(l2, h2, c, 0)
+    secret ui64 r2 = ct.and(l2, secret(MASK51))
+    c = shr51(l2, h2)
+    l3, h3 = add128(l3, h3, c, 0)
+    secret ui64 r3 = ct.and(l3, secret(MASK51))
+    c = shr51(l3, h3)
+    l4, h4 = add128(l4, h4, c, 0)
+    secret ui64 r4 = ct.and(l4, secret(MASK51))
+    c = shr51(l4, h4)
+
+    r0 = ct.wrapAdd(r0, ct.wrapMul(c, secret(ui64(19))))
+    c = ct.shr(r0, 51)
+    r0 = ct.and(r0, secret(MASK51))
+    r1 = ct.wrapAdd(r1, c)
+    out[0] = r0; out[1] = r1; out[2] = r2; out[3] = r3; out[4] = r4
+}
+
+void feSq(view[secret ui64] out, immut view[secret ui64] a) {
+    require: { out.len == 5, a.len == 5 }
+    [5](secret ui64) tmp = [5](secret ui64){}
+    feCopy(tmp[0:5], a)
+    feMul(out, tmp[0:5], tmp[0:5])
+}
+
+void feSqN(view[secret ui64] out, immut view[secret ui64] a, ui32 n) {
+    require: { out.len == 5, a.len == 5, n >= 1, n <= 255 }
+    [5](secret ui64) t = [5](secret ui64){}
+    [5](secret ui64) next = [5](secret ui64){}
+    feCopy(t[0:5], a)
+    for i := range 0..254 {
+        if ui32(i) >= n {
+            break
+        }
+        feSq(next[0:5], t[0:5])
+        feCopy(t[0:5], next[0:5])
+    }
+    feCopy(out, t[0:5])
+}
+
+void feMulSelf(view[secret ui64] dst, immut view[secret ui64] b) {
+    require: { dst.len == 5, b.len == 5 }
+    [5](secret ui64) tmp = [5](secret ui64){}
+    feCopy(tmp[0:5], dst)
+    feMul(dst, tmp[0:5], b)
+}
+
+void feSqSelf(view[secret ui64] dst) {
+    require: { dst.len == 5 }
+    [5](secret ui64) tmp = [5](secret ui64){}
+    feCopy(tmp[0:5], dst)
+    feMul(dst, tmp[0:5], tmp[0:5])
+}
+
+void feSqNSelf(view[secret ui64] dst, ui32 n) {
+    require: { dst.len == 5, n >= 1, n <= 255 }
+    [5](secret ui64) tmp = [5](secret ui64){}
+    feCopy(tmp[0:5], dst)
+    feSqN(dst, tmp[0:5], n)
+}
+
+// Multiplicative inverse: z^(p - 2) = z^(2^255 - 21) mod p
+void feInv(view[secret ui64] out, immut view[secret ui64] z) {
+    require: { out.len == 5, z.len == 5 }
+    [5](secret ui64) t0 = [5](secret ui64){}
+    [5](secret ui64) t1 = [5](secret ui64){}
+    [5](secret ui64) t2 = [5](secret ui64){}
+    [5](secret ui64) t3 = [5](secret ui64){}
+
+    feSq(t0[0:5], z)              // z^2
+    feSq(t1[0:5], t0[0:5])        // z^4
+    feSqSelf(t1[0:5])             // z^8
+    feMulSelf(t1[0:5], z)         // z^9
+    feMulSelf(t0[0:5], t1[0:5])   // z^11
+    feSq(t2[0:5], t0[0:5])        // z^22
+    feMulSelf(t1[0:5], t2[0:5])   // z^(2^5 - 1)
+    feSqN(t2[0:5], t1[0:5], 5)
+    feMulSelf(t1[0:5], t2[0:5])   // z^(2^10 - 1)
+    feSqN(t2[0:5], t1[0:5], 10)
+    feMulSelf(t2[0:5], t1[0:5])   // z^(2^20 - 1)
+    feSqN(t3[0:5], t2[0:5], 20)
+    feMulSelf(t2[0:5], t3[0:5])   // z^(2^40 - 1)
+    feSqNSelf(t2[0:5], 10)
+    feMulSelf(t1[0:5], t2[0:5])   // z^(2^50 - 1)
+    feSqN(t2[0:5], t1[0:5], 50)
+    feMulSelf(t2[0:5], t1[0:5])   // z^(2^100 - 1)
+    feSqN(t3[0:5], t2[0:5], 100)
+    feMulSelf(t2[0:5], t3[0:5])   // z^(2^200 - 1)
+    feSqNSelf(t2[0:5], 50)
+    feMulSelf(t1[0:5], t2[0:5])   // z^(2^250 - 1)
+    feSqNSelf(t1[0:5], 5)
+    feMul(out, t1[0:5], t0[0:5])  // z^(2^255 - 21)
+}
+
+secret ui64 loadLe64(immut view[secret ui8] b, size_t off) {
+    if off >= 65536 || off + 7 >= b.len {
+        return 0
+    }
+    secret ui64 acc = 0
+    for i := range 0..7 {
+        size_t idx = off + size_t(i)
+        if idx < b.len {
+            acc = ct.or(acc, ct.shl(ui64(b[idx]), ui8(i * 8)))
+        }
+    }
+    return acc
+}
+
+void feFromBytes(view[secret ui64] out, immut view[secret ui8] s) {
+    require: { out.len == 5, s.len == 32 }
+    secret ui64 w0 = loadLe64(s, 0)
+    secret ui64 w1 = loadLe64(s, 8)
+    secret ui64 w2 = loadLe64(s, 16)
+    secret ui64 w3 = loadLe64(s, 24)
+    out[0] = ct.and(w0, secret(MASK51))
+    out[1] = ct.and(ct.or(ct.shr(w0, 51), ct.shl(w1, 13)), secret(MASK51))
+    out[2] = ct.and(ct.or(ct.shr(w1, 38), ct.shl(w2, 26)), secret(MASK51))
+    out[3] = ct.and(ct.or(ct.shr(w2, 25), ct.shl(w3, 39)), secret(MASK51))
+    out[4] = ct.and(ct.shr(w3, 12), secret(MASK51)) // masks top bit 255 per RFC 7748!
+}
+
+void feToBytes(view[secret ui8] out, immut view[secret ui64] h) {
+    require: { out.len == 32, h.len == 5 }
+    secret ui64 t0 = h[0]; secret ui64 t1 = h[1]; secret ui64 t2 = h[2]; secret ui64 t3 = h[3]; secret ui64 t4 = h[4]
+
+    // Full carry reduction
+    secret ui64 c = ct.shr(t1, 51); t1 = ct.and(t1, secret(MASK51))
+    t2 = ct.wrapAdd(t2, c); c = ct.shr(t2, 51); t2 = ct.and(t2, secret(MASK51))
+    t3 = ct.wrapAdd(t3, c); c = ct.shr(t3, 51); t3 = ct.and(t3, secret(MASK51))
+    t4 = ct.wrapAdd(t4, c); c = ct.shr(t4, 51); t4 = ct.and(t4, secret(MASK51))
+    t0 = ct.wrapAdd(t0, ct.wrapMul(c, secret(ui64(19))))
+    c = ct.shr(t0, 51); t0 = ct.and(t0, secret(MASK51))
+    t1 = ct.wrapAdd(t1, c)
+
+    // Constant-time conditional subtract of p = 2^255 - 19: compute q = t + 19 - 2^255
+    secret ui64 q0 = ct.wrapAdd(t0, secret(ui64(19)))
+    c = ct.shr(q0, 51); q0 = ct.and(q0, secret(MASK51))
+    secret ui64 q1 = ct.wrapAdd(t1, c); c = ct.shr(q1, 51); q1 = ct.and(q1, secret(MASK51))
+    secret ui64 q2 = ct.wrapAdd(t2, c); c = ct.shr(q2, 51); q2 = ct.and(q2, secret(MASK51))
+    secret ui64 q3 = ct.wrapAdd(t3, c); c = ct.shr(q3, 51); q3 = ct.and(q3, secret(MASK51))
+    secret ui64 q4 = ct.wrapAdd(t4, c); c = ct.shr(q4, 51); q4 = ct.and(q4, secret(MASK51))
+
+    // If c == 1 (t >= p), select q; else keep t
+    [1](secret ui64) cArr = [1](secret ui64){c}
+    [1](secret ui64) oneArr = [1](secret ui64){1}
+    secret bool useQ = ct.eq(cArr[0:1], oneArr[0:1])
+    t0 = ct.select(useQ, q0, t0)
+    t1 = ct.select(useQ, q1, t1)
+    t2 = ct.select(useQ, q2, t2)
+    t3 = ct.select(useQ, q3, t3)
+    t4 = ct.select(useQ, q4, t4)
+
+    // Pack 5x51-bit limbs into 4x64-bit little-endian words
+    secret ui64 w0 = ct.or(t0, ct.shl(t1, 51))
+    secret ui64 w1 = ct.or(ct.shr(t1, 13), ct.shl(t2, 38))
+    secret ui64 w2 = ct.or(ct.shr(t2, 26), ct.shl(t3, 25))
+    secret ui64 w3 = ct.or(ct.shr(t3, 39), ct.shl(t4, 12))
+
+    for i := range 0..7 {
+        size_t ii = size_t(i)
+        ui8 sh = ui8(i * 8)
+        out[ii]      = ct.trunc[ui8](ct.shr(w0, sh))
+        out[8 + ii]  = ct.trunc[ui8](ct.shr(w1, sh))
+        out[16 + ii] = ct.trunc[ui8](ct.shr(w2, sh))
+        out[24 + ii] = ct.trunc[ui8](ct.shr(w3, sh))
+    }
+}
+
+void feCswap(secret bool swap, view[secret ui64] a, view[secret ui64] b) {
+    require: { a.len == 5, b.len == 5 }
+    for i := range 0..4 {
+        size_t ii = size_t(i)
+        secret ui64 ta = a[ii]
+        secret ui64 tb = b[ii]
+        ct.cswap(swap, &ta, &tb)
+        a[ii] = ta
+        b[ii] = tb
+    }
+}
+
+// RFC 7748 constant-time scalar multiplication: out = scalar * u_coord
+public void scalarmult(view[secret ui8] out, immut view[secret ui8] scalarIn, immut view[secret ui8] pointIn) {
+    require: {
+        out.len == 32
+        scalarIn.len == 32
+        pointIn.len == 32
+    }
+    // Clamp scalar per RFC 7748 Section 5
+    [32](secret ui8) k = [32](secret ui8){}
+    for i := range 0..31 {
+        size_t ii = size_t(i)
+        k[ii] = scalarIn[ii]
+    }
+    k[0]  = ct.and(k[0], secret(ui8(248)))
+    k[31] = ct.and(k[31], secret(ui8(127)))
+    k[31] = ct.or(k[31], secret(ui8(64)))
+
+    [5](secret ui64) x1 = [5](secret ui64){}
+    [5](secret ui64) x2 = [5](secret ui64){}
+    [5](secret ui64) z2 = [5](secret ui64){}
+    [5](secret ui64) x3 = [5](secret ui64){}
+    [5](secret ui64) z3 = [5](secret ui64){}
+    [5](secret ui64) a  = [5](secret ui64){}
+    [5](secret ui64) aa = [5](secret ui64){}
+    [5](secret ui64) b  = [5](secret ui64){}
+    [5](secret ui64) bb = [5](secret ui64){}
+    [5](secret ui64) e  = [5](secret ui64){}
+    [5](secret ui64) c  = [5](secret ui64){}
+    [5](secret ui64) d  = [5](secret ui64){}
+    [5](secret ui64) da = [5](secret ui64){}
+    [5](secret ui64) cb = [5](secret ui64){}
+    [5](secret ui64) t0 = [5](secret ui64){}
+    [5](secret ui64) t1 = [5](secret ui64){}
+
+    feFromBytes(x1[0:5], pointIn)
+    feOne(x2[0:5])
+    feZero(z2[0:5])
+    feCopy(x3[0:5], x1[0:5])
+    feOne(z3[0:5])
+
+    secret bool swap = false
+
+    // Montgomery ladder: bits 254 down to 0
+    for pos := range 254..0 {
+        size_t byteIdx = size_t(pos / 8)
+        ui8 bitOff = ui8(pos % 8)
+        secret bool kt = false
+        if byteIdx < 32 {
+            secret ui8 bval = ct.and(ct.shr(k[byteIdx], bitOff), secret(ui8(1)))
+            [1](secret ui8) bvArr = [1](secret ui8){bval}
+            [1](secret ui8) one8 = [1](secret ui8){1}
+            kt = ct.eq(bvArr[0:1], one8[0:1])
+        }
+        swap = swap ^ kt
+        feCswap(swap, x2[0:5], x3[0:5])
+        feCswap(swap, z2[0:5], z3[0:5])
+        swap = kt
+
+        feAdd(a[0:5], x2[0:5], z2[0:5])
+        feSq(aa[0:5], a[0:5])
+        feSub(b[0:5], x2[0:5], z2[0:5])
+        feSq(bb[0:5], b[0:5])
+        feSub(e[0:5], aa[0:5], bb[0:5])
+        feAdd(c[0:5], x3[0:5], z3[0:5])
+        feSub(d[0:5], x3[0:5], z3[0:5])
+        feMul(da[0:5], d[0:5], a[0:5])
+        feMul(cb[0:5], c[0:5], b[0:5])
+
+        feAdd(t0[0:5], da[0:5], cb[0:5])
+        feSq(x3[0:5], t0[0:5])
+
+        feSub(t1[0:5], da[0:5], cb[0:5])
+        feSqSelf(t1[0:5])
+        feMul(z3[0:5], x1[0:5], t1[0:5])
+
+        feMul(x2[0:5], aa[0:5], bb[0:5])
+        feMulA24(t0[0:5], e[0:5])
+        feAdd(t1[0:5], aa[0:5], t0[0:5])
+        feMul(z2[0:5], e[0:5], t1[0:5])
+    }
+
+    feCswap(swap, x2[0:5], x3[0:5])
+    feCswap(swap, z2[0:5], z3[0:5])
+
+    feInv(t0[0:5], z2[0:5])
+    feMulSelf(x2[0:5], t0[0:5])
+    feToBytes(out, x2[0:5])
+
+    ct.wipe(k[0:32])
+}
+
+// Compute X25519 public key from private scalar (basepoint = 9)
+public void publicKey(view[secret ui8] pubOut, immut view[secret ui8] priv) {
+    require: {
+        pubOut.len == 32
+        priv.len == 32
+    }
+    [32](secret ui8) base = [32](secret ui8){}
+    base[0] = 9
+    scalarmult(pubOut, priv, base[0:32])
+}

@@ -1,0 +1,141 @@
+package board
+
+// ============================================================================
+// Pure Karsis bitset[64] Bitboard Operations (Zero UB, VRA-proved shifts)
+// ============================================================================
+
+public const bitset[64] ZERO_BB   = bitset[64](0)
+public const bitset[64] FILE_A_BB = bitset[64](0x0101010101010101)
+public const bitset[64] FILE_B_BB = bitset[64](0x0202020202020202)
+public const bitset[64] FILE_G_BB = bitset[64](0x4040404040404040)
+public const bitset[64] FILE_H_BB = bitset[64](0x8080808080808080)
+public const bitset[64] NOT_FILE_A = bitset[64](0xFEFEFEFEFEFEFEFE)
+public const bitset[64] NOT_FILE_AB = bitset[64](0xFCFCFCFCFCFCFCFC)
+public const bitset[64] NOT_FILE_H = bitset[64](0x7F7F7F7F7F7F7F7F)
+public const bitset[64] NOT_FILE_GH = bitset[64](0x3F3F3F3F3F3F3F3F)
+public const bitset[64] RANK_1_BB = bitset[64](0x00000000000000FF)
+public const bitset[64] RANK_2_BB = bitset[64](0x000000000000FF00)
+public const bitset[64] RANK_3_BB = bitset[64](0x0000000000FF0000)
+public const bitset[64] RANK_4_BB = bitset[64](0x00000000FF000000)
+public const bitset[64] RANK_5_BB = bitset[64](0x000000FF00000000)
+public const bitset[64] RANK_6_BB = bitset[64](0x0000FF0000000000)
+public const bitset[64] RANK_7_BB = bitset[64](0x00FF000000000000)
+public const bitset[64] RANK_8_BB = bitset[64](0xFF00000000000000)
+
+const bitset[64] LOW_32 = bitset[64](0x00000000FFFFFFFF)
+const bitset[64] LOW_16 = bitset[64](0x000000000000FFFF)
+const bitset[64] LOW_8  = bitset[64](0x00000000000000FF)
+const bitset[64] LOW_4  = bitset[64](0x000000000000000F)
+const bitset[64] LOW_2  = bitset[64](0x0000000000000003)
+const bitset[64] LOW_1  = bitset[64](0x0000000000000001)
+
+const [256]ui8 POPCOUNT8 = [256]ui8{
+    0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
+    1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,
+    1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,
+    2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,
+    1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,
+    2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,
+    2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,
+    3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7,
+    1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,
+    2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,
+    2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,
+    3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7,
+    2, 3, 3, 4, 3, 4, 4, 5, 3, 4, 4, 5, 4, 5, 5, 6,
+    3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7,
+    3, 4, 4, 5, 4, 5, 5, 6, 4, 5, 5, 6, 5, 6, 6, 7,
+    4, 5, 5, 6, 5, 6, 6, 7, 5, 6, 6, 7, 6, 7, 7, 8,
+}
+
+public bitset[64] singleBit(ui8 sq) {
+    require: {
+        sq < 64
+    }
+    return bitset[64](ui64(1)) << sq
+}
+
+public bool isSet(bitset[64] bb, ui8 sq) {
+    require: {
+        sq < 64
+    }
+    return bb[sq]
+}
+
+// O(1) popcount using 8-bit lookup table (no loops!)
+public (ui8 res) popcount64(bitset[64] bb) {
+    ensure: res <= 64
+    ui64 u0 = ui64(bb & LOW_8)
+    ui64 u1 = ui64((bb >> 8) & LOW_8)
+    ui64 u2 = ui64((bb >> 16) & LOW_8)
+    ui64 u3 = ui64((bb >> 24) & LOW_8)
+    ui64 u4 = ui64((bb >> 32) & LOW_8)
+    ui64 u5 = ui64((bb >> 40) & LOW_8)
+    ui64 u6 = ui64((bb >> 48) & LOW_8)
+    ui64 u7 = ui64((bb >> 56) & LOW_8)
+    ui8 sum = 0
+    if u0 < 256 { sum = sum + POPCOUNT8[size_t(u0)] }
+    if u1 < 256 { sum = sum + POPCOUNT8[size_t(u1)] }
+    if u2 < 256 { sum = sum + POPCOUNT8[size_t(u2)] }
+    if u3 < 256 { sum = sum + POPCOUNT8[size_t(u3)] }
+    if u4 < 256 { sum = sum + POPCOUNT8[size_t(u4)] }
+    if u5 < 256 { sum = sum + POPCOUNT8[size_t(u5)] }
+    if u6 < 256 { sum = sum + POPCOUNT8[size_t(u6)] }
+    if u7 < 256 { sum = sum + POPCOUNT8[size_t(u7)] }
+    if sum > 64 {
+        return 64
+    }
+    return sum
+}
+
+// O(1) Count Trailing Zeros (0..63, or 64 if empty) using binary search on bitset[64]
+public ui8 ctz64(bitset[64] bb) {
+    if bb == ZERO_BB {
+        return 64
+    }
+    bitset[64] x = bb
+    ui8 n = 0
+    if (x & LOW_32) == ZERO_BB {
+        n = n + 32
+        x = x >> 32
+    }
+    if (x & LOW_16) == ZERO_BB {
+        n = n + 16
+        x = x >> 16
+    }
+    if (x & LOW_8) == ZERO_BB {
+        n = n + 8
+        x = x >> 8
+    }
+    if (x & LOW_4) == ZERO_BB {
+        n = n + 4
+        x = x >> 4
+    }
+    if (x & LOW_2) == ZERO_BB {
+        n = n + 2
+        x = x >> 2
+    }
+    if (x & LOW_1) == ZERO_BB {
+        n = n + 1
+    }
+    return n
+}
+
+// Clear the least significant set bit using Brian Kernighan's identity: b & (b - 1)
+public bitset[64] clearLsb(bitset[64] bb) {
+    ui64 u = ui64(bb)
+    if u == 0 {
+        return ZERO_BB
+    }
+    return bb & bitset[64](u - 1)
+}
+
+// Directional shifts with edge wrapping masks
+public bitset[64] shiftN(bitset[64] bb)  { return bb << 8 }
+public bitset[64] shiftS(bitset[64] bb)  { return bb >> 8 }
+public bitset[64] shiftE(bitset[64] bb)  { return (bb & NOT_FILE_H) << 1 }
+public bitset[64] shiftW(bitset[64] bb)  { return (bb & NOT_FILE_A) >> 1 }
+public bitset[64] shiftNE(bitset[64] bb) { return (bb & NOT_FILE_H) << 9 }
+public bitset[64] shiftNW(bitset[64] bb) { return (bb & NOT_FILE_A) << 7 }
+public bitset[64] shiftSE(bitset[64] bb) { return (bb & NOT_FILE_H) >> 7 }
+public bitset[64] shiftSW(bitset[64] bb) { return (bb & NOT_FILE_A) >> 9 }

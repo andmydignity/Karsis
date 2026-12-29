@@ -1,0 +1,307 @@
+import io
+import net
+import time
+import conv
+import dns
+import http
+
+// ============================================================================
+// KARSIS NET  —  Zero-Heap Dual-Protocol UDP + TCP Networking Showcase
+//
+// 1. Live loopback UDP RFC 1035 DNS Client & Responder (with 0xC0 compression)
+// 2. Live loopback TCP HTTP/1.1 Server (concurrent `stream`) & Client
+//
+// Zero heap allocation, zero recursion, VRA-proved packet bounds, `defer`
+// socket cleanup, and `io.Err` / `DnsErr` / `HttpErr` error handling!
+// ============================================================================
+
+void printU64(ui64 v) {
+    [24]char buf = [24]char{}
+    n, err := conv.fmt(v, buf[0:24])
+    if err == conv.Err.OK {
+        _ = io.print(buf[0:n])
+    } else {
+        _ = io.print("?")
+    }
+}
+
+void printIpv4(net.IpAddr ip) {
+    printU64(ui64(ip.octets[0]))
+    _ = io.print(".")
+    printU64(ui64(ip.octets[1]))
+    _ = io.print(".")
+    printU64(ui64(ip.octets[2]))
+    _ = io.print(".")
+    printU64(ui64(ip.octets[3]))
+}
+
+// Concurrent TCP HTTP/1.1 server producer (serves 2 requests on loopback)
+(stream[ui64, 2] out) httpServerProducer(ui16 port) {
+    net.IpAddr loopback = net.ipv4(127, 0, 0, 1)
+    net.SocketAddr bindAddr = net.SocketAddr{loopback, port}
+    lnOpt, lErr := net.tcpListen(bindAddr)
+    if lErr != io.Err.OK || lnOpt == NIL {
+        out <- [2]ui64{0, 0}
+        out.close()
+        return
+    }
+    net.TcpListener ln = net.TcpListener(lnOpt)
+    defer _ = ln.close()
+
+    // Signal server is ready with [1, port]
+    out <- [2]ui64{1, ui64(port)}
+
+    [1024]ui8 rxBuf = [1024]ui8{}
+    [1024]ui8 txBuf = [1024]ui8{}
+
+    for reqNum := range 0..1 {
+        _ = reqNum
+        connOpt, _, aErr := ln.accept()
+        if aErr != io.Err.OK || connOpt == NIL {
+            break
+        }
+        net.TcpConn conn = net.TcpConn(connOpt)
+        defer _ = conn.close()
+        _ = conn.setTimeout(time.from[time.MS](3000))
+
+        n, rErr := conn.read(rxBuf[0:1024])
+        if rErr != io.Err.OK || n == 0 || n > 1024 {
+            continue
+        }
+        immut view[char] reqStr = view[char](rxBuf[0:n])
+        req, pErr := http.parseRequestLine(reqStr)
+        ui64 statusCode = 400
+        size_t wLen = 0
+        if pErr != http.HttpErr.OK {
+            wLen, _ = http.buildResponse(txBuf[0:1024], "HTTP/1.1 400 Bad Request", "bad request\n")
+            statusCode = 400
+        } else {
+            size_t ps = req.pathStart
+            size_t pl = req.pathLen
+            if ps <= 1024 && pl <= 1024 {
+                size_t pe = ps + pl
+                if ps <= pe && pe <= reqStr.len {
+                    immut view[char] path = reqStr[ps:pe]
+                    if http.strEq(path, "/health") {
+                        wLen, _ = http.buildResponse(txBuf[0:1024], "HTTP/1.1 200 OK", "karsis-net: ok\n")
+                        statusCode = 200
+                    } else {
+                        wLen, _ = http.buildResponse(txBuf[0:1024], "HTTP/1.1 404 Not Found", "not found\n")
+                        statusCode = 404
+                    }
+                }
+            }
+        }
+        if wLen > 0 && wLen <= 1024 {
+            _, _ = conn.write(txBuf[0:wLen])
+        }
+        _ = conn.shutdownWrite()
+        out <- [2]ui64{2, statusCode}
+    }
+    out.close()
+    return
+}
+
+bool sendHttpGet(ui16 port, immut view[char] rawReq, immut view[char] expectSubstr) {
+    net.IpAddr loopback = net.ipv4(127, 0, 0, 1)
+    net.SocketAddr dst = net.SocketAddr{loopback, port}
+    connOpt, cErr := net.tcpConnect(dst, time.from[time.MS](3000))
+    if cErr != io.Err.OK || connOpt == NIL {
+        _ = io.println("  [FAIL] tcpConnect failed")
+        return false
+    }
+    net.TcpConn conn = net.TcpConn(connOpt)
+    defer _ = conn.close()
+    _ = conn.setTimeout(time.from[time.MS](3000))
+
+    _, wErr := conn.write(view[ui8](rawReq))
+    if wErr != io.Err.OK {
+        _ = io.println("  [FAIL] conn.write failed")
+        return false
+    }
+
+    [1024]ui8 resp = [1024]ui8{}
+    n, rErr := conn.read(resp[0:1024])
+    if rErr != io.Err.OK || n == 0 || n > 1024 {
+        _ = io.println("  [FAIL] conn.read failed")
+        return false
+    }
+    immut view[char] respStr = view[char](resp[0:n])
+
+    // Print first line (status line)
+    size_t eol = respStr.len
+    for i := range 0..127 {
+        size_t idx = size_t(i)
+        if idx >= respStr.len { break }
+        if respStr[idx] == '\r' || respStr[idx] == '\n' {
+            eol = idx
+            break
+        }
+    }
+    // Check prefix match against expectSubstr
+    bool ok = eol <= respStr.len && eol >= expectSubstr.len
+    if ok {
+        for i := range 0..63 {
+            size_t idx = size_t(i)
+            if idx >= expectSubstr.len || idx >= eol || idx >= respStr.len { break }
+            if respStr[idx] != expectSubstr[idx] {
+                ok = false
+                break
+            }
+        }
+    }
+    if ok {
+        _ = io.print("  [PASS] TCP HTTP response: ")
+    } else {
+        _ = io.print("  [FAIL] TCP HTTP response: ")
+    }
+    if eol <= respStr.len {
+        _ = io.println(respStr[0:eol])
+    } else {
+        _ = io.println(respStr)
+    }
+    return ok
+}
+
+bool runUdpDnsTest() {
+    net.IpAddr loopback = net.ipv4(127, 0, 0, 1)
+    srvOpt, sErr := net.udpBind(net.SocketAddr{loopback, 15353})
+    if sErr != io.Err.OK || srvOpt == NIL {
+        _ = io.println("  [FAIL] udpBind server failed")
+        return false
+    }
+    net.UdpSocket srv = net.UdpSocket(srvOpt)
+    defer _ = srv.close()
+
+    cliOpt, cErr := net.udpBind(net.SocketAddr{loopback, 15354})
+    if cErr != io.Err.OK || cliOpt == NIL {
+        _ = io.println("  [FAIL] udpBind client failed")
+        return false
+    }
+    net.UdpSocket cli = net.UdpSocket(cliOpt)
+    defer _ = cli.close()
+
+    // 1. Client encodes & sends RFC 1035 DNS A query over real UDP socket
+    [512]ui8 qBuf = [512]ui8{}
+    qLen, qErr := dns.encodeQuery(qBuf[0:512], 0x42A1, "example.karsis.dev", dns.TYPE_A)
+    if qErr != dns.DnsErr.OK || qLen == 0 || qLen > 512 {
+        _ = io.print("  [FAIL] encodeQuery: ")
+        dns.printDnsErr(qErr)
+        _ = io.println("")
+        return false
+    }
+    _, sendErr := cli.sendTo(qBuf[0:qLen], net.SocketAddr{loopback, 15353})
+    if sendErr != io.Err.OK {
+        _ = io.println("  [FAIL] client UDP sendTo failed")
+        return false
+    }
+
+    // 2. Server receives query, decodes QNAME, sends compressed A-record reply (0xC00C)
+    [512]ui8 srvRx = [512]ui8{}
+    rn, peer, rErr := srv.recvFrom(srvRx[0:512])
+    if rErr != io.Err.OK || rn < 12 || rn > 512 {
+        _ = io.println("  [FAIL] server UDP recvFrom failed")
+        return false
+    }
+    [256]char qName = [256]char{}
+    _, qNameLen, dnErr := dns.decodeName(srvRx[0:rn], 12, qName[0:256])
+    if dnErr != dns.DnsErr.OK || qNameLen > 256 {
+        _ = io.print("  [FAIL] server decodeName: ")
+        dns.printDnsErr(dnErr)
+        _ = io.println("")
+        return false
+    }
+    _ = io.print("  [INFO] UDP DNS server decoded query: ")
+    _ = io.println(qName[0:qNameLen])
+
+    [512]ui8 srvTx = [512]ui8{}
+    anLen, anErr := dns.encodeAResponse(srvRx[0:rn], srvTx[0:512], 93, 184, 216, 34, 300)
+    if anErr != dns.DnsErr.OK || anLen == 0 || anLen > 512 {
+        _ = io.println("  [FAIL] encodeAResponse failed")
+        return false
+    }
+    _, replyErr := srv.sendTo(srvTx[0:anLen], peer)
+    if replyErr != io.Err.OK {
+        _ = io.println("  [FAIL] server UDP reply failed")
+        return false
+    }
+
+    // 3. Client receives & parses compressed A record
+    [512]ui8 cliRx = [512]ui8{}
+    crn, _, crErr := cli.recvFrom(cliRx[0:512])
+    if crErr != io.Err.OK || crn < 12 || crn > 512 {
+        _ = io.println("  [FAIL] client UDP recvFrom failed")
+        return false
+    }
+    [256]char aName = [256]char{}
+    ans, pErr := dns.parseFirstA(cliRx[0:crn], 0x42A1, aName[0:256])
+    if pErr != dns.DnsErr.OK || !ans.valid {
+        _ = io.print("  [FAIL] parseFirstA: ")
+        dns.printDnsErr(pErr)
+        _ = io.println("")
+        return false
+    }
+
+    bool ipOk = ans.ip.octets[0] == 93 &&
+                ans.ip.octets[1] == 184 &&
+                ans.ip.octets[2] == 216 &&
+                ans.ip.octets[3] == 34 &&
+                ans.ttl == 300
+    if ipOk {
+        _ = io.print("  [PASS] UDP DNS roundtrip: ")
+    } else {
+        _ = io.print("  [FAIL] UDP DNS roundtrip: ")
+    }
+    _ = io.print(qName[0:qNameLen])
+    _ = io.print(" -> ")
+    printIpv4(ans.ip)
+    _ = io.print(" (TTL=")
+    printU64(ui64(ans.ttl))
+    _ = io.println("s, compression=0xC00C)")
+    return ipOk
+}
+
+int main() {
+    _ = io.println("============================================================================")
+    _ = io.println("  KARSIS NET  |  Zero-Heap UDP DNS (RFC 1035) + TCP HTTP/1.1 Showcase")
+    _ = io.println("  Stdlib: <net>, <io>, <time>, <conv>  |  Heap: 0 B  |  Recursion: 0")
+    _ = io.println("============================================================================")
+
+    // 1. Live UDP RFC 1035 DNS roundtrip on 127.0.0.1:15353
+    _ = io.println("\n[1] Live Loopback UDP — RFC 1035 DNS Query & Compressed Response")
+    bool dnsOk = runUdpDnsTest()
+
+    // 2. Live concurrent TCP HTTP/1.1 server + client on 127.0.0.1:18089
+    _ = io.println("\n[2] Live Loopback TCP — Concurrent HTTP/1.1 Server (stream) & Client")
+    ui16 httpPort = 18089
+    srvStream := httpServerProducer(httpPort)
+    bool ready = false
+    bool httpOk1 = false
+    bool httpOk2 = false
+    int served = 0
+
+    for evt := range srvStream {
+        kind := evt[0]
+        val := evt[1]
+        if kind == 1 && !ready {
+            ready = true
+            httpOk1 = sendHttpGet(httpPort, "GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n", "HTTP/1.1 200 OK")
+            httpOk2 = sendHttpGet(httpPort, "GET /missing HTTP/1.1\r\nHost: localhost\r\n\r\n", "HTTP/1.1 404 Not Found")
+        } else if kind == 2 {
+            _ = io.print("  [INFO] Server logged request -> status ")
+            printU64(val)
+            _ = io.println("")
+            if served < 10 {
+                served = served + 1
+            }
+        }
+    }
+
+    _ = io.println("\n============================================================================")
+    if dnsOk && httpOk1 && httpOk2 && served == 2 {
+        _ = io.println("  RESULT: ALL UDP + TCP LIVE SOCKET TESTS PASSED")
+        return 0
+    }
+    _ = io.println("  RESULT: ONE OR MORE NETWORK TESTS FAILED")
+    return 1
+}

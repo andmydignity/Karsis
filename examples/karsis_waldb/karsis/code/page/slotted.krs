@@ -1,0 +1,508 @@
+package page
+
+import seal
+
+// ============================================================================
+// Slotted-Page Operations — Pushing VRA to the Limit
+//   - Sound midpoint binary search over sorted slot keys
+//   - Guarded-NIL slot lookups (`size_t?`)
+//   - 8-byte aligned offset arithmetic & congruence checks
+//   - In-place compaction reclaiming fragmented payload space
+//   - Constant-time SipHash-2-4 page integrity sealing/verification
+// ============================================================================
+
+private ui32 readU32LE(immut view[ui8] buf, size_t off) {
+    require: off <= 4092
+    if off + 3 < buf.len {
+        ui32 b0 = ui32(buf[off])
+        ui32 b1 = ui32(buf[off + 1])
+        ui32 b2 = ui32(buf[off + 2])
+        ui32 b3 = ui32(buf[off + 3])
+        return b0 + (b1 * 256) + (b2 * 65536) + (b3 * 16777216)
+    }
+    return 0
+}
+
+private void writeU32LE(view[ui8] buf, size_t off, ui32 v) {
+    require: off <= 4092
+    if off + 3 < buf.len {
+        ui32 t0 = v % 256
+        ui32 r1 = v / 256
+        ui32 t1 = r1 % 256
+        ui32 r2 = r1 / 256
+        ui32 t2 = r2 % 256
+        ui32 t3 = r2 / 256
+        if t0 <= 255 && t1 <= 255 && t2 <= 255 && t3 <= 255 {
+            buf[off] = ui8(t0)
+            buf[off + 1] = ui8(t1)
+            buf[off + 2] = ui8(t2)
+            buf[off + 3] = ui8(t3)
+        }
+    }
+}
+
+private ui64 readU64LE(immut view[ui8] buf, size_t off) {
+    require: off <= 4088
+    if off + 7 < buf.len {
+        ui32 lo = readU32LE(buf, off)
+        ui32 hi = readU32LE(buf, off + 4)
+        return ui64(lo) + (ui64(hi) * 4294967296)
+    }
+    return 0
+}
+
+private void writeU64LE(view[ui8] buf, size_t off, ui64 v) {
+    require: off <= 4088
+    if off + 7 < buf.len {
+        ui64 lo64 = v % 4294967296
+        ui64 hi64 = v / 4294967296
+        if lo64 <= 4294967295 && hi64 <= 4294967295 {
+            writeU32LE(buf, off, ui32(lo64))
+            writeU32LE(buf, off + 4, ui32(hi64))
+        }
+    }
+}
+
+private size_t alignUp8(size_t n) {
+    require: n <= 4096
+    size_t r = n % 8
+    if r == 0 {
+        return n
+    }
+    size_t pad = 8 - r
+    if n <= 4096 - pad {
+        return n + pad
+    }
+    return 4096
+}
+
+private size_t slotEntryOffset(size_t slotIdx) {
+    require: slotIdx < 64
+    return 32 + slotIdx * 8
+}
+
+private ui32 packOffLen(size_t off, size_t vlen) {
+    require: off <= 4096, vlen <= 256
+    return ui32(off) * 65536 + ui32(vlen)
+}
+
+private (size_t off, size_t vlen) unpackOffLen(ui32 packed) {
+    ui32 o = packed / 65536
+    ui32 l = packed % 65536
+    return {size_t(o), size_t(l)}
+}
+
+// Initializes a clean 4096-byte slotted page.
+public void initPage(view[ui8] pg, ui32 pageId) {
+    require: pg.len >= 4096
+    for i := range 0..4095 {
+        if i >= 0 && i < 4096 {
+            size_t idx = size_t(i)
+            if idx < pg.len {
+                pg[idx] = 0
+            }
+        }
+    }
+    writeU32LE(pg, 0, PAGE_MAGIC)
+    writeU32LE(pg, 4, pageId)
+    writeU32LE(pg, 8, 0)      // slotCount = 0
+    writeU32LE(pg, 12, 32)    // freeStart = HEADER_SIZE
+    writeU32LE(pg, 16, 4096)  // freeEnd = PAGE_SIZE
+    writeU32LE(pg, 20, 0)     // flags = 0
+    writeU64LE(pg, 24, 0)     // macTag placeholder
+}
+
+// Validates structural header invariants (alignment, bounds, magic).
+public PageErr validateHeader(immut view[ui8] pg) {
+    require: pg.len >= 4096
+    ui32 magic = readU32LE(pg, 0)
+    if magic != PAGE_MAGIC {
+        return PageErr.BAD_MAGIC
+    }
+    ui32 slotCount = readU32LE(pg, 8)
+    ui32 freeStart = readU32LE(pg, 12)
+    ui32 freeEnd = readU32LE(pg, 16)
+    if slotCount > 64 {
+        return PageErr.BAD_HEADER
+    }
+    ui32 expectedFreeStart = 32 + slotCount * 8
+    if freeStart != expectedFreeStart {
+        return PageErr.BAD_HEADER
+    }
+    if freeStart > freeEnd || freeEnd > 4096 {
+        return PageErr.BAD_HEADER
+    }
+    if freeStart % 8 != 0 || freeEnd % 8 != 0 {
+        return PageErr.ALIGNMENT_ERR
+    }
+    return PageErr.OK
+}
+
+public ui32 getSlotCount(immut view[ui8] pg) {
+    require: pg.len >= 4096
+    return readU32LE(pg, 8)
+}
+
+public ui32 getFreeBytes(immut view[ui8] pg) {
+    require: pg.len >= 4096
+    ui32 fs = readU32LE(pg, 12)
+    ui32 fe = readU32LE(pg, 16)
+    if fe >= fs {
+        return fe - fs
+    }
+    return 0
+}
+
+// Binary search over sorted slot keys using VRA's sound midpoint rule!
+// Returns the matching slot index (0..slotCount-1) or NIL.
+public size_t? findSlot(immut view[ui8] pg, ui32 key) {
+    require: pg.len >= 4096
+    ui32 countU = readU32LE(pg, 8)
+    if countU == 0 || countU > 64 {
+        return NIL
+    }
+    size_t lo = 0
+    size_t hi = size_t(countU)
+    for lo < hi {
+        size_t mid = lo + (hi - lo) / 2
+        if mid < 64 {
+            size_t eOff = slotEntryOffset(mid)
+            if eOff > 4092 {
+                return NIL
+            }
+            ui32 k = readU32LE(pg, eOff)
+            if k == key {
+                return mid
+            } else if k < key {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        } else {
+            return NIL
+        }
+    }
+    return NIL
+}
+
+// Computes the insertion slot index to keep keys strictly sorted.
+private size_t findInsertPos(immut view[ui8] pg, ui32 key, size_t count) {
+    require: pg.len >= 4096, count <= 64
+    size_t lo = 0
+    size_t hi = count
+    for lo < hi {
+        size_t mid = lo + (hi - lo) / 2
+        if mid < 64 {
+            size_t eOff = slotEntryOffset(mid)
+            if eOff > 4092 {
+                return count
+            }
+            ui32 k = readU32LE(pg, eOff)
+            if k < key {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        } else {
+            return count
+        }
+    }
+    return lo
+}
+
+// Reads the value for `key` into `outVal`. Returns (bytesWritten, PageErr).
+public (size_t n, PageErr err) get(immut view[ui8] pg, ui32 key, view[ui8] outVal) {
+    require: pg.len >= 4096
+    PageErr hdr = validateHeader(pg)
+    if hdr != PageErr.OK {
+        return {0, hdr}
+    }
+    size_t? foundSlot = findSlot(pg, key)
+    if foundSlot == NIL {
+        return {0, PageErr.NOT_FOUND}
+    }
+    size_t idx = size_t(foundSlot)
+    if idx >= 64 {
+        return {0, PageErr.BAD_HEADER}
+    }
+    ui32 packed = readU32LE(pg, 32 + idx * 8 + 4)
+    off, vlen := unpackOffLen(packed)
+    if off >= 32 && off <= 4096 && vlen <= 256 {
+        if off + vlen <= 4096 && outVal.len >= vlen {
+            for i := range 0..255 {
+                if i >= 0 && i < 256 {
+                    size_t ii = size_t(i)
+                    size_t src = off + ii
+                    if ii < vlen && ii < outVal.len && src < pg.len {
+                        outVal[ii] = pg[src]
+                    }
+                }
+            }
+            return {vlen, PageErr.OK}
+        }
+        return {0, PageErr.BUFFER_TOO_SMALL}
+    }
+    return {0, PageErr.BAD_HEADER}
+}
+
+// Reclaims dead/fragmented payload bytes in place, keeping all live records
+// 8-byte aligned and preserving sorted slot order.
+public PageErr compact(view[ui8] pg) {
+    require: pg.len >= 4096
+    PageErr hdr = validateHeader(pg)
+    if hdr != PageErr.OK {
+        return hdr
+    }
+    ui32 countU = readU32LE(pg, 8)
+    if countU > 64 {
+        return PageErr.BAD_HEADER
+    }
+    size_t count = size_t(countU)
+
+    [4096]ui8 tmp = [4096]ui8{}
+    size_t newFreeEnd = 4096
+    for i := range 0..63 {
+        if i >= 0 && i < 64 {
+            size_t idx = size_t(i)
+            if idx < count {
+                size_t se = 32 + idx * 8
+                ui32 key = readU32LE(pg, se)
+                ui32 packed = readU32LE(pg, se + 4)
+                off, vlen := unpackOffLen(packed)
+                if off < 32 || off > 4096 || vlen > 256 {
+                    return PageErr.BAD_HEADER
+                }
+                if off + vlen > 4096 {
+                    return PageErr.BAD_HEADER
+                }
+                size_t aligned = alignUp8(vlen)
+                if aligned > 4096 {
+                    return PageErr.PAGE_FULL
+                }
+                if newFreeEnd > 4096 || newFreeEnd < aligned || newFreeEnd < 32 + count * 8 + aligned {
+                    return PageErr.PAGE_FULL
+                }
+                size_t nextFreeEnd = newFreeEnd - aligned
+                if nextFreeEnd >= 4096 {
+                    return PageErr.BAD_HEADER
+                }
+                newFreeEnd = nextFreeEnd
+                for j := range 0..255 {
+                    if j >= 0 && j < 256 {
+                        size_t jj = size_t(j)
+                        size_t src = off + jj
+                        if jj < vlen && src < pg.len {
+                            size_t dst = nextFreeEnd + jj
+                            if dst < 4096 {
+                                tmp[dst] = pg[src]
+                            }
+                        }
+                    }
+                }
+                writeU32LE(tmp[0:4096], se, key)
+                writeU32LE(tmp[0:4096], se + 4, packOffLen(newFreeEnd, vlen))
+            }
+        }
+    }
+
+    // Copy compacted header/slots & payload back into page
+    ui32 pageId = readU32LE(pg, 4)
+    ui32 flags = readU32LE(pg, 20)
+    writeU32LE(pg, 0, PAGE_MAGIC)
+    writeU32LE(pg, 4, pageId)
+    writeU32LE(pg, 8, countU)
+    writeU32LE(pg, 12, ui32(32 + count * 8))
+    writeU32LE(pg, 16, ui32(newFreeEnd))
+    writeU32LE(pg, 20, flags)
+    for i := range 32..4095 {
+        if i >= 32 && i < 4096 {
+            size_t idx = size_t(i)
+            if idx < 32 + count * 8 || idx >= newFreeEnd {
+                pg[idx] = tmp[idx]
+            } else {
+                pg[idx] = 0
+            }
+        }
+    }
+    return PageErr.OK
+}
+
+// Deletes `key` if present by shifting slot directory entries left.
+// Returns PageErr.OK or PageErr.NOT_FOUND. (Payload reclaimed on compact().)
+public PageErr remove(view[ui8] pg, ui32 key) {
+    require: pg.len >= 4096
+    PageErr hdr = validateHeader(pg)
+    if hdr != PageErr.OK {
+        return hdr
+    }
+    size_t? foundSlot = findSlot(pg, key)
+    if foundSlot == NIL {
+        return PageErr.NOT_FOUND
+    }
+    size_t idx = size_t(foundSlot)
+    ui32 countU = readU32LE(pg, 8)
+    if countU == 0 || countU > 64 || idx >= size_t(countU) {
+        return PageErr.BAD_HEADER
+    }
+    size_t count = size_t(countU)
+    size_t newCount = count - 1
+    for i := range 0..62 {
+        if i >= 0 && i < 63 {
+            size_t ii = size_t(i)
+            if ii >= idx && ii < newCount {
+                size_t dstOff = 32 + ii * 8
+                size_t srcOff = 32 + (ii + 1) * 8
+                ui32 k = readU32LE(pg, srcOff)
+                ui32 p = readU32LE(pg, srcOff + 4)
+                writeU32LE(pg, dstOff, k)
+                writeU32LE(pg, dstOff + 4, p)
+            }
+        }
+    }
+    writeU32LE(pg, 8, ui32(newCount))
+    writeU32LE(pg, 12, ui32(32 + newCount * 8))
+    return PageErr.OK
+}
+
+// Inserts or updates `key -> val`, automatically compacting if needed.
+public PageErr put(view[ui8] pg, ui32 key, immut view[ui8] val) {
+    require: pg.len >= 4096
+    if val.len > 256 {
+        return PageErr.VAL_TOO_LARGE
+    }
+    PageErr hdr = validateHeader(pg)
+    if hdr != PageErr.OK {
+        return hdr
+    }
+
+    // If key exists, remove old slot first (payload becomes dead space until compact)
+    size_t? existing = findSlot(pg, key)
+    if existing != NIL {
+        _ = remove(pg, key)
+    }
+
+    ui32 countU = readU32LE(pg, 8)
+    if countU >= 64 {
+        return PageErr.PAGE_FULL
+    }
+    size_t count = size_t(countU)
+    size_t vlen = val.len
+    if vlen > 256 {
+        return PageErr.VAL_TOO_LARGE
+    }
+    size_t aligned = alignUp8(vlen)
+    if aligned > 4096 {
+        return PageErr.VAL_TOO_LARGE
+    }
+    size_t needed = aligned + 8 // 8 bytes for new slot entry
+
+    ui32 fs = readU32LE(pg, 12)
+    ui32 fe = readU32LE(pg, 16)
+    size_t freeSpace = 0
+    if fe >= fs {
+        ui32 diff = fe - fs
+        if diff >= 0 && diff <= 4096 {
+            freeSpace = size_t(diff)
+        }
+    }
+    if freeSpace < needed {
+        PageErr ce = compact(pg)
+        if ce != PageErr.OK {
+            return ce
+        }
+        fs = readU32LE(pg, 12)
+        fe = readU32LE(pg, 16)
+        if fe >= fs {
+            ui32 diff2 = fe - fs
+            if diff2 >= 0 && diff2 <= 4096 {
+                freeSpace = size_t(diff2)
+            }
+        } else {
+            freeSpace = 0
+        }
+        if freeSpace < needed {
+            return PageErr.PAGE_FULL
+        }
+    }
+
+    size_t feSz = size_t(fe)
+    if feSz < aligned {
+        return PageErr.PAGE_FULL
+    }
+    size_t recOff = feSz - aligned
+    if recOff < 32 || recOff > 4096 || recOff + vlen > 4096 {
+        return PageErr.BAD_HEADER
+    }
+    for i := range 0..255 {
+        if i >= 0 && i < 256 {
+            size_t ii = size_t(i)
+            size_t dst = recOff + ii
+            if ii < val.len && dst < pg.len {
+                pg[dst] = val[ii]
+            }
+        }
+    }
+
+    // Shift slots right to keep directory sorted
+    size_t pos = findInsertPos(pg, key, count)
+    if pos > count {
+        return PageErr.BAD_HEADER
+    }
+    for i := range 63..1 {
+        if i >= 1 && i <= 63 {
+            size_t ii = size_t(i)
+            if ii > pos && ii <= count {
+                size_t dstOff = 32 + ii * 8
+                size_t srcOff = 32 + (ii - 1) * 8
+                ui32 k = readU32LE(pg, srcOff)
+                ui32 p = readU32LE(pg, srcOff + 4)
+                writeU32LE(pg, dstOff, k)
+                writeU32LE(pg, dstOff + 4, p)
+            }
+        }
+    }
+    if pos < 64 {
+        size_t se = slotEntryOffset(pos)
+        if se <= 4088 && recOff <= 4096 && vlen <= 256 {
+            writeU32LE(pg, se, key)
+            writeU32LE(pg, se + 4, packOffLen(recOff, vlen))
+        }
+    }
+    writeU32LE(pg, 8, ui32(count + 1))
+    writeU32LE(pg, 12, ui32(32 + (count + 1) * 8))
+    writeU32LE(pg, 16, ui32(recOff))
+    return PageErr.OK
+}
+
+// Seals the page by computing SipHash-2-4 over the page with macTag zeroed.
+public ui64 sealPage(view[ui8] pg, immut view[ui8] key) {
+    require: pg.len >= 4096, key.len >= 16
+    writeU64LE(pg, 24, 0)
+    ui64 tag = seal.mac(key, pg[0:4096])
+    writeU64LE(pg, 24, tag)
+    return tag
+}
+
+// Verifies the page's SipHash-2-4 seal in constant time.
+public PageErr verifyPage(immut view[ui8] pg, immut view[ui8] key) {
+    require: pg.len >= 4096, key.len >= 16
+    PageErr hdr = validateHeader(pg)
+    if hdr != PageErr.OK {
+        return hdr
+    }
+    ui64 stored = readU64LE(pg, 24)
+    [4096]ui8 copy = [4096]ui8{}
+    for i := range 0..4095 {
+        if i >= 0 && i < 4096 {
+            size_t idx = size_t(i)
+            if idx < pg.len {
+                copy[idx] = pg[idx]
+            }
+        }
+    }
+    writeU64LE(copy[0:4096], 24, 0)
+    if seal.verify(key, copy[0:4096], stored) {
+        return PageErr.OK
+    }
+    return PageErr.BAD_MAC
+}

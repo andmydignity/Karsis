@@ -1,0 +1,164 @@
+package chacha20
+
+import ct
+
+// ============================================================================
+// RFC 8439 ChaCha20 Stream Cipher — Pure Constant-Time .krs Implementation
+//   - All state words are `secret ui32` (never branched on or indexed by)
+//   - All ARX ops go through <ct>: wrapAdd, xor, rotl, wipe, declassify
+//   - Zero lookup tables, zero heap allocation, zero recursion
+//   - Static VRA-verified bounds on every single array/view access
+// ============================================================================
+
+private secret ui32 loadLE32(immut view[secret ui8] b, size_t off) {
+    require: off <= 128
+    if off + 3 < b.len {
+        secret ui32 b0 = ui32(b[off])
+        secret ui32 b1 = ct.shl(ui32(b[off + 1]), 8)
+        secret ui32 b2 = ct.shl(ui32(b[off + 2]), 16)
+        secret ui32 b3 = ct.shl(ui32(b[off + 3]), 24)
+        return ct.or(ct.or(b0, b1), ct.or(b2, b3))
+    }
+    return 0
+}
+
+private void storeLE32(view[secret ui8] out, size_t off, secret ui32 w) {
+    require: off <= 128
+    if off + 3 < out.len {
+        out[off] = ct.trunc[ui8](w)
+        out[off + 1] = ct.trunc[ui8](ct.shr(w, 8))
+        out[off + 2] = ct.trunc[ui8](ct.shr(w, 16))
+        out[off + 3] = ct.trunc[ui8](ct.shr(w, 24))
+    }
+}
+
+private void quarterRound(view[secret ui32] s, size_t a, size_t b, size_t c, size_t d) {
+    require: a < 16, b < 16, c < 16, d < 16
+    if a < s.len && b < s.len && c < s.len && d < s.len {
+        s[a] = ct.wrapAdd(s[a], s[b])
+        s[d] = ct.rotl(ct.xor(s[d], s[a]), 16)
+
+        s[c] = ct.wrapAdd(s[c], s[d])
+        s[b] = ct.rotl(ct.xor(s[b], s[c]), 12)
+
+        s[a] = ct.wrapAdd(s[a], s[b])
+        s[d] = ct.rotl(ct.xor(s[d], s[a]), 8)
+
+        s[c] = ct.wrapAdd(s[c], s[d])
+        s[b] = ct.rotl(ct.xor(s[b], s[c]), 7)
+    }
+}
+
+private void chachaBlock(immut view[secret ui8] key, ui32 counter, immut view[secret ui8] nonce, view[secret ui8] outBlock) {
+    require: key.len >= 32, nonce.len >= 12, outBlock.len >= 64
+    [16](secret ui32) st = [16](secret ui32){}
+
+    // "expand 32-byte k"
+    st[0] = 0x61707865
+    st[1] = 0x3320646e
+    st[2] = 0x79622d32
+    st[3] = 0x6b206574
+
+    // 256-bit secret key (8 little-endian ui32 words)
+    st[4] = loadLE32(key, 0)
+    st[5] = loadLE32(key, 4)
+    st[6] = loadLE32(key, 8)
+    st[7] = loadLE32(key, 12)
+    st[8] = loadLE32(key, 16)
+    st[9] = loadLE32(key, 20)
+    st[10] = loadLE32(key, 24)
+    st[11] = loadLE32(key, 28)
+
+    // 32-bit block counter + 96-bit nonce
+    st[12] = secret(counter)
+    st[13] = loadLE32(nonce, 0)
+    st[14] = loadLE32(nonce, 4)
+    st[15] = loadLE32(nonce, 8)
+
+    [16](secret ui32) work = st
+
+    // 20 rounds = 10 double-rounds (column + diagonal)
+    for r := range 0..9 {
+        _ = r
+        quarterRound(work[0:16], 0, 4, 8, 12)
+        quarterRound(work[0:16], 1, 5, 9, 13)
+        quarterRound(work[0:16], 2, 6, 10, 14)
+        quarterRound(work[0:16], 3, 7, 11, 15)
+
+        quarterRound(work[0:16], 0, 5, 10, 15)
+        quarterRound(work[0:16], 1, 6, 11, 12)
+        quarterRound(work[0:16], 2, 7, 8, 13)
+        quarterRound(work[0:16], 3, 4, 9, 14)
+    }
+
+    // Feed-forward addition & little-endian serialization
+    for i := range 0..15 {
+        if i >= 0 && i < 16 {
+            size_t idx = size_t(i)
+            secret ui32 sum = ct.wrapAdd(work[idx], st[idx])
+            storeLE32(outBlock, idx * 4, sum)
+        }
+    }
+
+    // Mandatory explicit secret wiping
+    ct.wipe(st[0:16])
+    ct.wipe(work[0:16])
+}
+
+// Encrypts or decrypts `input` into `output` using RFC 8439 ChaCha20.
+// Public inputs/outputs are passed as ui8 views and promoted/declassified
+// strictly inside the cipher boundary so caller code stays clean.
+public void xorStream(immut view[ui8] key, ui32 initCounter, immut view[ui8] nonce, immut view[ui8] input, view[ui8] output) {
+    require: key.len >= 32, nonce.len >= 12, output.len >= input.len, initCounter <= 4294967000
+
+    [32](secret ui8) secKey = [32](secret ui8){}
+    [12](secret ui8) secNonce = [12](secret ui8){}
+    [64](secret ui8) keystream = [64](secret ui8){}
+
+    for i := range 0..31 {
+        if i >= 0 && i < 32 {
+            size_t idx = size_t(i)
+            if idx < key.len {
+                secKey[idx] = secret(key[idx])
+            }
+        }
+    }
+    for i := range 0..11 {
+        if i >= 0 && i < 12 {
+            size_t idx = size_t(i)
+            if idx < nonce.len {
+                secNonce[idx] = secret(nonce[idx])
+            }
+        }
+    }
+
+    // Process up to 272 blocks (17408 bytes — full TLS 1.3 max record)
+    for blk := range 0..271 {
+        if blk >= 0 && blk < 272 {
+            size_t base = size_t(blk) * 64
+            if base < input.len {
+                ui32 ctr = initCounter + ui32(blk)
+                chachaBlock(secKey[0:32], ctr, secNonce[0:12], keystream[0:64])
+                for j := range 0..63 {
+                    if j >= 0 && j < 64 {
+                        size_t jj = size_t(j)
+                        size_t pos = base + jj
+                        if pos < input.len && pos < output.len {
+                            secret ui8 p = secret(input[pos])
+                            secret ui8 c = ct.xor(p, keystream[jj])
+                            output[pos] = declassify(c)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    ct.wipe(secKey[0:32])
+    ct.wipe(secNonce[0:12])
+    ct.wipe(keystream[0:64])
+}
+
+
+
+

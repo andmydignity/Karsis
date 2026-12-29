@@ -1,0 +1,232 @@
+package c17
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"karsis/diag"
+	"karsis/ir"
+	"karsis/sema"
+	"karsis/syntax"
+	"karsis/target"
+	"karsis/targets/shared"
+)
+
+func init() {
+	target.Register(&Backend{})
+}
+
+// Backend implements target.Backend and target.Toolchain for ISO C17.
+type Backend struct{}
+
+func (b *Backend) Profile() target.Profile {
+	return target.Profile{
+		Name:                     "c17",
+		Aliases:                  []string{"c", "c23"},
+		IsLowLevel:               true,
+		SupportsMetal:            true,
+		SupportsSecretCT:         true,
+		SupportsKarex:            true,
+		SupportsStreams:          true,
+		SupportsLibExport:        true,
+		HasGarbageCollector:      false,
+		RequiresMonomorphization: true,
+		Metrics:                  sema.DefaultAMD64Metrics,
+		ReservedKeywords:         syntax.ReservedCCPP,
+		ReservedPrefixes:         []string{"KARSIS", "_"},
+	}
+}
+
+func (b *Backend) CoreDefs() target.CoreDefs     { return coreDefs{} }
+func (b *Backend) Stdlib() target.StdlibProvider { return stdlibProvider{} }
+
+func (b *Backend) Validate(prog *ir.Program, opts target.EmitOptions) []diag.Diagnostic {
+	_ = prog
+	if opts.Target != "" {
+		t := strings.ToLower(opts.Target)
+		if !strings.Contains(t, "x86_64") && !strings.Contains(t, "amd64") {
+			return []diag.Diagnostic{{
+				Severity: diag.Error,
+				Category: "target",
+				Message:  fmt.Sprintf("unsupported target triple %q for c17 backend (supported: x86_64/amd64)", opts.Target),
+			}}
+		}
+	}
+	return nil
+}
+
+func toOptions(opts target.EmitOptions) Options {
+	return Options{
+		Mode:        opts.Mode,
+		MaxStreams:  opts.MaxStreams,
+		MaxCPUs:     opts.MaxCPUs,
+		MaxFDs:      opts.MaxFDs,
+		Hardened:    opts.Hardened,
+		SelfTest:    opts.SelfTest,
+		Metal:       opts.Metal,
+		PointerTags: opts.PointerTags,
+	}
+}
+
+func (b *Backend) EmitSingle(prog *ir.Program, opts target.EmitOptions) (*target.ArtifactSet, error) {
+	if prog == nil || prog.Checked == nil {
+		return nil, fmt.Errorf("c17: nil checked program")
+	}
+	out := GenerateIR(prog, toOptions(opts))
+	as := &target.ArtifactSet{}
+	srcName := "main.c"
+	if opts.Mode == "lib" && opts.LibName != "" {
+		srcName = opts.LibName + ".c"
+	}
+	as.Add(srcName, "source", out.MainC)
+	as.Add("karsis_runtime.h", "runtime", out.RuntimeH)
+	as.Add("karsis_runtime.c", "runtime", out.RuntimeC)
+	as.Add("karsis_ct_x86_64.S", "asm", out.CTAsmS)
+	if out.SecretC != "" {
+		as.Add("secret.c", "secret", out.SecretC)
+	}
+	if out.ExportH != "" {
+		hdrName := opts.BaseName + ".h"
+		if opts.LibName != "" {
+			hdrName = opts.LibName + ".h"
+		}
+		as.Add(hdrName, "header", out.ExportH)
+	}
+	return as, nil
+}
+
+func (b *Backend) EmitPackage(prog *ir.Program, opts target.EmitOptions) (*target.ArtifactSet, error) {
+	if prog == nil || prog.Checked == nil {
+		return nil, fmt.Errorf("c17: nil checked program")
+	}
+	po := GeneratePackageIR(prog, toOptions(opts))
+	as := &target.ArtifactSet{}
+	rel := shared.DecodePkgRelPath(prog.Checked.PkgPath, prog.PkgName)
+	as.Add("include/karsis/"+rel+".h", "header", po.HeaderH)
+	as.Add("src/karsis/"+rel+".c", "source", po.SourceC)
+	if po.SecretC != "" {
+		as.Add("src/karsis/"+rel+"_secret.c", "secret", po.SecretC)
+	}
+	return as, nil
+}
+
+// Build compiles emitted C17 artifacts into a native binary using gcc.
+func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, opts target.EmitOptions, hasSecret bool) error {
+	var cFiles []string
+	var rtC, asmFile string
+	incDir := outDir
+	if opts.Mode == "app" || opts.Mode == "lib" {
+		incDir = filepath.Join(outDir, "include", "karsis")
+	}
+	for _, f := range artifacts.Files {
+		full := filepath.Join(outDir, filepath.FromSlash(f.RelPath))
+		switch f.Kind {
+		case "source", "secret":
+			cFiles = append(cFiles, full)
+		case "runtime":
+			if strings.HasSuffix(f.RelPath, ".c") {
+				rtC = full
+			}
+		case "asm":
+			asmFile = full
+		}
+	}
+
+	gccArgs := []string{
+		pickC23StdFlag(), "-O2",
+		"-fno-delete-null-pointer-checks",
+		"-fno-shrink-wrap",
+		fmt.Sprintf("-DKARSIS_MAX_CPUS=%d", opts.MaxCPUs),
+		fmt.Sprintf("-DKARSIS_MAX_FDS=%d", opts.MaxFDs),
+		"-I" + incDir,
+	}
+	gccArgs = append(gccArgs, cFiles...)
+	if rtC != "" {
+		gccArgs = append(gccArgs, rtC)
+	}
+	if asmFile != "" {
+		gccArgs = append(gccArgs, asmFile)
+	}
+	if !opts.Metal {
+		gccArgs = append(gccArgs, "-pthread", "-lm")
+	}
+	gccArgs = append(gccArgs, "-o", outBin)
+	if opts.Metal {
+		gccArgs = append([]string{"-DKARSIS_METAL", "-ffreestanding", "-mno-red-zone"}, gccArgs...)
+	}
+	if hasSecret {
+		secFlags := []string{"-mno-red-zone", "-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero", "-mindirect-branch=thunk", "-mfunction-return=thunk"}
+		if opts.Mode == "lib" {
+			secFlags = append(secFlags, "-ftls-model=initial-exec")
+		}
+		gccArgs = append(secFlags, gccArgs...)
+	}
+
+	if opts.MaxStack > 0 {
+		gccArgs = append([]string{"-fstack-usage"}, gccArgs...)
+	}
+
+	cmd := exec.Command("gcc", gccArgs...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("gcc failed: %w", err)
+	}
+	if opts.MaxStack > 0 {
+		allC := append([]string(nil), cFiles...)
+		if rtC != "" {
+			allC = append(allC, rtC)
+		}
+		if err := checkStackBudget(outDir, outBin, allC, opts.MaxStack); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func pickC23StdFlag() string {
+	for _, flag := range []string{"-std=gnu17", "-std=gnu11"} {
+		cmd := exec.Command("gcc", flag, "-x", "c", "-E", "-")
+		cmd.Stdin = strings.NewReader("")
+		if err := cmd.Run(); err == nil {
+			return flag
+		}
+	}
+	return "-std=gnu11"
+}
+
+type coreDefs struct{}
+
+func (coreDefs) TypeName(t *sema.Type) string {
+	if t == nil {
+		return "void"
+	}
+	g := &generator{typeDefs: make(map[string]bool)}
+	return g.cType(t)
+}
+
+func (coreDefs) RuntimeArtifacts(opts target.EmitOptions) []target.Artifact {
+	if opts.Mode == "app" || opts.Mode == "lib" {
+		return []target.Artifact{
+			{RelPath: "include/karsis/karsis_runtime.h", Kind: "runtime", Content: RuntimeHeader},
+			{RelPath: "src/karsis/karsis_runtime.c", Kind: "runtime", Content: RuntimeSource},
+			{RelPath: "src/karsis/karsis_ct_x86_64.S", Kind: "asm", Content: RuntimeCTx8664},
+		}
+	}
+	return nil
+}
+
+type stdlibProvider struct{}
+
+func (stdlibProvider) SupportsModule(mod string) bool {
+	return sema.IsStdModuleName(mod)
+}
+
+func (stdlibProvider) BridgeArtifacts(usedModules []string, opts target.EmitOptions) []target.Artifact {
+	_ = usedModules
+	_ = opts
+	return nil
+}

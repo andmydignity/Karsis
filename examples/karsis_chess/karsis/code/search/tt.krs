@@ -1,0 +1,100 @@
+package search
+
+import board
+
+// ============================================================================
+// Fixed-Size Transposition Table (Zero Heap, Zobrist-Keyed)
+// ============================================================================
+
+public const size_t TT_SIZE = 32768
+const bitset[64] TT_MASK = bitset[64](32767)
+const require: TT_SIZE == 32768
+
+public const ui8 TT_EMPTY = 0
+public const ui8 TT_EXACT = 1
+public const ui8 TT_LOWER = 2
+public const ui8 TT_UPPER = 3
+
+public struct TTEntry {
+    public:
+    bitset[64] key
+    board.Move bestMove
+    i32 score
+    i8 depth
+    ui8 flag
+}
+
+public struct TranspositionTable {
+    public:
+    [32768]TTEntry entries
+    ui64 hits
+    ui64 stores
+}
+
+public void ttClear(TranspositionTable* tt) {
+    tt.hits = 0
+    tt.stores = 0
+    for i := range 0..32767 {
+        if i >= 0 && i < 32768 {
+            tt.entries[size_t(i)].flag = TT_EMPTY
+            tt.entries[size_t(i)].key = board.ZERO_BB
+            tt.entries[size_t(i)].score = 0
+            tt.entries[size_t(i)].depth = 0
+            tt.entries[size_t(i)].bestMove = board.emptyMove()
+        }
+    }
+}
+
+public size_t ttIndex(bitset[64] key) {
+    ui64 idx = ui64(key & TT_MASK)
+    if idx < 32768 {
+        return size_t(idx)
+    }
+    return 0
+}
+
+public (bool found, TTEntry entry) ttProbe(TranspositionTable* tt, bitset[64] key) {
+    size_t idx = ttIndex(key)
+    if idx < 32768 {
+        TTEntry e = tt.entries[idx]
+        if e.flag != TT_EMPTY && e.key == key {
+            ui64 h = tt.hits
+            if h < 1000000000000 {
+                tt.hits = h + 1
+            }
+            return {true, e}
+        }
+    }
+    return {false, TTEntry{board.ZERO_BB, board.emptyMove(), 0, 0, TT_EMPTY}}
+}
+
+// Nullable T? probe (Clause 6.2(4)) — returns NIL on miss for flow-sensitive narrowing
+public (size_t? res) ttProbeSlot(TranspositionTable* tt, bitset[64] key) {
+    size_t idx = ttIndex(key)
+    if idx < 32768 {
+        TTEntry e = tt.entries[idx]
+        if e.flag != TT_EMPTY && e.key == key {
+            ui64 h = tt.hits
+            if h < 1000000000000 {
+                tt.hits = h + 1
+            }
+            return idx
+        }
+    }
+    return NIL
+}
+
+public void ttStore(TranspositionTable* tt, bitset[64] key, i8 depth, i32 score, ui8 flag, board.Move best) {
+    size_t idx = ttIndex(key)
+    if idx < 32768 {
+        TTEntry cur = tt.entries[idx]
+        // Depth-preferred replacement
+        if cur.flag == TT_EMPTY || cur.key != key || depth >= cur.depth || flag == TT_EXACT {
+            tt.entries[idx] = TTEntry{key, best, score, depth, flag}
+            ui64 st = tt.stores
+            if st < 1000000000000 {
+                tt.stores = st + 1
+            }
+        }
+    }
+}

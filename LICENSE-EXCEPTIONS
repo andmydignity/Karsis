@@ -1,0 +1,56 @@
+KARSIS ADDITIONAL TERMS AND RUNTIME LIBRARY EXCEPTION
+(Under Section 7 of the GNU General Public License, Version 3)
+
+Copyright (C) 2026 andmydignity
+
+This document sets forth additional terms and permissions under Section 7 of
+the GNU General Public License, Version 3 ("GPLv3"), governing the Karsis
+compiler/transpiler, standard library, and runtime libraries.
+
+================================================================================
+1. ADDITIONAL TERMS UNDER GPLv3 SECTION 7(c) (ORIGIN & MODIFICATION NOTICE)
+================================================================================
+
+Pursuant to Section 7(c) of the GNU General Public License, Version 3:
+
+  Misrepresentation of the origin of this material is prohibited. Modified
+  versions of this material must be marked in reasonable ways as different from
+  the original version.
+
+================================================================================
+2. KARSIS RUNTIME LIBRARY EXCEPTION (ADDITIONAL PERMISSION UNDER GPLv3 § 7)
+================================================================================
+
+As a special exception under Section 7 of the GNU General Public License,
+Version 3, when independent Karsis source files ("Independent Modules") are
+compiled or transpiled into any target language, bytecode, or executable code
+("Target Code"), the compilation/transpilation process may include, inline, or
+link portions of Karsis runtime headers, standard library modules, and runtime
+support code (collectively, the "Karsis Runtime Library").
+
+You are hereby granted additional permission to combine the Karsis Runtime
+Library with Independent Modules and to propagate the resulting combined Target
+Code (including generated source or executable output combined with the
+Independent Modules) under license terms of your choice — including non-GPL and
+proprietary licenses — consistent with the licensing of the Independent Modules,
+provided that:
+
+  1. The Independent Modules are not themselves derivative works of the
+     Karsis compiler, transpiler, or Karsis Runtime Library (beyond invoking
+     their standard library and runtime interfaces).
+  2. The translation of Karsis source code into Target Code was performed by
+     an unmodified Karsis compiler/transpiler, a GPLv3-compliant modified
+     version thereof, or an independent clean-room Karsis compiler not based
+     on this GPLv3 compiler/transpiler. Subsequent compilation, bundling, or
+     linking of generated Target Code with any toolchain (proprietary or
+     open-source) is expressly permitted.
+  3. This Exception does not grant permission to extract, separate, or
+     redistribute the Karsis Runtime Library (in source or translated form)
+     as a standalone non-GPL library independent of the combined Independent
+     Modules.
+
+No Weakening of Copyleft:
+This Exception applies solely to combined Target Code and generated output
+formed by compiling Independent Modules with the Karsis Runtime Library.
+Modifications to the Karsis compiler, transpiler, or Karsis Runtime Library
+itself remain strictly governed by GPLv3 together with Section 1 above.

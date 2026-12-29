@@ -1,0 +1,376 @@
+package shader
+
+import math
+
+// ============================================================================
+// Pure-.krs Zero-Heap SDF Bytecode VM — Stack Execution Engine
+// Zero recursion, zero malloc, zero function pointers, zero vtables.
+// Every stack push/pop and instruction fetch is statically proved in-bounds.
+// ============================================================================
+
+private double smoothMin(double a, double b, double k) {
+    if k <= 0.0001 {
+        return math.fmin(a, b)
+    }
+    double h = math.fclamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    return b * (1.0 - h) + a * h - k * h * (1.0 - h)
+}
+
+private double sdfSphere(double px, double py, double pz, double r) {
+    return math.sqrt(px * px + py * py + pz * pz) - r
+}
+
+private double sdfTorus(double px, double py, double pz, double majorR, double minorR) {
+    double qx = math.sqrt(px * px + pz * pz) - majorR
+    return math.sqrt(qx * qx + py * py) - minorR
+}
+
+private double sdfBox(double px, double py, double pz, double b) {
+    double qx = math.abs(px) - b
+    double qy = math.abs(py) - b
+    double qz = math.abs(pz) - b
+    double ox = math.fmax(qx, 0.0)
+    double oy = math.fmax(qy, 0.0)
+    double oz = math.fmax(qz, 0.0)
+    double outside = math.sqrt(ox * ox + oy * oy + oz * oz)
+    double inside = math.fmin(math.fmax(qx, math.fmax(qy, qz)), 0.0)
+    return outside + inside
+}
+
+// Evaluates a compiled SDF shader program at 3D point (x, y, z).
+// `ops` holds opcodes (0..63), `imm` holds immediate double constants (0..63).
+// Returns signed distance `d` and a `VmErr` status code.
+public (double dist, VmErr err) evalSdf(immut view[int] ops, immut view[double] imm, int progLen, double x, double y, double z) {
+    require: 0 <= progLen <= 64
+    [16]double stack = [16]double{}
+    int sp = 0
+
+    double px = x
+    double py = y
+    double pz = z
+
+    for step := range 0..63 {
+        if step < 0 || step >= progLen {
+            return {100.0, VmErr.STEP_LIMIT}
+        }
+        size_t pc = size_t(step)
+        if pc >= ops.len || pc >= imm.len {
+            return {100.0, VmErr.BAD_OPCODE}
+        }
+        int op = ops[pc]
+        double kVal = imm[pc]
+
+        switch op {
+            case OP_HALT:
+                if sp >= 1 && sp <= 16 {
+                    return {stack[size_t(sp - 1)], VmErr.OK}
+                }
+                return {100.0, VmErr.STACK_UNDERFLOW}
+
+            case OP_PUSH_X:
+                if sp >= 0 && sp < 16 {
+                    stack[size_t(sp)] = px
+                    sp = sp + 1
+                } else {
+                    return {100.0, VmErr.STACK_OVERFLOW}
+                }
+
+            case OP_PUSH_Y:
+                if sp >= 0 && sp < 16 {
+                    stack[size_t(sp)] = py
+                    sp = sp + 1
+                } else {
+                    return {100.0, VmErr.STACK_OVERFLOW}
+                }
+
+            case OP_PUSH_Z:
+                if sp >= 0 && sp < 16 {
+                    stack[size_t(sp)] = pz
+                    sp = sp + 1
+                } else {
+                    return {100.0, VmErr.STACK_OVERFLOW}
+                }
+
+            case OP_PUSH_K:
+                if sp >= 0 && sp < 16 {
+                    stack[size_t(sp)] = kVal
+                    sp = sp + 1
+                } else {
+                    return {100.0, VmErr.STACK_OVERFLOW}
+                }
+
+            case OP_ADD:
+                if sp >= 2 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    double a = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = a + b
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_SUB:
+                if sp >= 2 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    double a = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = a - b
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_MUL:
+                if sp >= 2 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    double a = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = a * b
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_MIN:
+                if sp >= 2 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    double a = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = math.fmin(a, b)
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_MAX:
+                if sp >= 2 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    double a = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = math.fmax(a, b)
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_NEG:
+                if sp >= 1 && sp <= 16 {
+                    stack[size_t(sp - 1)] = -stack[size_t(sp - 1)]
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_ABS:
+                if sp >= 1 && sp <= 16 {
+                    stack[size_t(sp - 1)] = math.abs(stack[size_t(sp - 1)])
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_SPHERE:
+                if sp >= 1 && sp <= 16 {
+                    double r = stack[size_t(sp - 1)]
+                    stack[size_t(sp - 1)] = sdfSphere(px, py, pz, r)
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_TORUS:
+                if sp >= 2 && sp <= 16 {
+                    double minorR = stack[size_t(sp - 1)]
+                    double majorR = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = sdfTorus(px, py, pz, majorR, minorR)
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_BOX:
+                if sp >= 1 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    stack[size_t(sp - 1)] = sdfBox(px, py, pz, b)
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_SHIFT_X:
+                if sp >= 1 && sp <= 16 {
+                    px = px - stack[size_t(sp - 1)]
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_SHIFT_Y:
+                if sp >= 1 && sp <= 16 {
+                    py = py - stack[size_t(sp - 1)]
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_SHIFT_Z:
+                if sp >= 1 && sp <= 16 {
+                    pz = pz - stack[size_t(sp - 1)]
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_RESET_P:
+                px = x
+                py = y
+                pz = z
+
+            case OP_SMOOTH_UNION:
+                if sp >= 3 && sp <= 16 {
+                    double k = stack[size_t(sp - 1)]
+                    double b = stack[size_t(sp - 2)]
+                    double a = stack[size_t(sp - 3)]
+                    stack[size_t(sp - 3)] = smoothMin(a, b, k)
+                    sp = sp - 2
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_CARVE:
+                if sp >= 2 && sp <= 16 {
+                    double b = stack[size_t(sp - 1)]
+                    double a = stack[size_t(sp - 2)]
+                    stack[size_t(sp - 2)] = math.fmax(a, -b)
+                    sp = sp - 1
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_ROT_X:
+                if sp >= 1 && sp <= 16 {
+                    double ang = stack[size_t(sp - 1)]
+                    sp = sp - 1
+                    double ca = math.cos(ang)
+                    double sa = math.sin(ang)
+                    double ny = py * ca - pz * sa
+                    double nz = py * sa + pz * ca
+                    py = ny
+                    pz = nz
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            case OP_ROT_Y:
+                if sp >= 1 && sp <= 16 {
+                    double ang = stack[size_t(sp - 1)]
+                    sp = sp - 1
+                    double ca = math.cos(ang)
+                    double sa = math.sin(ang)
+                    double nx = px * ca + pz * sa
+                    double nz = -px * sa + pz * ca
+                    px = nx
+                    pz = nz
+                } else {
+                    return {100.0, VmErr.STACK_UNDERFLOW}
+                }
+
+            default:
+                return {100.0, VmErr.BAD_OPCODE}
+        }
+    }
+    return {100.0, VmErr.STEP_LIMIT}
+}
+
+// Builds a rich CSG 3D sculpture in flat bytecode:
+//   Torus(R=1.05, r=0.36) tilted in X & Y
+//   SMOOTH_UNION with an orbiting Sphere(r=0.48) at (0.95, 0.38, 0.25)
+//   CARVE with a cutout Sphere(r=0.32) at (-0.95, 0.15, 0.45)
+public int buildSculptureProgram(view[int] ops, view[double] imm) {
+    require: ops.len >= 36, imm.len >= 36
+    // Torus tilted nicely toward the camera
+    ops[0] = OP_PUSH_K
+    imm[0] = 0.72
+    ops[1] = OP_ROT_X
+    imm[1] = 0.0
+    ops[2] = OP_PUSH_K
+    imm[2] = 0.48
+    ops[3] = OP_ROT_Y
+    imm[3] = 0.0
+    ops[4] = OP_PUSH_K
+    imm[4] = 1.05
+    ops[5] = OP_PUSH_K
+    imm[5] = 0.36
+    ops[6] = OP_TORUS
+    imm[6] = 0.0
+
+    // Orbiting companion sphere smoothly fused to the rotated torus
+    ops[7] = OP_RESET_P
+    imm[7] = 0.0
+    ops[8] = OP_PUSH_K
+    imm[8] = 0.72
+    ops[9] = OP_ROT_X
+    imm[9] = 0.0
+    ops[10] = OP_PUSH_K
+    imm[10] = 0.48
+    ops[11] = OP_ROT_Y
+    imm[11] = 0.0
+    ops[12] = OP_PUSH_K
+    imm[12] = 0.85
+    ops[13] = OP_SHIFT_X
+    imm[13] = 0.0
+    ops[14] = OP_PUSH_K
+    imm[14] = 0.45
+    ops[15] = OP_SHIFT_Y
+    imm[15] = 0.0
+    ops[16] = OP_PUSH_K
+    imm[16] = 0.30
+    ops[17] = OP_SHIFT_Z
+    imm[17] = 0.0
+    ops[18] = OP_PUSH_K
+    imm[18] = 0.48
+    ops[19] = OP_SPHERE
+    imm[19] = 0.0
+
+    // Smooth-union blend k = 0.28
+    ops[20] = OP_PUSH_K
+    imm[20] = 0.28
+    ops[21] = OP_SMOOTH_UNION
+    imm[21] = 0.0
+
+    // Small center floating orb smoothly joined to the rotated torus
+    ops[22] = OP_RESET_P
+    imm[22] = 0.0
+    ops[23] = OP_PUSH_K
+    imm[23] = 0.72
+    ops[24] = OP_ROT_X
+    imm[24] = 0.0
+    ops[25] = OP_PUSH_K
+    imm[25] = 0.48
+    ops[26] = OP_ROT_Y
+    imm[26] = 0.0
+    ops[27] = OP_PUSH_K
+    imm[27] = -0.35
+    ops[28] = OP_SHIFT_X
+    imm[28] = 0.0
+    ops[29] = OP_PUSH_K
+    imm[29] = -0.25
+    ops[30] = OP_SHIFT_Y
+    imm[30] = 0.0
+    ops[31] = OP_PUSH_K
+    imm[31] = 0.40
+    ops[32] = OP_SPHERE
+    imm[32] = 0.0
+    ops[33] = OP_PUSH_K
+    imm[33] = 0.22
+    ops[34] = OP_SMOOTH_UNION
+    imm[34] = 0.0
+
+    ops[35] = OP_HALT
+    imm[35] = 0.0
+    return 36
+}
+
+// Updates the X/Y rotation immediates inside the compiled shader bytecode
+// in place for all 3 CSG primitives (zero allocation, zero recompilation).
+public void setSculptureAngles(view[double] imm, double rotX, double rotY) {
+    require: imm.len >= 32
+    imm[0] = rotX
+    imm[2] = rotY
+    imm[8] = rotX
+    imm[10] = rotY
+    imm[23] = rotX
+    imm[25] = rotY
+}

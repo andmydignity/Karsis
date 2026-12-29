@@ -1,0 +1,330 @@
+package dns
+
+import net
+import io
+
+// ============================================================================
+// RFC 1035 Zero-Heap DNS Wire Codec (UDP)
+// All bounds, lengths, and compression-pointer jumps are VRA-proved!
+// ============================================================================
+
+public const ui16 TYPE_A     = 1
+public const ui16 TYPE_CNAME = 5
+public const ui16 TYPE_AAAA  = 28
+public const ui16 CLASS_IN   = 1
+
+public enum DnsErr {
+    OK,
+    TOO_SHORT,
+    BAD_NAME,
+    BAD_POINTER,
+    BUF_TOO_SMALL,
+    BAD_HEADER,
+    NO_ANSWER,
+}
+
+public struct DnsHeader {
+    public:
+    ui16 id
+    ui16 flags
+    ui16 qdCount
+    ui16 anCount
+    ui16 nsCount
+    ui16 arCount
+}
+
+public struct DnsAnswer {
+    public:
+    net.IpAddr ip
+    ui32 ttl
+    ui16 rtype
+    bool valid
+}
+
+public ui16 readBe16(immut view[ui8] buf, size_t off) {
+    if off >= 65536 || off + 1 >= buf.len {
+        return 0
+    }
+    return ui16(buf[off]) * 256 + ui16(buf[off + 1])
+}
+
+public ui32 readBe32(immut view[ui8] buf, size_t off) {
+    if off >= 65536 || off + 3 >= buf.len {
+        return 0
+    }
+    ui32 b0 = ui32(buf[off])
+    ui32 b1 = ui32(buf[off + 1])
+    ui32 b2 = ui32(buf[off + 2])
+    ui32 b3 = ui32(buf[off + 3])
+    return b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+}
+
+public void writeBe16(view[ui8] buf, size_t off, ui16 val) {
+    if off >= 65536 || off + 1 >= buf.len {
+        return
+    }
+    buf[off] = ui8(val / 256)
+    buf[off + 1] = ui8(val % 256)
+}
+
+public void writeBe32(view[ui8] buf, size_t off, ui32 val) {
+    if off >= 65536 || off + 3 >= buf.len {
+        return
+    }
+    buf[off] = ui8((val / 16777216) % 256)
+    buf[off + 1] = ui8((val / 65536) % 256)
+    buf[off + 2] = ui8((val / 256) % 256)
+    buf[off + 3] = ui8(val % 256)
+}
+
+public (size_t written, DnsErr err) encodeQuery(view[ui8] dst, ui16 txId, immut view[char] hostname, ui16 qtype) {
+    if dst.len < 20 || hostname.len == 0 || hostname.len > 253 {
+        return {0, DnsErr.BUF_TOO_SMALL}
+    }
+    // 12-byte RFC 1035 header (RD=1 -> flags 0x0100)
+    writeBe16(dst, 0, txId)
+    writeBe16(dst, 2, 0x0100)
+    writeBe16(dst, 4, 1) // QDCOUNT = 1
+    writeBe16(dst, 6, 0)
+    writeBe16(dst, 8, 0)
+    writeBe16(dst, 10, 0)
+
+    // Encode QNAME labels: e.g. "example.com" -> [7]example[3]com[0]
+    size_t outPos = 12
+    size_t labelStart = 0
+    for i := range 0..255 {
+        size_t idx = size_t(i)
+        if idx > hostname.len {
+            break
+        }
+        bool atEnd = idx == hostname.len
+        bool isDot = false
+        if !atEnd && idx < hostname.len {
+            isDot = hostname[idx] == '.'
+        }
+        if atEnd || isDot {
+            if idx < labelStart {
+                return {0, DnsErr.BAD_NAME}
+            }
+            size_t labelLen = idx - labelStart
+            if labelLen == 0 || labelLen > 63 {
+                return {0, DnsErr.BAD_NAME}
+            }
+            if outPos >= dst.len || outPos + 1 > dst.len {
+                return {0, DnsErr.BUF_TOO_SMALL}
+            }
+            dst[outPos] = ui8(labelLen)
+            outPos = outPos + 1
+            for j := range 0..62 {
+                size_t jj = size_t(j)
+                if jj >= labelLen {
+                    break
+                }
+                size_t srcIdx = labelStart + jj
+                if srcIdx < hostname.len && outPos < dst.len {
+                    dst[outPos] = ui8(hostname[srcIdx])
+                    outPos = outPos + 1
+                } else {
+                    return {0, DnsErr.BUF_TOO_SMALL}
+                }
+            }
+            if atEnd {
+                break
+            }
+            labelStart = idx + 1
+        }
+    }
+
+    // Null terminator + QTYPE (2B) + QCLASS (2B)
+    if outPos >= dst.len {
+        return {0, DnsErr.BUF_TOO_SMALL}
+    }
+    dst[outPos] = 0
+    outPos = outPos + 1
+    if dst.len < 4 || outPos > dst.len - 4 {
+        return {0, DnsErr.BUF_TOO_SMALL}
+    }
+    writeBe16(dst, outPos, qtype)
+    writeBe16(dst, outPos + 2, CLASS_IN)
+    return {outPos + 4, DnsErr.OK}
+}
+
+public (DnsHeader hdr, DnsErr err) parseHeader(immut view[ui8] pkt) {
+    if pkt.len < 12 {
+        return {DnsHeader{}, DnsErr.TOO_SHORT}
+    }
+    DnsHeader h = DnsHeader{
+        readBe16(pkt, 0),
+        readBe16(pkt, 2),
+        readBe16(pkt, 4),
+        readBe16(pkt, 6),
+        readBe16(pkt, 8),
+        readBe16(pkt, 10),
+    }
+    return {h, DnsErr.OK}
+}
+
+// Skip/decode a DNS domain name with bounded RFC 1035 compression pointer jumps (0xC0)
+public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] pkt, size_t startOff, view[char] nameOut) {
+    size_t cur = startOff
+    size_t retOff = startOff
+    bool jumped = false
+    size_t outLen = 0
+
+    // Bounded loop guarantees immunity to malicious compression-pointer cycles!
+    for step := range 0..63 {
+        _ = step
+        if cur >= pkt.len {
+            return {0, 0, DnsErr.TOO_SHORT}
+        }
+        ui8 b = pkt[cur]
+        if b == 0 {
+            if !jumped {
+                retOff = cur + 1
+            }
+            return {retOff, outLen, DnsErr.OK}
+        }
+        // RFC 1035 compression pointer: top 2 bits == 11 (b >= 192)
+        if b >= 192 {
+            if cur + 1 >= pkt.len {
+                return {0, 0, DnsErr.BAD_POINTER}
+            }
+            ui16 ptr = ui16(b - 192) * 256 + ui16(pkt[cur + 1])
+            size_t target = size_t(ptr)
+            if target >= pkt.len {
+                return {0, 0, DnsErr.BAD_POINTER}
+            }
+            if !jumped {
+                retOff = cur + 2
+                jumped = true
+            }
+            cur = target
+            continue
+        }
+        // Ordinary label
+        if b > 63 {
+            return {0, 0, DnsErr.BAD_NAME}
+        }
+        size_t lLen = size_t(b)
+        if cur >= 65536 || cur >= pkt.len || lLen >= pkt.len - cur {
+            return {0, 0, DnsErr.TOO_SHORT}
+        }
+        if outLen > 0 && outLen < nameOut.len {
+            nameOut[outLen] = '.'
+            outLen = outLen + 1
+        }
+        for k := range 0..62 {
+            size_t kk = size_t(k)
+            if kk >= lLen {
+                break
+            }
+            size_t sIdx = cur + 1 + kk
+            if sIdx < pkt.len && outLen < nameOut.len {
+                nameOut[outLen] = char(pkt[sIdx])
+                outLen = outLen + 1
+            }
+        }
+        cur = cur + 1 + lLen
+    }
+    return {0, 0, DnsErr.BAD_POINTER}
+}
+
+// Build a synthetic RFC 1035 A-record response with compression pointer (0xC00C)
+public (size_t written, DnsErr err) encodeAResponse(immut view[ui8] query, view[ui8] dst, ui8 a, ui8 b, ui8 c, ui8 d, ui32 ttl) {
+    if query.len < 12 || dst.len < 16 || query.len > dst.len - 16 {
+        return {0, DnsErr.BUF_TOO_SMALL}
+    }
+    // Copy query bytes
+    for i := range 0..511 {
+        size_t idx = size_t(i)
+        if idx >= query.len || idx >= dst.len {
+            break
+        }
+        dst[idx] = query[idx]
+    }
+    // Response flags: QR=1, RD=1, RA=1 -> 0x8180, ANCOUNT=1
+    writeBe16(dst, 2, 0x8180)
+    writeBe16(dst, 6, 1)
+
+    size_t pos = query.len
+    if pos + 16 > dst.len {
+        return {0, DnsErr.BUF_TOO_SMALL}
+    }
+    // Compression pointer to QNAME at offset 12 (0xC00C)
+    dst[pos] = 0xC0
+    dst[pos + 1] = 0x0C
+    writeBe16(dst, pos + 2, TYPE_A)
+    writeBe16(dst, pos + 4, CLASS_IN)
+    writeBe32(dst, pos + 6, ttl)
+    writeBe16(dst, pos + 10, 4) // RDLENGTH = 4
+    dst[pos + 12] = a
+    dst[pos + 13] = b
+    dst[pos + 14] = c
+    dst[pos + 15] = d
+    return {pos + 16, DnsErr.OK}
+}
+
+// Parse first A record from a DNS response packet
+public (DnsAnswer ans, DnsErr err) parseFirstA(immut view[ui8] pkt, ui16 expectedTxId, view[char] nameOut) {
+    hdr, hErr := parseHeader(pkt)
+    if hErr != DnsErr.OK {
+        return {DnsAnswer{}, hErr}
+    }
+    if hdr.id != expectedTxId {
+        return {DnsAnswer{}, DnsErr.BAD_HEADER}
+    }
+    size_t off = 12
+    // Skip questions
+    for q := range 0..7 {
+        if ui16(q) >= hdr.qdCount {
+            break
+        }
+        nextOff, _, nErr := decodeName(pkt, off, nameOut)
+        if nErr != DnsErr.OK {
+            return {DnsAnswer{}, nErr}
+        }
+        if pkt.len < 4 || nextOff > pkt.len - 4 {
+            return {DnsAnswer{}, DnsErr.TOO_SHORT}
+        }
+        off = nextOff + 4
+    }
+    // Scan answers
+    for a := range 0..15 {
+        if ui16(a) >= hdr.anCount {
+            break
+        }
+        nextOff, _, nErr := decodeName(pkt, off, nameOut)
+        if nErr != DnsErr.OK {
+            return {DnsAnswer{}, nErr}
+        }
+        if nextOff >= 65536 || pkt.len < 10 || nextOff > pkt.len - 10 {
+            return {DnsAnswer{}, DnsErr.TOO_SHORT}
+        }
+        ui16 rtype = readBe16(pkt, nextOff)
+        ui32 ttl = readBe32(pkt, nextOff + 4)
+        ui16 rdLen = readBe16(pkt, nextOff + 8)
+        size_t rdataOff = nextOff + 10
+        size_t rdSz = size_t(rdLen)
+        if rdataOff >= pkt.len || rdSz > pkt.len - rdataOff {
+            return {DnsAnswer{}, DnsErr.TOO_SHORT}
+        }
+        if rtype == TYPE_A && rdLen == 4 && rdataOff + 3 < pkt.len {
+            net.IpAddr ip = net.ipv4(pkt[rdataOff], pkt[rdataOff + 1], pkt[rdataOff + 2], pkt[rdataOff + 3])
+            return {DnsAnswer{ip, ttl, TYPE_A, true}, DnsErr.OK}
+        }
+        off = rdataOff + rdSz
+    }
+    return {DnsAnswer{}, DnsErr.NO_ANSWER}
+}
+
+public void printDnsErr(DnsErr e) {
+    switch e {
+        case DnsErr.OK:            _ = io.print("OK")
+        case DnsErr.TOO_SHORT:     _ = io.print("packet too short")
+        case DnsErr.BAD_NAME:      _ = io.print("invalid DNS name")
+        case DnsErr.BAD_POINTER:   _ = io.print("invalid/cyclic compression pointer")
+        case DnsErr.BUF_TOO_SMALL: _ = io.print("buffer too small")
+        case DnsErr.BAD_HEADER:    _ = io.print("transaction ID mismatch")
+        case DnsErr.NO_ANSWER:     _ = io.print("no A record in response")
+    }
+}

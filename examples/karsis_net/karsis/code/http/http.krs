@@ -1,0 +1,118 @@
+package http
+
+import conv
+
+// ============================================================================
+// Zero-Heap HTTP/1.1 Request Parser & Response Builder (view[char] + try)
+// ============================================================================
+
+public enum HttpErr {
+    OK,
+    BAD_METHOD,
+    BAD_PATH,
+    BAD_REQUEST,
+    BUF_TOO_SMALL,
+}
+
+public struct Request {
+    public:
+    size_t methodStart
+    size_t methodLen
+    size_t pathStart
+    size_t pathLen
+    ui16 statusHint
+}
+
+public (Request req, HttpErr err) parseRequestLine(immut view[char] raw) {
+    if raw.len < 12 {
+        return {Request{}, HttpErr.BAD_REQUEST}
+    }
+    // Find first space (end of method)
+    size_t sp1 = 0
+    bool found1 = false
+    for i := range 0..15 {
+        size_t idx = size_t(i)
+        if idx >= raw.len {
+            break
+        }
+        if raw[idx] == ' ' {
+            sp1 = idx
+            found1 = true
+            break
+        }
+    }
+    if !found1 || sp1 == 0 {
+        return {Request{}, HttpErr.BAD_METHOD}
+    }
+    // Find second space (end of path)
+    size_t pathStart = sp1 + 1
+    size_t sp2 = pathStart
+    bool found2 = false
+    for i := range 0..255 {
+        size_t idx = pathStart + size_t(i)
+        if idx >= raw.len {
+            break
+        }
+        if raw[idx] == ' ' || raw[idx] == '\r' || raw[idx] == '\n' {
+            sp2 = idx
+            found2 = true
+            break
+        }
+    }
+    if !found2 || sp2 <= pathStart {
+        return {Request{}, HttpErr.BAD_PATH}
+    }
+    return {Request{0, sp1, pathStart, sp2 - pathStart, 200}, HttpErr.OK}
+}
+
+public bool strEq(immut view[char] a, immut view[char] b) {
+    if a.len != b.len {
+        return false
+    }
+    for i := range 0..255 {
+        size_t idx = size_t(i)
+        if idx >= a.len || idx >= b.len {
+            break
+        }
+        if a[idx] != b[idx] {
+            return false
+        }
+    }
+    return true
+}
+
+public size_t writeBytes(view[ui8] dst, size_t pos, immut view[char] src) {
+    size_t p = pos
+    for i := range 0..1023 {
+        size_t idx = size_t(i)
+        if idx >= src.len || p >= dst.len {
+            break
+        }
+        dst[p] = ui8(src[idx])
+        p = p + 1
+    }
+    return p
+}
+
+public (size_t written, HttpErr err) buildResponse(
+    view[ui8] dst,
+    immut view[char] statusLine,
+    immut view[char] body,
+) {
+    if dst.len < 64 {
+        return {0, HttpErr.BUF_TOO_SMALL}
+    }
+    size_t pos = 0
+    pos = writeBytes(dst, pos, statusLine)
+    pos = writeBytes(dst, pos, "\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: ")
+
+    [24]char lenBuf = [24]char{}
+    ln, lErr := conv.fmt(ui64(body.len), lenBuf[0:24])
+    if lErr != conv.Err.OK {
+        return {0, HttpErr.BUF_TOO_SMALL}
+    }
+    pos = writeBytes(dst, pos, lenBuf[0:ln])
+    pos = writeBytes(dst, pos, "\r\n\r\n")
+    pos = writeBytes(dst, pos, body)
+    return {pos, HttpErr.OK}
+}

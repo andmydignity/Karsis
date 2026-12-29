@@ -1,0 +1,71 @@
+package repo
+
+import conv
+
+// ============================================================================
+// Safe Stack-Allocated SQL Query Builder (Pure .krs, Zero Heap)
+// Escapes single quotes (' -> '') in user strings to prevent SQL injection,
+// and stays strictly within VRA-proved buffer bounds.
+// ============================================================================
+
+public size_t sqlAppend(view[ui8] buf, size_t cur, immut view[ui8] s) {
+    require: cur <= 1024
+    size_t pos = cur
+    for i := range 0..511 {
+        if i >= 0 && i < 512 {
+            size_t ii = size_t(i)
+            if ii < s.len && pos < buf.len && pos < 1023 {
+                buf[pos] = s[ii]
+                pos = pos + 1
+            }
+        }
+    }
+    return pos
+}
+
+public size_t sqlAppendRaw(view[ui8] buf, size_t cur, immut view[char] s) {
+    require: cur <= 1024
+    return sqlAppend(buf, cur, view[ui8](s))
+}
+
+// Appends a single-quoted SQL string literal, escaping any `'` as `''`.
+public size_t sqlAppendQuoted(view[ui8] buf, size_t cur, immut view[char] s) {
+    require: cur <= 1024
+    size_t pos = cur
+    if pos < buf.len && pos < 1023 {
+        buf[pos] = 39 // '\''
+        pos = pos + 1
+    }
+    for i := range 0..127 {
+        if i >= 0 && i < 128 {
+            size_t ii = size_t(i)
+            if ii < s.len && pos + 1 < buf.len && pos < 1021 {
+                ui8 ch = ui8(s[ii])
+                if ch == 39 { // escape ' -> ''
+                    buf[pos] = 39
+                    buf[pos + 1] = 39
+                    pos = pos + 2
+                } else {
+                    buf[pos] = ch
+                    pos = pos + 1
+                }
+            }
+        }
+    }
+    if pos < buf.len && pos < 1023 {
+        buf[pos] = 39 // '\''
+        pos = pos + 1
+    }
+    return pos
+}
+
+// Appends a signed integer decimal literal.
+public size_t sqlAppendInt(view[ui8] buf, size_t cur, int v) {
+    require: cur <= 1024
+    [32]char tmp = [32]char{}
+    n, err := conv.fmt(v, tmp[0:32])
+    if err == conv.Err.OK && n <= 32 {
+        return sqlAppendRaw(buf, cur, tmp[0:n])
+    }
+    return sqlAppendRaw(buf, cur, "0")
+}

@@ -1,0 +1,1098 @@
+import io
+import net
+import time
+import conv
+import os
+import ct
+import dns
+import url
+import tls13
+import http
+import html
+
+// ============================================================================
+// KARSIS WEB  —  Zero-Heap w3m-like TUI Browser in Pure Karsis (.krs)
+//
+// Stack: pure-Karsis UDP DNS -> TCP -> TLS 1.3 (X25519 + ChaCha20-Poly1305)
+//        -> HTTP/1.1 + chunked decoder -> HTML renderer (<nav> filtered!)
+//        -> Interactive ANSI TUI viewport (links, history, open URL)
+//
+// Commands: [j/d]down  [k/u]up  [g]top  [l]links  [1..99]follow  [o url]open  [b]back  [q]quit
+// ============================================================================
+
+const size_t MAX_PAGE  = 131072
+const size_t MAX_LINKS = 128
+
+size_t parsePosInt(immut view[char] s, size_t fallback, size_t minV, size_t maxV) {
+    size_t val = 0
+    bool saw = false
+    for i := range 0..7 {
+        size_t ii = size_t(i)
+        if ii >= s.len { break }
+        char ch = s[ii]
+        if ch >= '0' && ch <= '9' {
+            if val <= 1000 {
+                val = val * 10 + size_t(ui8(ch) - ui8('0'))
+                saw = true
+            }
+        } else {
+            break
+        }
+    }
+    if !saw || val < minV || val > maxV {
+        return fallback
+    }
+    return val
+}
+
+size_t getEnvInt(immut view[char] name, size_t fallback, size_t minV, size_t maxV) {
+    [32]char eb = [32]char{}
+    n, err := os.getenv(name, eb[0:32])
+    if err != io.Err.OK || n == 0 || n > 32 {
+        return fallback
+    }
+    return parsePosInt(eb[0:n], fallback, minV, maxV)
+}
+
+void printU64(ui64 v) {
+    [24]char buf = [24]char{}
+    n, err := conv.fmt(v, buf[0:24])
+    if err == conv.Err.OK { _ = io.print(buf[0:n]) }
+}
+
+bool eqStr(immut view[char] a, immut view[char] b) {
+    if a.len != b.len { return false }
+    for i := range 0..63 {
+        size_t ii = size_t(i)
+        if ii >= a.len || ii >= b.len { break }
+        if a[ii] != b[ii] { return false }
+    }
+    return true
+}
+
+size_t copyStr(view[char] dst, immut view[char] src) {
+    size_t n = 0
+    for i := range 0..511 {
+        size_t ii = size_t(i)
+        if ii >= src.len || ii >= dst.len { break }
+        dst[ii] = src[ii]
+        n = ii + 1
+    }
+    return n
+}
+
+size_t appendBytes(view[ui8] dst, size_t pos, immut view[char] src) {
+    size_t p = pos
+    for i := range 0..1023 {
+        size_t ii = size_t(i)
+        if ii >= src.len || p >= dst.len { break }
+        dst[p] = ui8(src[ii])
+        p = p + 1
+    }
+    return p
+}
+
+// Resolve a relative or protocol-relative href against baseUrl
+size_t resolveHref(immut view[char] baseUrl, immut view[char] href, view[char] out) {
+    if href.len == 0 { return 0 }
+    if href.len >= 7 && (href[0] == 'h' || href[0] == 'H') {
+        return copyStr(out, href)
+    }
+    if href.len >= 2 && href[0] == '/' && href[1] == '/' {
+        size_t p = copyStr(out, "https:")
+        for i := range 0..511 {
+            size_t ii = size_t(i)
+            if ii >= href.len || p >= out.len { break }
+            out[p] = href[ii]
+            p = p + 1
+        }
+        return p
+    }
+    if href[0] == '/' {
+        size_t hostEnd = baseUrl.len
+        size_t slashes = 0
+        for i := range 0..511 {
+            size_t ii = size_t(i)
+            if ii >= baseUrl.len { break }
+            if baseUrl[ii] == '/' {
+                slashes = slashes + 1
+                if slashes == 3 {
+                    hostEnd = ii
+                    break
+                }
+            }
+        }
+        size_t p = 0
+        for i := range 0..511 {
+            size_t ii = size_t(i)
+            if ii >= hostEnd || ii >= baseUrl.len || p >= out.len { break }
+            out[p] = baseUrl[ii]
+            p = p + 1
+        }
+        for i := range 0..511 {
+            size_t ii = size_t(i)
+            if ii >= href.len || p >= out.len { break }
+            out[p] = href[ii]
+            p = p + 1
+        }
+        return p
+    }
+    return 0
+}
+
+public struct FetchResult {
+    public:
+    bool ok
+    bool isTls
+    bool certParsed
+    bool isChunked
+    bool hasContentLength
+    bool eof
+    ui16 statusCode
+    ui64 contentLength
+    size_t rawLen
+    size_t hdrEnd
+    size_t bodyLen
+    size_t redirLen
+    size_t finalUrlLen
+}
+
+size_t readHttpChunk(net.TcpConn* conn, view[char] dst, size_t dstPos, size_t maxReads) {
+    size_t pos = dstPos
+    [4096]ui8 rx = [4096]ui8{}
+    for iter := range 0..31 {
+        if size_t(iter) >= maxReads || pos >= dst.len { break }
+        n, rErr := conn.read(rx[0:4096])
+        if rErr == io.Err.END_OF_FILE || n == 0 || rErr != io.Err.OK {
+            return pos
+        }
+        for i := range 0..4095 {
+            size_t ii = size_t(i)
+            if ii >= n || pos >= dst.len { break }
+            dst[pos] = char(rx[ii])
+            pos = pos + 1
+        }
+        if pos >= dst.len { break }
+    }
+    return pos
+}
+
+size_t decodeBody(immut view[char] rawView, size_t hdrEnd, bool isChunked, view[char] bodyOut) {
+    if hdrEnd > rawView.len { return 0 }
+    immut view[char] rawBody = rawView[hdrEnd:rawView.len]
+    if isChunked {
+        return http.decodeChunked(rawBody, bodyOut)
+    }
+    size_t copied = 0
+    for i := range 0..131071 {
+        size_t ii = size_t(i)
+        if ii >= rawBody.len || ii >= bodyOut.len { break }
+        bodyOut[ii] = rawBody[ii]
+        copied = ii + 1
+    }
+    return copied
+}
+
+(FetchResult res, net.TcpConn? connOut) openOnce(
+    immut view[char] rawUrl,
+    view[char] rawBuf,
+    view[char] bodyOut,
+    view[char] redirOut,
+    tls13.TrafficKeys* keysOut,
+) {
+    res = FetchResult{}
+    net.TcpConn? noConn = NIL
+    parsed, uErr := url.parse(rawUrl)
+    if uErr != url.UrlErr.OK { return {res, noConn} }
+
+    size_t hs = parsed.hostStart
+    size_t hl = parsed.hostLen
+    if hs > 512 || hl > 512 { return {res, noConn} }
+    size_t he = hs + hl
+    if hs > he || he > rawUrl.len { return {res, noConn} }
+    immut view[char] host = rawUrl[hs:he]
+
+    [256]char pathBuf = [256]char{}
+    size_t pathLen = 1
+    pathBuf[0] = '/'
+    size_t ps = parsed.pathStart
+    size_t pl = parsed.pathLen
+    if pl > 0 && ps <= 512 && pl <= 256 {
+        size_t pe = ps + pl
+        if ps <= pe && pe <= rawUrl.len {
+            immut view[char] pv = rawUrl[ps:pe]
+            pathLen = copyStr(pathBuf[0:256], pv)
+        }
+    }
+    if pathLen > 256 { pathLen = 256 }
+
+    targetIp, isLit := url.parseIpv4(host)
+    if !isLit {
+        net.IpAddr dnsSrv = net.ipv4(1, 1, 1, 1)
+        rip, dErr := dns.resolveA(host, dnsSrv)
+        if dErr != dns.DnsErr.OK { return {res, noConn} }
+        targetIp = rip
+    }
+
+    net.SocketAddr dst = net.SocketAddr{targetIp, parsed.port}
+    connOpt, cErr := net.tcpConnect(dst, time.from[time.MS](6000))
+    if cErr != io.Err.OK || connOpt == NIL { return {res, noConn} }
+    net.TcpConn conn = net.TcpConn(connOpt)
+    _ = conn.setTimeout(time.from[time.MS](6000))
+
+    size_t rawLen = 0
+    bool hitEof = false
+    res.isTls = parsed.isTls
+
+    if parsed.isTls {
+        if host.len > 128 || pathLen > 256 {
+            _ = conn.close()
+            return {res, noConn}
+        }
+        [32]ui8 cRand = [32]ui8{}
+        [32]ui8 cPrivP = [32]ui8{}
+        _ = os.randomBytes(cRand[0:32])
+        _ = os.randomBytes(cPrivP[0:32])
+        [32](secret ui8) cPriv = [32](secret ui8){}
+        for i := range 0..31 {
+            size_t ii = size_t(i)
+            cPriv[ii] = secret(cPrivP[ii])
+        }
+        sum, sKeys := tls13.tlsOpenGet(&conn, host, pathBuf[0:pathLen], cRand[0:32], cPriv[0:32])
+        ct.wipe(cPriv[0:32])
+        res.certParsed = sum.certParsed
+        if !sum.serverFinishedOk || !sum.ok {
+            _ = conn.close()
+            return {res, noConn}
+        }
+        for i := range 0..31 { keysOut.key[size_t(i)] = sKeys.key[size_t(i)] }
+        for i := range 0..11 { keysOut.iv[size_t(i)] = sKeys.iv[size_t(i)] }
+        keysOut.seq = sKeys.seq
+
+        // Read initial TLS records until headers are complete (and at least a first chunk arrives)
+        for initStep := range 0..7 {
+            _ = initStep
+            newLen, eof := tls13.tlsReadChunk(&conn, keysOut, rawBuf, rawLen, 2)
+            rawLen = newLen
+            if eof {
+                hitEof = true
+                break
+            }
+            if rawLen > 0 && rawLen <= rawBuf.len {
+                mTmp := http.parseHeaders(rawBuf[0:rawLen])
+                if mTmp.bodyStart > 0 && rawLen >= 16384 {
+                    break
+                }
+                if mTmp.bodyStart > 0 && mTmp.hasContentLength {
+                    size_t bs = mTmp.bodyStart
+                    if bs <= rawLen && rawLen <= 131072 {
+                        ui64 gotBody = ui64(rawLen - bs)
+                        if gotBody >= mTmp.contentLength {
+                            hitEof = true
+                            break
+                        }
+                    }
+                }
+            }
+            if rawLen >= rawBuf.len {
+                hitEof = true
+                break
+            }
+        }
+    } else {
+        [1024]ui8 reqBuf = [1024]ui8{}
+        size_t pos = 0
+        pos = appendBytes(reqBuf[0:1024], pos, "GET ")
+        pos = appendBytes(reqBuf[0:1024], pos, pathBuf[0:pathLen])
+        pos = appendBytes(reqBuf[0:1024], pos, " HTTP/1.1\r\nHost: ")
+        pos = appendBytes(reqBuf[0:1024], pos, host)
+        pos = appendBytes(reqBuf[0:1024], pos, "\r\nUser-Agent: karsis-web/1.0\r\nConnection: close\r\n\r\n")
+        if pos > 1024 {
+            _ = conn.close()
+            return {res, noConn}
+        }
+        _, wErr := conn.write(reqBuf[0:pos])
+        if wErr != io.Err.OK {
+            _ = conn.close()
+            return {res, noConn}
+        }
+        [4096]ui8 rx = [4096]ui8{}
+        for iter := range 0..7 {
+            _ = iter
+            n, rErr := conn.read(rx[0:4096])
+            if rErr == io.Err.END_OF_FILE || n == 0 || rErr != io.Err.OK {
+                hitEof = true
+                break
+            }
+            for i := range 0..4095 {
+                size_t ii = size_t(i)
+                if ii >= n || rawLen >= rawBuf.len { break }
+                rawBuf[rawLen] = char(rx[ii])
+                rawLen = rawLen + 1
+            }
+            if rawLen >= rawBuf.len {
+                hitEof = true
+                break
+            }
+            if rawLen > 0 && rawLen <= rawBuf.len {
+                mTmp := http.parseHeaders(rawBuf[0:rawLen])
+                if mTmp.bodyStart > 0 && mTmp.hasContentLength {
+                    size_t bs = mTmp.bodyStart
+                    if bs <= rawLen && rawLen <= 131072 {
+                        if ui64(rawLen - bs) >= mTmp.contentLength {
+                            hitEof = true
+                            break
+                        }
+                    }
+                }
+                if mTmp.bodyStart > 0 && rawLen >= 16384 {
+                    break
+                }
+            }
+        }
+    }
+
+    if rawLen == 0 || rawLen > rawBuf.len {
+        _ = conn.close()
+        return {res, noConn}
+    }
+    res.rawLen = rawLen
+    immut view[char] rawView = rawBuf[0:rawLen]
+    meta := http.parseHeaders(rawView)
+    res.statusCode = meta.statusCode
+    res.isChunked = meta.isChunked
+    res.hasContentLength = meta.hasContentLength
+    res.contentLength = meta.contentLength
+    size_t bStart = meta.bodyStart
+    if bStart > rawLen { bStart = rawLen }
+    res.hdrEnd = bStart
+
+    if bStart <= rawLen && rawLen <= rawView.len {
+        size_t ls = meta.locStart
+        size_t ll = meta.locLen
+        if ll > 0 && ls <= 131072 && ll <= 512 {
+            size_t le = ls + ll
+            if ls <= le && le <= rawView.len {
+                immut view[char] loc = rawView[ls:le]
+                res.redirLen = copyStr(redirOut, loc)
+            }
+        }
+        res.bodyLen = decodeBody(rawView, bStart, meta.isChunked, bodyOut)
+        res.ok = true
+    }
+
+    if meta.hasContentLength && ui64(res.bodyLen) >= meta.contentLength {
+        hitEof = true
+    }
+    if rawLen >= rawBuf.len {
+        hitEof = true
+    }
+    res.eof = hitEof
+    if hitEof || res.redirLen > 0 {
+        _ = conn.close()
+        return {res, noConn}
+    }
+    return {res, conn}
+}
+
+(FetchResult res, net.TcpConn? connOut) openPage(
+    view[char] urlBuf,
+    size_t initLen,
+    view[char] rawBuf,
+    view[char] bodyOut,
+    tls13.TrafficKeys* keysOut,
+) {
+    size_t curLen = initLen
+    if curLen > urlBuf.len { curLen = urlBuf.len }
+    FetchResult last = FetchResult{}
+    net.TcpConn? active = NIL
+    [512]char redirBuf = [512]char{}
+
+    for hop := range 0..5 {
+        _ = hop
+        if curLen > urlBuf.len { break }
+        if active != NIL {
+            net.TcpConn old = net.TcpConn(active)
+            _ = old.close()
+            active = NIL
+        }
+        last, active = openOnce(urlBuf[0:curLen], rawBuf, bodyOut, redirBuf[0:512], keysOut)
+        size_t rLen = last.redirLen
+        last.finalUrlLen = curLen
+        if !last.ok || rLen == 0 || rLen > 512 {
+            break
+        }
+        if active != NIL {
+            net.TcpConn old = net.TcpConn(active)
+            _ = old.close()
+            active = NIL
+        }
+        [512]char nextUrl = [512]char{}
+        size_t nLen = resolveHref(urlBuf[0:curLen], redirBuf[0:rLen], nextUrl[0:512])
+        if nLen == 0 || nLen > 512 { break }
+        curLen = copyStr(urlBuf, nextUrl[0:nLen])
+    }
+    last.finalUrlLen = curLen
+    return {last, active}
+}
+
+size_t countLines(immut view[char] text) {
+    size_t lines = 1
+    for i := range 0..131071 {
+        size_t ii = size_t(i)
+        if ii >= text.len { break }
+        if text[ii] == '\n' {
+            if lines < 100000 { lines = lines + 1 }
+        }
+    }
+    return lines
+}
+
+void printPadSpaces(size_t n) {
+    for i := range 0..239 {
+        if size_t(i) >= n { break }
+        _ = io.print(" ")
+    }
+}
+
+void printSize(ui64 bytes) {
+    if bytes < 1024 {
+        printU64(bytes)
+        _ = io.print("B")
+    } else {
+        printU64(bytes / 1024)
+        _ = io.print("KB")
+    }
+}
+
+char hexDigit(ui8 v) {
+    if v < 10 { return char(ui8('0') + v) }
+    if v < 16 { return char(ui8('A') + (v - 10)) }
+    return '0'
+}
+
+size_t urlEncode(immut view[char] src, view[char] dst) {
+    size_t p = 0
+    for i := range 0..255 {
+        size_t ii = size_t(i)
+        if ii >= src.len || p >= dst.len { break }
+        char ch = src[ii]
+        ui8 b = ui8(ch)
+        if (b >= ui8('A') && b <= ui8('Z')) ||
+           (b >= ui8('a') && b <= ui8('z')) ||
+           (b >= ui8('0') && b <= ui8('9')) ||
+           ch == '-' || ch == '_' || ch == '.' || ch == '~' {
+            dst[p] = ch
+            p = p + 1
+        } else if ch == ' ' {
+            dst[p] = '+'
+            p = p + 1
+        } else if p < 256 && p + 2 < dst.len {
+            dst[p] = '%'
+            dst[p + 1] = hexDigit(b / 16)
+            dst[p + 2] = hexDigit(b % 16)
+            p = p + 3
+        } else {
+            break
+        }
+    }
+    return p
+}
+
+size_t buildSearchUrl(
+    immut view[char] baseUrl,
+    immut view[char] action,
+    immut view[char] param,
+    immut view[char] query,
+    view[char] out,
+) {
+    size_t p = 0
+    if action.len > 0 {
+        p = resolveHref(baseUrl, action, out)
+    }
+    if p == 0 {
+        p = copyStr(out, baseUrl)
+    }
+    if p > out.len { p = out.len }
+    bool hasQ = false
+    for i := range 0..511 {
+        size_t ii = size_t(i)
+        if ii >= p || ii >= out.len { break }
+        if out[ii] == '?' {
+            hasQ = true
+            break
+        }
+    }
+    if p < out.len {
+        if hasQ { out[p] = '&' } else { out[p] = '?' }
+        p = p + 1
+    }
+    for i := range 0..63 {
+        size_t ii = size_t(i)
+        if ii >= param.len || p >= out.len { break }
+        out[p] = param[ii]
+        p = p + 1
+    }
+    if p < out.len {
+        out[p] = '='
+        p = p + 1
+    }
+    [256]char enc = [256]char{}
+    size_t eLen = urlEncode(query, enc[0:256])
+    for i := range 0..255 {
+        size_t ii = size_t(i)
+        if ii >= eLen || p >= out.len { break }
+        out[p] = enc[ii]
+        p = p + 1
+    }
+    return p
+}
+
+void drawViewport(
+    immut view[char] urlStr,
+    immut view[char] titleStr,
+    immut FetchResult* fr,
+    immut view[char] text,
+    size_t scrollLine,
+    size_t linkCount,
+    bool hasSearch,
+    size_t termCols,
+    size_t viewRows,
+) {
+    _ = io.print("\x1b[2J\x1b[H")
+
+    // Full-width top bar
+    _ = io.print("\x1b[7;1m KARSIS-WEB │ ")
+    size_t used = 14
+    if fr.isTls {
+        _ = io.print("TLS1.3 ")
+        used = used + 7
+    } else {
+        _ = io.print("HTTP ")
+        used = used + 5
+    }
+    printU64(ui64(fr.statusCode))
+    used = used + 3
+    _ = io.print(" │ ")
+    used = used + 3
+    size_t maxT = 50
+    if termCols > used && termCols <= 240 {
+        maxT = termCols - used
+    }
+    if titleStr.len > 0 {
+        size_t hShow = titleStr.len
+        if hShow > maxT { hShow = maxT }
+        if hShow <= titleStr.len {
+            _ = io.print(titleStr[0:hShow])
+            if maxT >= hShow { printPadSpaces(maxT - hShow) }
+        }
+    } else {
+        size_t hShow = urlStr.len
+        if hShow > maxT { hShow = maxT }
+        if hShow <= urlStr.len {
+            _ = io.print(urlStr[0:hShow])
+            if maxT >= hShow { printPadSpaces(maxT - hShow) }
+        }
+    }
+    _ = io.println("\x1b[0m")
+
+    // Content viewport
+    size_t curLine = 0
+    size_t shown = 0
+    size_t lineStart = 0
+    for i := range 0..131071 {
+        size_t ii = size_t(i)
+        if ii >= text.len {
+            if curLine >= scrollLine && shown < viewRows && lineStart < text.len {
+                _ = io.println(text[lineStart:text.len])
+                if shown < 1000 { shown = shown + 1 }
+            }
+            break
+        }
+        if text[ii] == '\n' {
+            if curLine >= scrollLine && shown < viewRows {
+                if lineStart <= ii && ii <= text.len {
+                    _ = io.println(text[lineStart:ii])
+                }
+                if shown < 1000 { shown = shown + 1 }
+                if shown >= viewRows { break }
+            }
+            if curLine < 100000 { curLine = curLine + 1 }
+            lineStart = ii + 1
+        }
+    }
+    for p := range 0..119 {
+        _ = p
+        if shown >= viewRows { break }
+        _ = io.println("")
+        if shown < 1000 { shown = shown + 1 }
+    }
+
+    // Full-width bottom status bar
+    _ = io.print("\x1b[7m ")
+    size_t lc = countLines(text)
+    if scrollLine < 100000 {
+        _ = io.print("L")
+        printU64(ui64(scrollLine + 1))
+    }
+    _ = io.print("/")
+    if lc <= 100000 { printU64(ui64(lc)) }
+    _ = io.print(" │ ")
+    printU64(ui64(linkCount))
+    _ = io.print(" links │ ")
+    printSize(ui64(fr.bodyLen))
+    if fr.hasContentLength {
+        _ = io.print("/")
+        printSize(fr.contentLength)
+    } else if !fr.eof {
+        _ = io.print("+")
+    }
+    if hasSearch {
+        _ = io.print(" │ j/k scroll · s search · l links · # go · o url · b back · q quit ")
+        if termCols > 96 && termCols <= 240 {
+            printPadSpaces(termCols - 96)
+        }
+    } else {
+        _ = io.print(" │ j/k scroll · l links · # go · o url · b back · q quit ")
+        if termCols > 84 && termCols <= 240 {
+            printPadSpaces(termCols - 84)
+        }
+    }
+    _ = io.println("\x1b[0m")
+}
+
+// Parse a positive decimal integer from input line (returns 0 if not a number)
+size_t parseLinkNum(immut view[char] s) {
+    size_t val = 0
+    bool saw = false
+    for i := range 0..5 {
+        size_t ii = size_t(i)
+        if ii >= s.len { break }
+        char ch = s[ii]
+        if ch >= '0' && ch <= '9' {
+            if val <= 10000 {
+                val = val * 10 + size_t(ui8(ch) - ui8('0'))
+                saw = true
+            }
+        } else {
+            break
+        }
+    }
+    if !saw { return 0 }
+    return val
+}
+
+int main() {
+    bool dumpMode = false
+    [512]char urlBuf = [512]char{}
+    size_t urlLen = 0
+    bool hasUrl = false
+
+    size_t argc = os.argc()
+    for i := range 1..15 {
+        size_t idx = size_t(i)
+        if idx >= argc { break }
+        [512]char argBuf = [512]char{}
+        an, aErr := os.argv(idx, argBuf[0:512])
+        if aErr != io.Err.OK || an > 512 { continue }
+        immut view[char] arg = argBuf[0:an]
+        if eqStr(arg, "--dump") || eqStr(arg, "-dump") {
+            dumpMode = true
+        } else if !hasUrl {
+            urlLen = copyStr(urlBuf[0:512], arg)
+            hasUrl = true
+        }
+    }
+    if !hasUrl {
+        urlLen = copyStr(urlBuf[0:512], "https://example.com/")
+    }
+    if urlLen > 512 { urlLen = 512 }
+
+    // Auto-detect live terminal size via io.termInfo() (falls back to COLUMNS/LINES or 120x41)
+    size_t termCols = getEnvInt("COLUMNS", 120, 40, 240)
+    size_t termRows = getEnvInt("LINES", 41, 12, 120)
+    ti, tiErr := io.termInfo()
+    if tiErr == io.Err.OK && ti.isTty {
+        size_t tc = ti.cols
+        size_t tr = ti.rows
+        if tc >= 40 && tc <= 240 { termCols = tc }
+        if tr >= 12 && tr <= 120 { termRows = tr }
+    }
+    size_t viewRows = 38
+    if termRows >= 12 && termRows <= 120 { viewRows = termRows - 3 }
+    size_t wrapCol = 118
+    if termCols >= 40 && termCols <= 240 { wrapCol = termCols - 2 }
+
+    // History stack (up to 8 back URLs)
+    [8][512]char histUrls = [8][512]char{}
+    [8]size_t histLens = [8]size_t{}
+    size_t histDepth = 0
+
+    [131072]char rawBuf = [131072]char{}
+    [131072]char htmlBuf = [131072]char{}
+    [131072]char textBuf = [131072]char{}
+    [256]char titleBuf = [256]char{}
+    [128]html.Link links = [128]html.Link{}
+
+    net.TcpConn? activeConn = NIL
+    tls13.TrafficKeys sApKeys = tls13.TrafficKeys{}
+    bool needFetch = true
+    FetchResult fr = FetchResult{}
+    html.Doc doc = html.Doc{}
+    size_t bLen = 0
+    size_t tLen = 0
+    size_t titleLen = 0
+    size_t scroll = 0
+    size_t totalLines = 1
+    [512]char cmdBuf = [512]char{}
+
+    loop {
+        if needFetch {
+            if activeConn != NIL {
+                net.TcpConn old = net.TcpConn(activeConn)
+                _ = old.close()
+                activeConn = NIL
+            }
+            fr, activeConn = openPage(urlBuf[0:512], urlLen, rawBuf[0:131072], htmlBuf[0:131072], &sApKeys)
+            size_t fLen = fr.finalUrlLen
+            if fLen <= 512 { urlLen = fLen } else { urlLen = 512 }
+            if !fr.ok {
+                if activeConn != NIL {
+                    net.TcpConn old = net.TcpConn(activeConn)
+                    _ = old.close()
+                    activeConn = NIL
+                }
+                _ = io.println("karsis_web: failed to fetch URL")
+                if dumpMode || histDepth == 0 || histDepth > 8 { return 1 }
+                // Restore previous page from history
+                histDepth = histDepth - 1
+                size_t hl = histLens[histDepth]
+                if hl <= 512 {
+                    urlLen = copyStr(urlBuf[0:512], histUrls[histDepth][0:hl])
+                }
+                continue
+            }
+            bLen = fr.bodyLen
+            if bLen > 131072 { bLen = 131072 }
+            doc = html.render(htmlBuf[0:bLen], textBuf[0:131072], titleBuf[0:256], links[0:128], wrapCol, !dumpMode)
+            tLen = doc.textLen
+            if tLen > 131072 { tLen = 131072 }
+            titleLen = doc.titleLen
+            if titleLen > 256 { titleLen = 256 }
+            totalLines = countLines(textBuf[0:tLen])
+            // If the initial chunk is mostly <head>/<style>/<script> (e.g. WordPress 64KB+ <head>),
+            // keep pulling chunks until there is enough rendered content to fill the viewport.
+            if !dumpMode {
+                for fill := range 0..15 {
+                    _ = fill
+                    if totalLines >= viewRows || fr.eof || activeConn == NIL || fr.rawLen >= 131072 {
+                        break
+                    }
+                    net.TcpConn c = net.TcpConn(activeConn)
+                    size_t prevLen = fr.rawLen
+                    if fr.isTls {
+                        newLen, eof := tls13.tlsReadChunk(&c, &sApKeys, rawBuf[0:131072], fr.rawLen, 4)
+                        fr.rawLen = newLen
+                        if eof { fr.eof = true }
+                    } else {
+                        size_t newLen = readHttpChunk(&c, rawBuf[0:131072], fr.rawLen, 8)
+                        fr.rawLen = newLen
+                        if newLen == prevLen { fr.eof = true }
+                    }
+                    if fr.rawLen >= 131072 { fr.eof = true }
+                    if fr.hasContentLength {
+                        size_t rl = fr.rawLen
+                        size_t he = fr.hdrEnd
+                        if he <= rl && rl <= 131072 {
+                            if ui64(rl - he) >= fr.contentLength {
+                                fr.eof = true
+                            }
+                        }
+                    }
+                    if fr.eof {
+                        _ = c.close()
+                        activeConn = NIL
+                    } else {
+                        activeConn = c
+                    }
+                    size_t rlNow = fr.rawLen
+                    if rlNow > prevLen && rlNow <= 131072 {
+                        fr.bodyLen = decodeBody(rawBuf[0:rlNow], fr.hdrEnd, fr.isChunked, htmlBuf[0:131072])
+                        bLen = fr.bodyLen
+                        if bLen > 131072 { bLen = 131072 }
+                        doc = html.render(htmlBuf[0:bLen], textBuf[0:131072], titleBuf[0:256], links[0:128], wrapCol, true)
+                        tLen = doc.textLen
+                        if tLen > 131072 { tLen = 131072 }
+                        titleLen = doc.titleLen
+                        if titleLen > 256 { titleLen = 256 }
+                        totalLines = countLines(textBuf[0:tLen])
+                    }
+                }
+            }
+            scroll = 0
+            needFetch = false
+        }
+
+        // In --dump mode, drain the rest of the stream up to buffer limit
+        if dumpMode {
+            if !fr.eof && activeConn != NIL {
+                net.TcpConn c = net.TcpConn(activeConn)
+                for drain := range 0..31 {
+                    _ = drain
+                    if fr.eof || fr.rawLen >= 131072 { break }
+                    if fr.isTls {
+                        newLen, eof := tls13.tlsReadChunk(&c, &sApKeys, rawBuf[0:131072], fr.rawLen, 4)
+                        fr.rawLen = newLen
+                        if eof { fr.eof = true }
+                    } else {
+                        size_t prevLen = fr.rawLen
+                        size_t newLen = readHttpChunk(&c, rawBuf[0:131072], fr.rawLen, 8)
+                        fr.rawLen = newLen
+                        if newLen == prevLen { fr.eof = true }
+                    }
+                    if fr.rawLen >= 131072 { fr.eof = true }
+                    if fr.hasContentLength {
+                        size_t rl = fr.rawLen
+                        size_t he = fr.hdrEnd
+                        if he <= rl && rl <= 131072 {
+                            if ui64(rl - he) >= fr.contentLength {
+                                fr.eof = true
+                            }
+                        }
+                    }
+                }
+                _ = c.close()
+                activeConn = NIL
+                size_t rlEnd = fr.rawLen
+                if rlEnd <= 131072 {
+                    fr.bodyLen = decodeBody(rawBuf[0:rlEnd], fr.hdrEnd, fr.isChunked, htmlBuf[0:131072])
+                    bLen = fr.bodyLen
+                    if bLen > 131072 { bLen = 131072 }
+                    doc = html.render(htmlBuf[0:bLen], textBuf[0:131072], titleBuf[0:256], links[0:128], wrapCol, false)
+                    tLen = doc.textLen
+                    if tLen > 131072 { tLen = 131072 }
+                    titleLen = doc.titleLen
+                    if titleLen > 256 { titleLen = 256 }
+                }
+            }
+            if titleLen > 0 {
+                _ = io.print("Title: ")
+                _ = io.println(titleBuf[0:titleLen])
+            }
+            _ = io.print("URL:   ")
+            _ = io.println(urlBuf[0:urlLen])
+            _ = io.print("Proto: ")
+            if fr.isTls { _ = io.print("TLS 1.3") } else { _ = io.print("HTTP/1.1") }
+            _ = io.print(" (HTTP ")
+            printU64(ui64(fr.statusCode))
+            _ = io.print(", ")
+            printU64(ui64(fr.bodyLen))
+            if fr.hasContentLength {
+                _ = io.print("/")
+                printU64(fr.contentLength)
+            }
+            _ = io.print(" bytes, ")
+            printU64(ui64(doc.linkCount))
+            if doc.hasSearch {
+                _ = io.println(" links, search)")
+            } else {
+                _ = io.println(" links)")
+            }
+            _ = io.println("──────────────────────────────────────────────────────────────────────────────")
+            _ = io.println(textBuf[0:tLen])
+            return 0
+        }
+
+        // Lazy-load next buffer chunk when scrolling near the end of the loaded content
+        if !fr.eof && activeConn != NIL && fr.rawLen < 131072 && scroll < 100000 && viewRows < 1000 {
+            if scroll + viewRows + 12 >= totalLines {
+                net.TcpConn c = net.TcpConn(activeConn)
+                size_t prevLen = fr.rawLen
+                if fr.isTls {
+                    newLen, eof := tls13.tlsReadChunk(&c, &sApKeys, rawBuf[0:131072], fr.rawLen, 4)
+                    fr.rawLen = newLen
+                    if eof { fr.eof = true }
+                } else {
+                    size_t newLen = readHttpChunk(&c, rawBuf[0:131072], fr.rawLen, 8)
+                    fr.rawLen = newLen
+                    if newLen == prevLen { fr.eof = true }
+                }
+                if fr.rawLen >= 131072 { fr.eof = true }
+                if fr.hasContentLength {
+                    size_t rl = fr.rawLen
+                    size_t he = fr.hdrEnd
+                    if he <= rl && rl <= 131072 {
+                        if ui64(rl - he) >= fr.contentLength {
+                            fr.eof = true
+                        }
+                    }
+                }
+                if fr.eof {
+                    _ = c.close()
+                    activeConn = NIL
+                } else {
+                    activeConn = c
+                }
+                size_t rlNow = fr.rawLen
+                if rlNow > prevLen && rlNow <= 131072 {
+                    fr.bodyLen = decodeBody(rawBuf[0:rlNow], fr.hdrEnd, fr.isChunked, htmlBuf[0:131072])
+                    bLen = fr.bodyLen
+                    if bLen > 131072 { bLen = 131072 }
+                    doc = html.render(htmlBuf[0:bLen], textBuf[0:131072], titleBuf[0:256], links[0:128], wrapCol, true)
+                    tLen = doc.textLen
+                    if tLen > 131072 { tLen = 131072 }
+                    titleLen = doc.titleLen
+                    if titleLen > 256 { titleLen = 256 }
+                    totalLines = countLines(textBuf[0:tLen])
+                }
+            }
+        }
+
+        drawViewport(urlBuf[0:urlLen], titleBuf[0:titleLen], &fr, textBuf[0:tLen], scroll, doc.linkCount, doc.hasSearch, termCols, viewRows)
+        _ = io.print("> ")
+        cn, cErr := io.readLine(cmdBuf[0:512])
+        if cErr == io.Err.END_OF_FILE || cn == 0 {
+            break
+        }
+        if cn > 512 { cn = 512 }
+        // Strip trailing \r / \n
+        size_t cl = cn
+        for i := range 0..1 {
+            _ = i
+            if cl > 0 && (cmdBuf[cl - 1] == '\n' || cmdBuf[cl - 1] == '\r') {
+                cl = cl - 1
+            }
+        }
+        if cl == 0 { continue }
+
+        char c0 = cmdBuf[0]
+        if c0 == 'q' || c0 == 'Q' {
+            break
+        } else if c0 == 'j' || c0 == 'd' {
+            size_t step = 8
+            if scroll < 100000 && scroll + step < totalLines {
+                scroll = scroll + step
+            }
+        } else if c0 == 'k' || c0 == 'u' {
+            if scroll >= 8 && scroll <= 100000 { scroll = scroll - 8 } else { scroll = 0 }
+        } else if c0 == 'g' {
+            scroll = 0
+        } else if c0 == 'b' {
+            if histDepth > 0 && histDepth <= 8 {
+                histDepth = histDepth - 1
+                size_t pl = histLens[histDepth]
+                if pl <= 512 {
+                    urlLen = copyStr(urlBuf[0:512], histUrls[histDepth][0:pl])
+                    needFetch = true
+                }
+            }
+        } else if c0 == 'o' && cl > 2 && cmdBuf[1] == ' ' {
+            if histDepth < 8 {
+                histLens[histDepth] = copyStr(histUrls[histDepth][0:512], urlBuf[0:urlLen])
+                histDepth = histDepth + 1
+            }
+            urlLen = copyStr(urlBuf[0:512], cmdBuf[2:cl])
+            needFetch = true
+        } else if c0 == 's' && (cl == 1 || cmdBuf[1] == ' ') {
+            if !doc.hasSearch {
+                _ = io.println("No <search> form found on this page. Press Enter...")
+                _, _ = io.readLine(cmdBuf[0:512])
+            } else {
+                [256]char qBuf = [256]char{}
+                size_t qLen = 0
+                if cl > 2 && cmdBuf[1] == ' ' {
+                    qLen = copyStr(qBuf[0:256], cmdBuf[2:cl])
+                } else {
+                    _ = io.print("Search: ")
+                    qn, qErr := io.readLine(qBuf[0:256])
+                    if qErr == io.Err.OK && qn > 0 && qn <= 256 {
+                        qLen = qn
+                        for qi := range 0..1 {
+                            _ = qi
+                            if qLen > 0 && (qBuf[qLen - 1] == '\n' || qBuf[qLen - 1] == '\r') {
+                                qLen = qLen - 1
+                            }
+                        }
+                    }
+                }
+                if qLen > 0 && qLen <= 256 {
+                    size_t actS = doc.searchActionStart
+                    size_t actL = doc.searchActionLen
+                    size_t ps = doc.searchParamStart
+                    size_t pl = doc.searchParamLen
+                    if ps <= 131072 && pl > 0 && pl <= 64 {
+                        size_t pE = ps + pl
+                        if ps <= pE && pE <= bLen {
+                            [512]char nextUrl = [512]char{}
+                            size_t nLen = 0
+                            if actS <= 131072 && actL > 0 && actL <= 256 {
+                                size_t actE = actS + actL
+                                if actS <= actE && actE <= bLen {
+                                    nLen = buildSearchUrl(urlBuf[0:urlLen], htmlBuf[actS:actE], htmlBuf[ps:pE], qBuf[0:qLen], nextUrl[0:512])
+                                }
+                            } else {
+                                [1]char emptyAct = [1]char{}
+                                nLen = buildSearchUrl(urlBuf[0:urlLen], emptyAct[0:0], htmlBuf[ps:pE], qBuf[0:qLen], nextUrl[0:512])
+                            }
+                            if nLen > 0 && nLen <= 512 {
+                                if histDepth < 8 {
+                                    histLens[histDepth] = copyStr(histUrls[histDepth][0:512], urlBuf[0:urlLen])
+                                    histDepth = histDepth + 1
+                                }
+                                urlLen = copyStr(urlBuf[0:512], nextUrl[0:nLen])
+                                needFetch = true
+                            }
+                        }
+                    }
+                }
+            }
+        } else if c0 == 'l' {
+            _ = io.println("\n─── Extracted Links ───")
+            for li := range 0..39 {
+                size_t lIdx = size_t(li)
+                if lIdx >= doc.linkCount { break }
+                size_t hs = links[lIdx].hrefStart
+                size_t hl = links[lIdx].hrefLen
+                if hs <= 131072 && hl <= 131072 {
+                    size_t he = hs + hl
+                    if hs <= he && he <= bLen {
+                        _ = io.print("  \x1b[33m[")
+                        printU64(ui64(lIdx + 1))
+                        _ = io.print("]\x1b[0m ")
+                        _ = io.println(htmlBuf[hs:he])
+                    }
+                }
+            }
+            _ = io.print("Press Enter...")
+            _, _ = io.readLine(cmdBuf[0:512])
+        } else if c0 >= '1' && c0 <= '9' {
+            size_t num = parseLinkNum(cmdBuf[0:cl])
+            if num >= 1 && num <= doc.linkCount && num <= 128 {
+                size_t lIdx = num - 1
+                size_t hs = links[lIdx].hrefStart
+                size_t hl = links[lIdx].hrefLen
+                if hs <= 131072 && hl <= 131072 {
+                    size_t he = hs + hl
+                    if hs <= he && he <= bLen {
+                        [512]char nextUrl = [512]char{}
+                        size_t nLen = resolveHref(urlBuf[0:urlLen], htmlBuf[hs:he], nextUrl[0:512])
+                        if nLen > 0 && nLen <= 512 {
+                            if histDepth < 8 {
+                                histLens[histDepth] = copyStr(histUrls[histDepth][0:512], urlBuf[0:urlLen])
+                                histDepth = histDepth + 1
+                            }
+                            urlLen = copyStr(urlBuf[0:512], nextUrl[0:nLen])
+                            needFetch = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if activeConn != NIL {
+        net.TcpConn old = net.TcpConn(activeConn)
+        _ = old.close()
+        activeConn = NIL
+    }
+    return 0
+}

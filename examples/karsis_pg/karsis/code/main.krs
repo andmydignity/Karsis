@@ -1,0 +1,164 @@
+import io
+import net
+import time
+import conv
+import pgwire
+
+// ============================================================================
+// Karsis PostgreSQL v3.0 Client Demo (Pure .krs, Zero Heap, No libpq!)
+// Connects over real TCP loopback (127.0.0.1:15432), authenticates,
+// executes SELECT, INSERT, and an invalid query (ErrorResponse), then closes.
+// ============================================================================
+
+void writeAll(net.TcpConn* conn, immut view[ui8] data) {
+    _, _ = conn.write(data)
+}
+
+(int rows, pgwire.PgErr err) runSimpleQuery(net.TcpConn* conn, immut view[ui8] sql, view[ui8] txBuf, view[ui8] rxBuf) {
+    require: txBuf.len >= 512, rxBuf.len >= 4096
+    size_t qLen = pgwire.encodeQuery(txBuf, sql)
+    if qLen > txBuf.len {
+        return {0, pgwire.PgErr.BUFFER_TOO_SMALL}
+    }
+    _, wErr := conn.write(txBuf[0:qLen])
+    if wErr != io.Err.OK {
+        return {0, pgwire.PgErr.IO_FAIL}
+    }
+
+    int rowCount = 0
+    pgwire.PgErr finalErr = pgwire.PgErr.OK
+    size_t nread = 0
+    io.Err rErr = io.Err.OK
+    nread, rErr = conn.read(rxBuf)
+    if rErr != io.Err.OK || nread == 0 {
+        return {0, pgwire.PgErr.IO_FAIL}
+    }
+
+    size_t off = 0
+    for step := range 0..31 {
+        _ = step
+        if off + 5 > nread || off > 4091 {
+            return {rowCount, finalErr}
+        }
+        ui8 msgType = rxBuf[off]
+        ui32 msgLenU = pgwire.readU32BE(rxBuf, off + 1)
+        if msgLenU < 4 || msgLenU > 4096 {
+            return {rowCount, pgwire.PgErr.PROTO_ERR}
+        }
+        size_t bodyLen = size_t(msgLenU - 4)
+        size_t bodyStart = off + 5
+        size_t bodyEnd = bodyStart + bodyLen
+        if bodyEnd > nread || bodyEnd > rxBuf.len {
+            return {rowCount, pgwire.PgErr.PROTO_ERR}
+        }
+        immut view[ui8] body = rxBuf[bodyStart:bodyEnd]
+
+        if msgType == pgwire.MSG_DATA_ROW {
+            pgwire.printDataRow(body)
+            rowCount = rowCount + 1
+        } else if msgType == pgwire.MSG_CMD_DONE {
+            if body.len > 1 {
+                _ = io.print("  CMD: ")
+                _ = io.println(view[char](body[0:body.len - 1]))
+            }
+        } else if msgType == pgwire.MSG_ERR {
+            pgwire.printErrorMessage(body)
+            finalErr = pgwire.PgErr.SERVER_ERR
+        } else if msgType == pgwire.MSG_READY {
+            return {rowCount, finalErr}
+        }
+
+        off = bodyEnd
+    }
+    return {rowCount, finalErr}
+}
+
+int main() {
+    _ = io.println("====================================================================")
+    _ = io.println("  KARSIS POSTGRESQL v3.0 CLIENT  |  Pure .krs (Zero Heap, No libpq)")
+    _ = io.println("====================================================================")
+
+    net.IpAddr ip = net.ipv4(127, 0, 0, 1)
+    net.SocketAddr addr = net.SocketAddr{ip, 15432}
+    connOpt, cErr := net.tcpConnect(addr, time.from[time.MS](5000))
+    if cErr != io.Err.OK || connOpt == NIL {
+        _ = io.println("  [FAIL] TCP connect to 127.0.0.1:15432 failed")
+        return 1
+    }
+    net.TcpConn conn = net.TcpConn(connOpt)
+    _ = io.println("  [PASS] Connected to PostgreSQL v3.0 over TCP 127.0.0.1:15432")
+
+    [1024]ui8 txBuf = [1024]ui8{}
+    [4096]ui8 rxBuf = [4096]ui8{}
+
+    // 1. Send StartupMessage (protocol 3.0)
+    size_t stLen = pgwire.encodeStartup(txBuf[0:1024], view[ui8]("karsis"), view[ui8]("appdb"))
+    if stLen > 1024 {
+        _ = conn.close()
+        return 1
+    }
+    _, _ = conn.write(txBuf[0:stLen])
+
+    // 2. Read Auth challenge / AuthOk
+    rn, rErr := conn.read(rxBuf[0:4096])
+    if rErr != io.Err.OK || rn < 9 {
+        _ = io.println("  [FAIL] Failed reading auth response")
+        _ = conn.close()
+        return 1
+    }
+    if rxBuf[0] == pgwire.MSG_AUTH {
+        ui32 authCode = pgwire.readU32BE(rxBuf[0:4096], 5)
+        if authCode == 3 {
+            _ = io.println("  [PASS] Server requested CleartextPassword (auth code 3)")
+            size_t pwLen = pgwire.encodePassword(txBuf[0:1024], view[ui8]("secret_pw"))
+            if pwLen <= 1024 {
+                _, _ = conn.write(txBuf[0:pwLen])
+            }
+            rn2, rErr2 := conn.read(rxBuf[0:4096])
+            if rErr2 != io.Err.OK || rn2 < 9 || rxBuf[0] != pgwire.MSG_AUTH || pgwire.readU32BE(rxBuf[0:4096], 5) != 0 {
+                _ = io.println("  [FAIL] Authentication rejected")
+                _ = conn.close()
+                return 1
+            }
+            _ = io.println("  [PASS] Authenticated (AuthenticationOk)")
+        } else if authCode == 0 {
+            _ = io.println("  [PASS] Authenticated (trust / AuthenticationOk)")
+        }
+    }
+
+    // 3. SELECT query
+    _ = io.println("\n[1] SELECT id, name, score FROM karsis_users ORDER BY id;")
+    rows, qErr := runSimpleQuery(&conn, view[ui8]("SELECT id, name, score FROM karsis_users ORDER BY id;"), txBuf[0:1024], rxBuf[0:4096])
+    [32]char nb = [32]char{}
+    nFmt, _ := conv.fmt(rows, nb[0:32])
+    _ = io.print("  rows returned: ")
+    _ = io.println(nb[0:nFmt])
+    bool ok1 = (qErr == pgwire.PgErr.OK) && (rows == 3)
+
+    // 4. INSERT query
+    _ = io.println("\n[2] INSERT INTO karsis_users VALUES (4, 'grace', 100);")
+    _, insErr := runSimpleQuery(&conn, view[ui8]("INSERT INTO karsis_users VALUES (4, 'grace', 100);"), txBuf[0:1024], rxBuf[0:4096])
+    bool ok2 = (insErr == pgwire.PgErr.OK)
+
+    // 5. Invalid SQL query -> clean ErrorResponse ('E') handling
+    _ = io.println("\n[3] BAD SQL (expect ErrorResponse 'E')")
+    _, badErr := runSimpleQuery(&conn, view[ui8]("BAD SQL;"), txBuf[0:1024], rxBuf[0:4096])
+    bool ok3 = (badErr == pgwire.PgErr.SERVER_ERR)
+
+    // 6. Send Terminate ('X') and close socket
+    size_t termLen = pgwire.encodeTerminate(txBuf[0:1024])
+    if termLen <= 1024 {
+        _, _ = conn.write(txBuf[0:termLen])
+    }
+    _ = conn.close()
+
+    _ = io.println("\n====================================================================")
+    if ok1 && ok2 && ok3 {
+        _ = io.println("  OVERALL RESULT: POSTGRESQL v3.0 WIRE PROTOCOL TEST PASSED!")
+        _ = io.println("====================================================================")
+        return 0
+    }
+    _ = io.println("  OVERALL RESULT: ONE OR MORE CHECKS FAILED")
+    _ = io.println("====================================================================")
+    return 1
+}

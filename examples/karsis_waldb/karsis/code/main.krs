@@ -1,0 +1,219 @@
+import io
+import conv
+import page
+import wal
+
+// ============================================================================
+// Karsis WAL-DB — Pure .krs Zero-Heap Slotted-Page Storage Engine + WAL
+// Stress-tests VRA (intervals, congruence, DBM, midpoint, guarded-NIL,
+// bounded loops, checked arithmetic) AND constant-time SipHash-2-4 sealing!
+// ============================================================================
+
+void printI64(immut view[char] label, i64 v) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmt(v, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+void printHex(immut view[char] label, ui64 v) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmtRadix(v, 16, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.print("0x")
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+void printCheck(immut view[char] label, bool ok) {
+    if ok {
+        _ = io.print("  [PASS] ")
+    } else {
+        _ = io.print("  [FAIL] ")
+    }
+    _ = io.println(label)
+}
+
+bool bytesEq(immut view[ui8] a, immut view[ui8] b) {
+    if a.len != b.len {
+        return false
+    }
+    for i := range 0..255 {
+        if i >= 0 && i < 256 {
+            size_t idx = size_t(i)
+            if idx < a.len && idx < b.len {
+                if a[idx] != b[idx] {
+                    return false
+                }
+            }
+        }
+    }
+    return true
+}
+
+int main() {
+    _ = io.println("====================================================================")
+    _ = io.println("  KARSIS WAL-DB  |  Zero-Heap 4KB Slotted-Page Engine + Signed WAL")
+    _ = io.println("  Packages: seal + page + wal + main  |  Heap: 0 bytes  |  Rec: 0")
+    _ = io.println("====================================================================")
+
+    bool allOk = true
+
+    [16]ui8 macKey = [16]ui8{
+        0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe,
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    }
+    [4096]ui8 pg = [4096]ui8{}
+    [16384]ui8 walBuf = [16384]ui8{}
+    size_t walCur = 0
+    ui32 seq = 1
+
+    page.initPage(pg[0:4096], 42)
+
+    // ---- 1. Out-of-order inserts (tests sorted binary-search insertion!) ---
+    _ = io.println("\n[1] Slotted-Page Sorted Inserts & Midpoint Binary Search")
+    immut view[ui8] v10 = view[ui8]("alpha-record")
+    immut view[ui8] v20 = view[ui8]("beta-record-long-payload-0123456789")
+    immut view[ui8] v30 = view[ui8]("gamma")
+    immut view[ui8] v40 = view[ui8]("delta-db-value")
+    immut view[ui8] v50 = view[ui8]("epsilon-updated-v2")
+    [1]ui8 empty = [1]ui8{}
+
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 300, v30, macKey[0:16])
+    seq = seq + 1
+    _ = page.put(pg[0:4096], 300, v30)
+    if walCur > 16384 {
+        return 1
+    }
+
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 100, v10, macKey[0:16])
+    seq = seq + 1
+    _ = page.put(pg[0:4096], 100, v10)
+    if walCur > 16384 {
+        return 1
+    }
+
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 400, v40, macKey[0:16])
+    seq = seq + 1
+    _ = page.put(pg[0:4096], 400, v40)
+    if walCur > 16384 {
+        return 1
+    }
+
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 200, v20, macKey[0:16])
+    seq = seq + 1
+    _ = page.put(pg[0:4096], 200, v20)
+    if walCur > 16384 {
+        return 1
+    }
+
+    // Delete key 300 and update key 100 (creates fragmented dead payload space)
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_DEL, 300, empty[0:0], macKey[0:16])
+    seq = seq + 1
+    _ = page.remove(pg[0:4096], 300)
+    if walCur > 16384 {
+        return 1
+    }
+
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 100, v50, macKey[0:16])
+    seq = seq + 1
+    _ = page.put(pg[0:4096], 100, v50)
+    if walCur > 16384 {
+        return 1
+    }
+
+    ui32 slotsBefore = page.getSlotCount(pg[0:4096])
+    ui32 freeBefore = page.getFreeBytes(pg[0:4096])
+    printI64("  slots (expect 3)   = ", i64(slotsBefore))
+    printI64("  free bytes before  = ", i64(freeBefore))
+
+    bool ok1 = (slotsBefore == 3) && (page.validateHeader(pg[0:4096]) == page.PageErr.OK)
+    printCheck("Sorted inserts, delete, update & 8-byte alignment", ok1)
+    allOk = allOk && ok1
+
+    // ---- 2. In-place compaction reclaims dead payload bytes ----------------
+    _ = io.println("\n[2] In-Place Page Compaction & Readback")
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_CKPT, 0, empty[0:0], macKey[0:16])
+    if walCur > 16384 {
+        return 1
+    }
+    seq = seq + 1
+    page.PageErr cErr = page.compact(pg[0:4096])
+    ui32 freeAfter = page.getFreeBytes(pg[0:4096])
+    printI64("  free bytes after   = ", i64(freeAfter))
+
+    [256]ui8 readBuf = [256]ui8{}
+    rn, rErr := page.get(pg[0:4096], 100, readBuf[0:256])
+    bool ok2 = false
+    if cErr == page.PageErr.OK && freeAfter > freeBefore && rErr == page.PageErr.OK && rn <= 256 {
+        ok2 = bytesEq(readBuf[0:rn], v50)
+    }
+    printCheck("Compaction reclaimed dead space & preserved key 100", ok2)
+    allOk = allOk && ok2
+
+    // ---- 3. Constant-time page integrity seal & 1-bit tamper test ----------
+    _ = io.println("\n[3] Constant-Time SipHash-2-4 Page Seal")
+    ui64 pageTag = page.sealPage(pg[0:4096], macKey[0:16])
+    printHex("  page MAC tag       = ", pageTag)
+    bool sealGood = (page.verifyPage(pg[0:4096], macKey[0:16]) == page.PageErr.OK)
+
+    // Flip 1 byte in payload and verify rejection
+    [4096]ui8 badPg = pg
+    badPg[4090] = 0x55
+    bool sealBad = (page.verifyPage(badPg[0:4096], macKey[0:16]) == page.PageErr.BAD_MAC)
+    printCheck("Page seal accepts valid & rejects 1-byte tamper", sealGood && sealBad)
+    allOk = allOk && sealGood && sealBad
+
+    // ---- 4. Simulated Power Loss + Corrupted Tail Frame + WAL Replay -------
+    _ = io.println("\n[4] Simulated Crash Recovery (Corrupt Tail Frame + WAL Replay)")
+    // Append a valid record, then corrupt its MAC byte to simulate torn write
+    size_t goodWalLen = walCur
+    walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 999, v10, macKey[0:16])
+    if walCur > 16384 {
+        return 1
+    }
+    if walCur > 0 {
+        size_t corruptIdx = walCur - 1
+        if corruptIdx < 16384 {
+            walBuf[corruptIdx] = 0x55 // torn write!
+        }
+    }
+
+    // Wipe the in-memory page completely (power loss!)
+    [4096]ui8 recovered = [4096]ui8{}
+    page.initPage(recovered[0:4096], 42)
+    applied, lastSeq, replayErr := wal.replayIntoPage(walBuf[0:16384], walCur, recovered[0:4096], macKey[0:16])
+    printI64("  frames applied     = ", i64(applied))
+    printI64("  last good seq      = ", i64(lastSeq))
+    if goodWalLen <= 16384 {
+        printI64("  valid wal bytes    = ", i64(goodWalLen))
+    }
+
+    // Verify surviving keys match & deleted/torn keys are absent
+    rn2, re2 := page.get(recovered[0:4096], 200, readBuf[0:256])
+    _, reDel := page.get(recovered[0:4096], 300, readBuf[0:256])
+    _, reTorn := page.get(recovered[0:4096], 999, readBuf[0:256])
+    bool ok4 = false
+    if applied == 7 && lastSeq == 7 && replayErr == wal.WalErr.CORRUPT_MAC && re2 == page.PageErr.OK && rn2 <= 256 && reDel == page.PageErr.NOT_FOUND && reTorn == page.PageErr.NOT_FOUND {
+        ok4 = bytesEq(readBuf[0:rn2], v20)
+    }
+    printCheck("WAL replay recovered all 7 clean frames & rejected torn frame 8", ok4)
+    allOk = allOk && ok4
+
+    _ = io.println("\n====================================================================")
+    if allOk {
+        _ = io.println("  OVERALL RESULT: ALL WAL-DB & VRA CHECKS PASSED!")
+        _ = io.println("====================================================================")
+        return 0
+    }
+    _ = io.println("  OVERALL RESULT: ONE OR MORE CHECKS FAILED")
+    _ = io.println("====================================================================")
+    return 1
+}

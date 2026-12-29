@@ -1,0 +1,106 @@
+import io
+import conv
+import math
+import time
+import shader
+import vault
+import render
+
+// ============================================================================
+// Karsis RayVM — Spinning Zero-Heap 3D SDF Bytecode Shader Engine (Pure .krs)
+// Press Ctrl+C to stop.
+// ============================================================================
+
+void printI64(immut view[char] label, i64 v) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmt(v, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.print(buf[0:n])
+    } else {
+        _ = io.print("?")
+    }
+}
+
+void printHex(immut view[char] label, ui64 v) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmtRadix(v, 16, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.print("0x")
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+int main() {
+    // 1. Compile 3D CSG sculpture into flat stack-allocated bytecode
+    [64]int ops = [64]int{}
+    [64]double imm = [64]double{}
+    int progLen = shader.buildSculptureProgram(ops[0:64], imm[0:64])
+    if progLen < 0 || progLen > 64 {
+        _ = io.println("ERROR: invalid program length")
+        return 1
+    }
+
+    // 2. Cryptographically seal bytecode in constant time (<ct>, secret ui64)
+    ui64 keyLo = 0x517cc1b727220a95
+    ui64 keyHi = 0x9e3779b97f4a7c15
+    ui64 seal = vault.signBytecode(ops[0:64], progLen, keyLo, keyHi)
+
+    // 3. Verify tamper rejection once at startup
+    [64]int badOps = ops
+    badOps[6] = shader.OP_SPHERE
+    if vault.verifyBytecode(badOps[0:64], progLen, keyLo, keyHi, seal) != vault.SealStatus.TAMPERED {
+        _ = io.println("ERROR: tamper check failed")
+        return 1
+    }
+    if vault.verifyBytecode(ops[0:64], progLen, keyLo, keyHi, seal) != vault.SealStatus.AUTHENTIC {
+        _ = io.println("ERROR: bytecode verification failed")
+        return 1
+    }
+
+    // Clear screen once (ANSI ESC[2J ESC[H), then home cursor each frame for flicker-free spin
+    [4]char clearSeq = [4]char{char(27), '[', '2', 'J'}
+    [3]char homeSeq = [3]char{char(27), '[', 'H'}
+    _ = io.print(clearSeq[0:4])
+
+    double rotX = 0.72
+    double rotY = 0.48
+    i64 frame = 0
+
+    loop {
+        _ = io.print(homeSeq[0:3])
+        _ = io.println("========================================================================")
+        _ = io.println("  KARSIS RAY-VM  |  Spinning Zero-Heap 3D SDF Donut (Pure .krs)")
+        printHex("  Shader Bytecode MAC : ", seal)
+        _ = io.println("+----------------------------------------------------------------------+")
+
+        shader.setSculptureAngles(imm[0:64], rotX, rotY)
+        hits, vmEvals := render.renderFrame(ops[0:64], imm[0:64], progLen)
+
+        _ = io.println("+----------------------------------------------------------------------+")
+        nf, ovf := math.checkedAdd(frame, 1)
+        if !ovf {
+            frame = nf
+        }
+        printI64("  Frame: ", frame)
+        printI64("  |  Hits: ", i64(hits))
+        printI64("  |  VM Evals: ", vmEvals)
+        _ = io.println("  |  Heap: 0 B   ")
+        _ = io.println("========================================================================")
+        _ = io.flush()
+
+        rotX = rotX + 0.08
+        rotY = rotY + 0.13
+        if rotX > 6.2831853 {
+            rotX = rotX - 6.2831853
+        }
+        if rotY > 6.2831853 {
+            rotY = rotY - 6.2831853
+        }
+        time.sleep(time.from[time.MS](35))
+    }
+    return 0
+}

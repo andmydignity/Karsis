@@ -1,0 +1,159 @@
+package main
+
+import io
+import conv
+import metal
+import pmm
+import vmm
+import ksched
+
+void logKV(immut view[char] tag, ui64 val, bool hex) {
+    conv.StrBuf[128] b = conv.StrBuf[128]()
+    b.str("[kboot] ")
+    b.str(tag)
+    if hex {
+        b.str("0x")
+        b.fmtRadix(val, 16)
+    } else {
+        b.fmt(val)
+    }
+    _ = io.println(b.raw()[:b.len()])
+}
+
+int main() {
+    _ = io.println("=== Karsis Microkernel Core (pure .krs, zero heap, <metal>) ===")
+    logKV("PAGE_SIZE      = ", ui64(metal.PAGE_SIZE), false)
+    logKV("MIN_STACK_SIZE = ", ui64(metal.MIN_STACK_SIZE), false)
+    logKV("MAX_CPUS       = ", ui64(metal.MAX_CPUS), false)
+    logKV("cpuId / hwCpu  = ", ui64(metal.cpuId()), false)
+    if metal.HAS_MMU {
+        io.println("[kboot] HAS_MMU        = true")
+    }
+    if metal.HAS_ATOMIC_64 {
+        io.println("[kboot] HAS_ATOMIC_64  = true")
+    }
+
+    ksched.Kernel k = ksched.newKernel()
+    metal.fence(metal.BarrierKind.FULL)
+    metal.tlbFlushAll()
+
+    // Phase 1: PMM alignment & reuse verification
+    f1, e1 := pmm.allocFrame(&k.phys)
+    f2, e2 := pmm.allocFrame(&k.phys)
+    if e1 != metal.Err.OK || e2 != metal.Err.OK || f1 == NIL || f2 == NIL {
+        _ = io.println("FAIL: pmm alloc")
+        return 1
+    }
+    metal.PageFrame pf1 = metal.PageFrame(f1)
+    metal.PageFrame pf2 = metal.PageFrame(f2)
+    if pf1.value() % ui64(metal.PAGE_SIZE) != 0 || pf2.value() % ui64(metal.PAGE_SIZE) != 0 {
+        _ = io.println("FAIL: pmm alignment")
+        return 2
+    }
+    logKV("pmm alloc #1   = ", pf1.value(), true)
+    logKV("pmm alloc #2   = ", pf2.value(), true)
+    logKV("pmm free left  = ", ui64(pmm.poolAvailable(&k.phys)), false)
+
+    // Phase 2: 4-level x86-64 VMM mapping & translation
+    metal.VirtAddr kernVa = metal.VirtAddr(0xFFFF800000001000)
+    metal.VirtAddr userVa = metal.VirtAddr(0x0000000000400000)
+    metal.PageFlags kFlags = metal.PageFlags{true, true, true, false, true, false}
+    metal.PageFlags uFlags = metal.PageFlags{true, false, true, true, true, false}
+
+    if vmm.mapPage(&k.virt, kernVa, pf1, kFlags) != metal.Err.OK {
+        _ = io.println("FAIL: map kernVa")
+        return 3
+    }
+    if vmm.mapPage(&k.virt, userVa, pf2, uFlags) != metal.Err.OK {
+        _ = io.println("FAIL: map userVa")
+        return 4
+    }
+    if vmm.mapPage(&k.virt, kernVa, pf2, kFlags) != metal.Err.ALREADY_MAPPED {
+        _ = io.println("FAIL: expected ALREADY_MAPPED")
+        return 5
+    }
+    if vmm.mapPage(&k.virt, metal.VirtAddr(0x1234), pf2, kFlags) != metal.Err.UNALIGNED {
+        _ = io.println("FAIL: expected UNALIGNED")
+        return 6
+    }
+
+    metal.VirtAddr probeVa = metal.VirtAddr(0xFFFF8000000012AB)
+    tpa, pte, terr := vmm.translate(&k.virt, probeVa)
+    if terr != metal.Err.OK || tpa == NIL {
+        _ = io.println("FAIL: translate kernVa")
+        return 7
+    }
+    metal.PhysAddr resolved = metal.PhysAddr(tpa)
+    ui64 pf1v = pf1.value()
+    if pf1v >= 0xFFFFFFFFFFFFF000 {
+        _ = io.println("FAIL: pf1 overflow")
+        return 8
+    }
+    if resolved.value() != pf1v + 0x2AB {
+        _ = io.println("FAIL: translated address mismatch")
+        return 8
+    }
+    logKV("vmm kern PA    = ", resolved.value(), true)
+    logKV("vmm kern PTE   = ", pte, true)
+    logKV("vmm tables     = ", ui64(vmm.tablesUsed(&k.virt)), false)
+
+    if vmm.unmapPage(&k.virt, userVa) != metal.Err.OK {
+        _ = io.println("FAIL: unmap userVa")
+        return 9
+    }
+    tpa2, _, terr2 := vmm.translate(&k.virt, userVa)
+    if terr2 != metal.Err.NOT_MAPPED || tpa2 != NIL {
+        _ = io.println("FAIL: expected NOT_MAPPED after unmap")
+        return 10
+    }
+    if pmm.freeFrame(&k.phys, pf2) != metal.Err.OK {
+        _ = io.println("FAIL: pmm free")
+        return 11
+    }
+
+    // Phase 3: Scheduler + Demand-Paging PAGE_FAULT Trap Handler
+    _, s1 := ksched.spawn(&k, 1)
+    _, s2 := ksched.spawn(&k, 10)
+    _, s3 := ksched.spawn(&k, 10)
+    if s1 != metal.Err.OK || s2 != metal.Err.OK || s3 != metal.Err.OK {
+        _ = io.println("FAIL: spawn")
+        return 12
+    }
+
+    metal.TrapInfo timerInfo = metal.TrapInfo{metal.TrapKind.TIMER, metal.VirtAddr(0), 32}
+    for int i = 0; i < 40; i++ {
+        if ksched.handleTrap(&k, timerInfo) != metal.Err.OK {
+            _ = io.println("FAIL: timer trap")
+            return 13
+        }
+    }
+
+    metal.VirtAddr faultVa = metal.VirtAddr(0x0000000000501234)
+    metal.TrapInfo pfInfo = metal.TrapInfo{metal.TrapKind.PAGE_FAULT, faultVa, 14}
+    if ksched.handleTrap(&k, pfInfo) != metal.Err.OK {
+        _ = io.println("FAIL: page fault auto-resolve")
+        return 14
+    }
+    tpa3, pte3, terr3 := vmm.translate(&k.virt, faultVa)
+    if terr3 != metal.Err.OK || tpa3 == NIL {
+        _ = io.println("FAIL: faultVa still unmapped")
+        return 15
+    }
+    logKV("demand-page PA = ", metal.PhysAddr(tpa3).value(), true)
+    logKV("demand-page PTE= ", pte3, true)
+
+    metal.TrapInfo sysInfo = metal.TrapInfo{metal.TrapKind.SYSCALL, metal.VirtAddr(0), 128}
+    if ksched.handleTrap(&k, sysInfo) != metal.Err.OK {
+        _ = io.println("FAIL: syscall trap")
+        return 16
+    }
+
+    logKV("timer ticks    = ", k.totalTicks, false)
+    logKV("ctx switches   = ", k.ctxSwitches, false)
+    logKV("page faults    = ", k.pageFaults, false)
+    logKV("syscalls       = ", k.syscalls, false)
+    logKV("vmm mappings   = ", ui64(vmm.mappingCount(&k.virt)), false)
+    logKV("pmm free final = ", ui64(pmm.poolAvailable(&k.phys)), false)
+    _ = io.println("=== KERNEL BOOT & SELF-TEST PASSED ===")
+    return 0
+}

@@ -1,0 +1,671 @@
+// ============================================================================
+// Aegis Telemetry & Vault Engine (aegis_telemetry.krx)
+// A comprehensive stress-test program exercising Karsis features under the
+// Go-based transpiler (karsisc):
+//   - Karex mode dynamic containers: vec[T], slot[T], slot.Handle, .with()
+//   - Second-class box types holding borrowed references
+//   - Generic structs with compile-time parameters & const require:
+//   - Private field invariants (scalar & element-wise 1D arrays)
+//   - Interfaces with require:/ensure: contracts (static dispatch, LSP)
+//   - Constant-time secret crypto/MAC via <ct> (ARX, cswap, eq, wipe, declassify)
+//   - Multi-stage concurrent stream[T, N] pipeline + fault-tolerant service
+//   - VRA-verified binary search (midpoint rule) & nullable T? narrowing
+//   - Scoped enums with exhaustive switch, bitset[N], chained comparisons
+//   - LIFO defer inside blocks & loops, multiple return values, named returns
+//   - <io>, <conv>, <math>, <slice>, <ct>, <time> stdlib modules
+// ============================================================================
+
+import io
+import conv
+import math
+import slice
+import ct
+import time
+
+// ---- Compile-time configuration & top-level const require: -----------------
+const size_t WINDOW_LEN = 8
+const size_t MAX_ALERT_SCORE = 1000
+const int MIN_SENSOR_VAL = -500
+const int MAX_SENSOR_VAL = 500
+const int DEADZONE_THRESH = 25
+
+const require: {
+    WINDOW_LEN >= 4
+    MAX_ALERT_SCORE > 0
+    MIN_SENSOR_VAL < 0
+    MAX_SENSOR_VAL > DEADZONE_THRESH
+}
+
+// ---- Type aliases (Clause 6.4.5) -------------------------------------------
+ui64 as NodeId
+int as Sample
+
+// ---- Scoped Enumerations (Clause 6.4.2) ------------------------------------
+enum PacketKind {
+    HEARTBEAT = 0,
+    READING = 1,
+    ALERT = 2,
+    CONTROL = 3,
+}
+
+enum NodeState {
+    ONLINE = 0,
+    DEGRADED = 1,
+    ISOLATED = 2,
+}
+
+enum VerifyStatus {
+    VALID = 0,
+    INVALID_MAC = 1,
+    BAD_BOUNDS = 2,
+}
+
+// ---- Helper printing utilities ---------------------------------------------
+void printI64(immut view[char] label, i64 val) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmt(val, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+void printU64(immut view[char] label, ui64 val) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmt(val, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+void printHexU64(immut view[char] label, ui64 val) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmtRadix(val, 16, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.print("0x")
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+void printF64(immut view[char] label, double val) {
+    [48]char buf = [48]char{}
+    _ = io.print(label)
+    n, err := conv.fmtFloat(val, 3, buf[0:48])
+    if err == conv.Err.OK {
+        _ = io.println(buf[0:n])
+    } else {
+        _ = io.println("?")
+    }
+}
+
+void printCheck(immut view[char] name, bool ok) {
+    if ok {
+        _ = io.print("  [PASS] ")
+    } else {
+        _ = io.print("  [FAIL] ")
+    }
+    _ = io.println(name)
+}
+
+// ---- Bitset capability mask helpers (Clause 6.2(3)) ------------------------
+bitset[8] makeFlags(bool isAuth, bool isPriority, bool isAlert) {
+    bitset[8] flags = bitset[8]{}
+    if isAuth {
+        flags = flags | bitset[8](1)
+    }
+    if isPriority {
+        flags = flags | (bitset[8](1) << 1)
+    }
+    if isAlert {
+        flags = flags | (bitset[8](1) << 2)
+    }
+    return flags
+}
+
+// ---- Contract-verified generic struct with private invariants --------------
+struct SensorWindow[size_t W] {
+    const require: 0 < W <= 64
+
+private:
+    int count: 0 <= count <= 64
+    [W]int data: -500 <= data <= 500
+
+public:
+    SensorWindow() {
+        this.count = 0
+        this.data = [W]int{}
+    }
+
+    bool pushSample(int v) {
+        require: -500 <= v <= 500
+        int c = this.count
+        // c is automatically proved in [0, 64] from private field invariant!
+        if size_t(c) < W {
+            this.data[size_t(c)] = v
+            this.count = c + 1
+            return true
+        }
+        return false
+    }
+
+    int len() immut {
+        return this.count
+    }
+
+    double rms() immut {
+        int c = this.count
+        if c <= 0 {
+            return 0.0
+        }
+        double acc = 0.0
+        for i := range 0..7 {
+            if i >= 0 && i < c && size_t(i) < W {
+                double d = double(this.data[size_t(i)])
+                acc = acc + (d * d)
+            }
+        }
+        return math.sqrt(acc / double(c))
+    }
+
+    (int minV, int maxV, i64 sumV) stats() immut {
+        int c = this.count
+        if c <= 0 {
+            return {0, 0, 0}
+        }
+        int mn = 500
+        int mx = -500
+        i64 s = 0
+        for i := range 0..7 {
+            if i >= 0 && i < c && size_t(i) < W {
+                int x = this.data[size_t(i)]
+                if x < mn {
+                    mn = x
+                }
+                if x > mx {
+                    mx = x
+                }
+                i64 widened = i64(x)
+                ns, ov := math.checkedAdd(s, widened)
+                if !ov {
+                    s = ns
+                }
+            }
+        }
+        return {mn, mx, s}
+    }
+}
+
+// ---- Interface & static dispatch with LSP contracts (Clause 6.4.3 / 11.3) --
+interface SignalFilter {
+    (int res) apply(int x) immut {
+        require: -500 <= x <= 500
+        ensure:  -500 <= res <= 500
+    }
+}
+
+struct ClampFilter {
+private:
+    int lo: -500 <= lo <= 0
+    int hi: 0 <= hi <= 500
+
+public:
+    ClampFilter(int lo, int hi) {
+        require: -500 <= lo <= 0, 0 <= hi <= 500
+        this.lo = lo
+        this.hi = hi
+    }
+
+    (int res) apply(int x) immut {
+        require: -500 <= x <= 500
+        ensure:  -500 <= res <= 500
+        res = math.clamp(x, this.lo, this.hi)
+        return
+    }
+}
+
+struct DeadzoneFilter {
+private:
+    int thresh: 0 <= thresh <= 200
+
+public:
+    DeadzoneFilter(int thresh) {
+        require: 0 <= thresh <= 200
+        this.thresh = thresh
+    }
+
+    (int res) apply(int x) immut {
+        require: -500 <= x <= 500
+        ensure:  -500 <= res <= 500
+        int mag = math.absInt(x)
+        if mag < this.thresh {
+            res = 0
+        } else {
+            res = x
+        }
+        return
+    }
+}
+
+// Runs any SignalFilter statically monomorphized per call site (no vtables!)
+int applyFilterBank(immut SignalFilter* flt, immut view[int] src, view[int] dst) {
+    require: src.len == dst.len
+    int nonzero = 0
+    for i := range 0..src.len {
+        if i < src.len && i < dst.len {
+            int raw = math.clamp(src[i], -500, 500)
+            int out = flt.apply(raw)
+            dst[i] = out
+            if out != 0 && nonzero < 1000000 {
+                nonzero++
+            }
+        }
+    }
+    return nonzero
+}
+
+// ---- VRA-verified binary search using sound midpoint rule ------------------
+size_t? binarySearchSorted(immut view[int] arr, int target) {
+    if arr.len == 0 {
+        return NIL
+    }
+    size_t lo = 0
+    size_t hi = arr.len
+    for lo < hi {
+        size_t mid = lo + (hi - lo) / 2
+        int val = arr[mid]
+        if val == target {
+            return mid
+        } else if val < target {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    return NIL
+}
+
+// ---- Constant-Time ARX Keyed MAC (secret + <ct>, Clause 7.5 & 16.7) --------
+secret ui64 arxRound(secret ui64 a, secret ui64 b, secret ui64 c, secret ui64 d) {
+    secret ui64 s0 = ct.wrapAdd(a, b)
+    secret ui64 s1 = ct.rotl(ct.xor(d, s0), 16)
+    secret ui64 s2 = ct.wrapAdd(c, s1)
+    secret ui64 s3 = ct.rotl(ct.xor(b, s2), 12)
+    secret ui64 s4 = ct.wrapAdd(s0, s3)
+    secret ui64 s5 = ct.rotl(ct.xor(s1, s4), 8)
+    secret ui64 s6 = ct.wrapAdd(s2, s5)
+    return ct.xor(s6, s3)
+}
+
+(ui64 tag) computeAuthTag(ui64 keyLo, ui64 keyHi, ui64 msg0, ui64 msg1) {
+    secret ui64 k0 = secret(keyLo)
+    secret ui64 k1 = secret(keyHi)
+    secret ui64 v0 = ct.xor(k0, 0x736f6d6570736575)
+    secret ui64 v1 = ct.xor(k1, 0x646f72616e646f6d)
+    secret ui64 v2 = ct.xor(k0, 0x6c7967656e657261)
+    secret ui64 v3 = ct.xor(k1, 0x7465646279746573)
+
+    secret ui64 m0 = secret(msg0)
+    secret ui64 m1 = secret(msg1)
+
+    v3 = ct.xor(v3, m0)
+    v0 = arxRound(v0, v1, v2, v3)
+    v0 = ct.xor(v0, m0)
+
+    v3 = ct.xor(v3, m1)
+    v1 = arxRound(v1, v2, v3, v0)
+    v0 = ct.xor(v0, m1)
+
+    // Constant-time conditional swap based on secret low bit via ct.and
+    secret ui64 lsb = ct.and(v0, 1)
+    [1](secret ui64) ba = [1](secret ui64){lsb}
+    [1](secret ui64) bb = [1](secret ui64){1}
+    secret bool doSwap = ct.eq(ba[0:1], bb[0:1])
+    ct.cswap(doSwap, &v0, &v2)
+    ct.wipe(ba[0:1])
+    ct.wipe(bb[0:1])
+
+    secret ui64 finalTag = ct.xor(ct.xor(v0, v1), ct.xor(v2, v3))
+    // Explicit speculation-barrier declassification of the public MAC tag
+    tag = declassify(finalTag)
+    return
+}
+
+VerifyStatus verifyPacketMac(ui64 keyLo, ui64 keyHi, ui64 msg0, ui64 msg1, ui64 claimedTag) {
+    ui64 computed = computeAuthTag(keyLo, keyHi, msg0, msg1)
+    [1](secret ui64) a = [1](secret ui64){secret(computed)}
+    [1](secret ui64) b = [1](secret ui64){secret(claimedTag)}
+    secret bool eq = ct.eq(a[0:1], b[0:1])
+    bool ok = declassify(eq)
+    if ok {
+        return VerifyStatus.VALID
+    }
+    return VerifyStatus.INVALID_MAC
+}
+
+// ---- Karex Records (struct stored in slot[T] / vec[T]) ---------------------
+struct NodeRecord {
+public:
+    NodeId id
+    NodeState state
+    int lastSample
+    i64 packetsSeen
+}
+
+struct EventRecord {
+public:
+    ui64 seq
+    NodeId nodeId
+    PacketKind kind
+    int value
+}
+
+// ---- Second-class box holding borrowed references (Clause 6.4.4) -----------
+box AuditCursor {
+public:
+    immut view[int] samples
+    int* processedCount
+
+    int sumAll() {
+        int acc = 0
+        for _, v := range this.samples {
+            n, ov := math.checkedAdd(acc, v)
+            if !ov {
+                acc = n
+            }
+            int pc = this.processedCount
+            if pc >= 0 && pc < 1000000 {
+                this.processedCount = pc + 1
+            }
+        }
+        return acc
+    }
+}
+
+// ---- Exhaustive enum switch helpers ----------------------------------------
+void printKind(PacketKind k) {
+    switch k {
+        case PacketKind.HEARTBEAT:
+            _ = io.println("HEARTBEAT")
+        case PacketKind.READING:
+            _ = io.println("READING")
+        case PacketKind.ALERT:
+            _ = io.println("ALERT")
+        case PacketKind.CONTROL:
+            _ = io.println("CONTROL")
+    }
+}
+
+void printStatus(VerifyStatus s) {
+    switch s {
+        case VerifyStatus.VALID:
+            _ = io.println("VALID")
+        case VerifyStatus.INVALID_MAC:
+            _ = io.println("INVALID_MAC")
+        case VerifyStatus.BAD_BOUNDS:
+            _ = io.println("BAD_BOUNDS")
+    }
+}
+
+// ---- Multi-stage concurrent stream pipeline (Clause 13) --------------------
+// Packet format: [4]ui64 = { seq, nodeId, kindCode, rawValuePlus500 }
+(stream[ui64, 4] out) telemetryProducer(int count) {
+    require: 0 < count <= 100
+    for i := range 1..count {
+        if i >= 1 && i <= 100 {
+            ui64 seq = ui64(i)
+            int mod3 = (i % 3) + 1
+            ui64 nodeId = 1
+            if 0 <= mod3 && mod3 <= 3 {
+                nodeId = ui64(mod3)
+            }
+            ui64 kind = 1 // READING
+            if i % 5 == 0 {
+                kind = 2 // ALERT
+            } else if i % 4 == 0 {
+                kind = 0 // HEARTBEAT
+            }
+            int scaled = i * 37
+            int enc = (scaled % 400) + 100
+            ui64 encoded = 100
+            if enc >= 0 {
+                encoded = ui64(enc)
+            }
+            [4]ui64 pkt = [4]ui64{seq, nodeId, kind, encoded}
+            out <- pkt
+        }
+    }
+    out.close()
+    return
+}
+
+(stream[ui64, 4] out) telemetryFilterStage(stream[ui64, 4] inp) {
+    for pkt := range inp {
+        // Keep all alerts & readings; drop heartbeats to demonstrate stage filtering
+        if pkt[2] != 0 {
+            out <- pkt
+        }
+    }
+    out.close()
+    return
+}
+
+service (int, i64, int) telemetryConsumer(stream[ui64, 4] inp) {
+    int kept = 0
+    int alerts = 0
+    i64 running = 0
+    for pkt := range inp {
+        if kept < 1000000 {
+            kept = kept + 1
+        }
+        ui64 rawVal = pkt[3]
+        if rawVal <= 100000 {
+            i64 v = i64(rawVal)
+            nv, ov := math.checkedAdd(running, v)
+            if !ov {
+                running = nv
+            }
+        }
+        if pkt[2] == 2 && alerts < 1000000 {
+            alerts = alerts + 1
+        }
+    }
+    return {kept, running, alerts}
+}
+
+// ---- Deferred cleanup test -------------------------------------------------
+int testDeferOrder() {
+    int trace = 0
+    {
+        defer { trace = trace * 10 + 1 }
+        defer { trace = trace * 10 + 2 }
+        defer { trace = trace * 10 + 3 }
+        trace = 9
+    }
+    // Execution order: body(9) -> defer3(93) -> defer2(932) -> defer1(9321)
+    return trace
+}
+
+// ---- Entry Point -----------------------------------------------------------
+int main() {
+    _ = io.println("====================================================")
+    _ = io.println("  AEGIS TELEMETRY & VAULT ENGINE (Karsis .krx)")
+    _ = io.println("====================================================")
+
+    bool allOk = true
+    time.SystemTime t0 = time.unixNow()
+
+    // 1. SensorWindow[WINDOW_LEN] with private invariants & checked stats
+    _ = io.println("\n[1] Generic Contracted SensorWindow[8]")
+    SensorWindow[WINDOW_LEN] win = SensorWindow[WINDOW_LEN]()
+    [8]int raw = [8]int{-120, 10, 45, 220, -15, 310, 90, -5}
+    for _, s := range raw {
+        int v = math.clamp(s, -500, 500)
+        _ = win.pushSample(v)
+    }
+    mn, mx, sm := win.stats()
+    double rmsVal = win.rms()
+    printI64("  count = ", i64(win.len()))
+    printI64("  min   = ", i64(mn))
+    printI64("  max   = ", i64(mx))
+    printI64("  sum   = ", sm)
+    printF64("  rms   = ", rmsVal)
+    bool ok1 = (win.len() == 8) && (mn == -120) && (mx == 310) && (sm == 535)
+    printCheck("SensorWindow stats & invariants", ok1)
+    allOk = allOk && ok1
+
+    // 2. Interface static dispatch (LSP): ClampFilter & DeadzoneFilter
+    _ = io.println("\n[2] Interface Static Dispatch & LSP Contracts")
+    ClampFilter cf = ClampFilter(-100, 150)
+    DeadzoneFilter df = DeadzoneFilter(DEADZONE_THRESH)
+    [8]int clamped = [8]int{}
+    [8]int gated = [8]int{}
+    int nzClamp = applyFilterBank(&cf, raw[0:8], clamped[0:8])
+    int nzGate = applyFilterBank(&df, raw[0:8], gated[0:8])
+    printI64("  ClampFilter nonzero    = ", i64(nzClamp))
+    printI64("  DeadzoneFilter nonzero = ", i64(nzGate))
+    bool ok2 = (nzClamp == 8) && (nzGate == 5) && (clamped[0] == -100) && (clamped[3] == 150)
+    printCheck("ClampFilter & DeadzoneFilter static dispatch", ok2)
+    allOk = allOk && ok2
+
+    // 3. Bitset flags & chained comparisons
+    _ = io.println("\n[3] Bitset[8] Flags & Chained Comparisons")
+    bitset[8] flags = makeFlags(true, false, true)
+    ui8 flagByte = ui8(flags)
+    printU64("  flags byte = ", ui64(flagByte))
+    bool ok3 = flags[0] && !flags[1] && flags[2] && (flagByte == 5) && (0 < flagByte < 8)
+    printCheck("Bitset masks & chained comparison", ok3)
+    allOk = allOk && ok3
+
+    // 4. VRA-verified binary search & nullable narrowing
+    _ = io.println("\n[4] Binary Search (VRA Midpoint) & T? Narrowing")
+    [10]int sorted = [10]int{-50, -12, 0, 7, 19, 42, 88, 105, 256, 500}
+    size_t? hit = binarySearchSorted(sorted[0:10], 42)
+    size_t? miss = binarySearchSorted(sorted[0:10], 99)
+    bool hitOk = false
+    if hit != NIL {
+        size_t h = size_t(hit)
+        hitOk = (h == 5)
+        printU64("  found 42 at index = ", ui64(h))
+    }
+    bool missOk = (miss == NIL)
+    bool ok4 = hitOk && missOk
+    printCheck("Binary search hit & NIL miss narrowing", ok4)
+    allOk = allOk && ok4
+
+    // 5. Constant-time ARX MAC (secret + <ct> + declassify)
+    _ = io.println("\n[5] Constant-Time ARX MAC (<ct>, secret, declassify)")
+    ui64 keyLo = 0x0123456789abcdef
+    ui64 keyHi = 0xfedcba9876543210
+    ui64 tag = computeAuthTag(keyLo, keyHi, 0xdeadbeefcafebabe, 0x1122334455667788)
+    printHexU64("  computed tag = ", tag)
+    VerifyStatus stGood = verifyPacketMac(keyLo, keyHi, 0xdeadbeefcafebabe, 0x1122334455667788, tag)
+    VerifyStatus stBad = verifyPacketMac(keyLo, keyHi, 0xdeadbeefcafebabe, 0x1122334455667789, tag)
+    _ = io.print("  good verify  = ")
+    printStatus(stGood)
+    _ = io.print("  tampered     = ")
+    printStatus(stBad)
+    bool ok5 = (stGood == VerifyStatus.VALID) && (stBad == VerifyStatus.INVALID_MAC)
+    printCheck("Constant-time MAC accepts valid & rejects tampered", ok5)
+    allOk = allOk && ok5
+
+    // 6. Karex slot[T] generational arena & .with() in-place mutation
+    _ = io.println("\n[6] Karex slot[NodeRecord] Arena & Generational Handles")
+    arena := slot[NodeRecord]{}
+    h1 := arena.insert(NodeRecord{101, NodeState.ONLINE, 42, 10})
+    h2 := arena.insert(NodeRecord{102, NodeState.DEGRADED, -7, 3})
+    h3 := arena.insert(NodeRecord{103, NodeState.ONLINE, 18, 25})
+    _ = arena.remove(h2)
+    bool staleGone = !arena.contains(h2) && arena.tryGet(h2) == NIL
+    arena.with(h1, node) {
+        np, ov := math.checkedAdd(node.packetsSeen, 5)
+        if !ov {
+            node.packetsSeen = np
+        }
+        node.lastSample = 99
+    }
+    i64 totalPkts = 0
+    for h, rec := range arena {
+        if arena.contains(h) {
+            np, ov := math.checkedAdd(totalPkts, rec.packetsSeen)
+            if !ov {
+                totalPkts = np
+            }
+        }
+    }
+    printU64("  live nodes     = ", ui64(arena.liveCount()))
+    printI64("  total packets  = ", totalPkts)
+    bool ok6 = staleGone && (arena.liveCount() == 2) && (totalPkts == 40) && arena.contains(h1) && arena.contains(h3)
+    printCheck("slot[T] generational safety & .with() mutation", ok6)
+    allOk = allOk && ok6
+
+    // 7. Karex vec[T] dynamic event log & sub-slice borrowing
+    _ = io.println("\n[7] Karex vec[EventRecord] & Box Borrow Cursor")
+    log := vec[EventRecord]{}
+    log.reserve(8)
+    _ = log.push(EventRecord{1, 101, PacketKind.READING, 42})
+    _ = log.push(EventRecord{2, 103, PacketKind.ALERT, 220})
+    _ = log.push(EventRecord{3, 101, PacketKind.CONTROL, 0})
+    _ = log.push(EventRecord{4, 103, PacketKind.HEARTBEAT, 5})
+    popped := log.pop()
+    bool popOk = false
+    if popped != NIL {
+        popOk = (popped.kind == PacketKind.HEARTBEAT)
+        _ = io.print("  popped kind    = ")
+        printKind(popped.kind)
+    }
+    int visited = 0
+    AuditCursor cur = AuditCursor{clamped[0:8], &visited}
+    int cursorSum = cur.sumAll()
+    printI64("  box cursor sum = ", i64(cursorSum))
+    printI64("  box visited    = ", i64(visited))
+    bool ok7 = popOk && (log.len() == 3) && (visited == 8)
+    printCheck("vec[T] push/pop/reserve & box borrowed view", ok7)
+    allOk = allOk && ok7
+
+    // 8. Multi-stage concurrent stream[ui64, 4] pipeline + service
+    _ = io.println("\n[8] Concurrent stream[ui64, 4] Pipeline + service")
+    s1 := telemetryProducer(12)
+    s2 := telemetryFilterStage(s1)
+    kept, streamSum, alerts := telemetryConsumer(s2)
+    printI64("  packets kept   = ", i64(kept))
+    printI64("  alerts seen    = ", i64(alerts))
+    printI64("  payload sum    = ", streamSum)
+    // 1..12: heartbeats at 4,8,12 (3 dropped) -> 9 kept; alerts at 5,10 (2)
+    bool ok8 = (kept == 9) && (alerts == 2)
+    printCheck("Multi-stage stream pipeline & service", ok8)
+    allOk = allOk && ok8
+
+    // 9. LIFO defer ordering
+    _ = io.println("\n[9] LIFO Defer Ordering")
+    int trace = testDeferOrder()
+    printI64("  defer trace    = ", i64(trace))
+    bool ok9 = (trace == 9321)
+    printCheck("LIFO defer execution order", ok9)
+    allOk = allOk && ok9
+
+    // 10. Summary
+    time.SystemTime t1 = time.unixNow()
+    _ = io.println("\n====================================================")
+    i64 elapsed = 0
+    elDiff, elOv := math.checkedSub(t1.asSecs(), t0.asSecs())
+    if !elOv {
+        elapsed = elDiff
+    }
+    printI64("  Elapsed (s)    = ", elapsed)
+    if allOk {
+        _ = io.println("  OVERALL RESULT : ALL CHECKS PASSED")
+        _ = io.println("====================================================")
+        return 0
+    }
+    _ = io.println("  OVERALL RESULT : ONE OR MORE CHECKS FAILED")
+    _ = io.println("====================================================")
+    return 1
+}

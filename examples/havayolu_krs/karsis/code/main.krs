@@ -1,0 +1,432 @@
+import io
+import net
+import time
+import conv
+import pgwire
+import repo
+
+// ============================================================================
+// Havayolu Yonetimi — Full CRUD Edition in Pure Karsis (.krs)
+// Ported from /home/semih/Kod/VeriTaban/havayolu (Go + pgx + bubbletea)
+// Supports List / Search / Insert / Stored Procs / Delete for ALL 8 entities
+// over pure PostgreSQL v3.0 TCP wire protocol (zero heap, zero libpq)!
+// ============================================================================
+
+(int val, bool ok) promptInt(immut view[char] label, view[char] inBuf) {
+    require: inBuf.len >= 16
+    _ = io.print(label)
+    _ = io.flush()
+    n, err := io.readLine(inBuf)
+    if err != io.Err.OK || n == 0 || n > inBuf.len {
+        return {0, false}
+    }
+    v, pErr := conv.parse[int](inBuf[0:n])
+    if pErr != conv.Err.OK {
+        return {0, false}
+    }
+    return {v, true}
+}
+
+(size_t n, bool ok) promptStr(immut view[char] label, view[char] outBuf) {
+    _ = io.print(label)
+    _ = io.flush()
+    rn, err := io.readLine(outBuf)
+    if err != io.Err.OK || rn > outBuf.len {
+        return {0, false}
+    }
+    return {rn, true}
+}
+
+void execIfReady(net.TcpConn* conn, view[ui8] txBuf, size_t qLen, view[ui8] rxBuf) {
+    require: rxBuf.len >= 4096
+    if qLen == 0 || qLen > txBuf.len {
+        _ = io.println("Sorgu olusturulamadi.")
+        return
+    }
+    _, wErr := conn.write(txBuf[0:qLen])
+    if wErr != io.Err.OK {
+        _ = io.println("Yazma hatasi.")
+        return
+    }
+    nread, rErr := conn.read(rxBuf)
+    if rErr != io.Err.OK || nread == 0 {
+        _ = io.println("Okuma hatasi.")
+        return
+    }
+    size_t off = 0
+    for step := range 0..63 {
+        _ = step
+        if off + 5 > nread || off > 4091 {
+            return
+        }
+        ui8 msgType = rxBuf[off]
+        ui32 msgLenU = pgwire.readU32BE(rxBuf, off + 1)
+        if msgLenU < 4 || msgLenU > 4096 {
+            _ = io.println("Protokol hatasi.")
+            return
+        }
+        size_t bodyLen = size_t(msgLenU - 4)
+        size_t bodyStart = off + 5
+        size_t bodyEnd = bodyStart + bodyLen
+        if bodyEnd > nread || bodyEnd > rxBuf.len || bodyStart > bodyEnd {
+            return
+        }
+        immut view[ui8] body = rxBuf[bodyStart:bodyEnd]
+        if msgType == pgwire.MSG_DATA_ROW {
+            pgwire.printDataRow(body)
+        } else if msgType == pgwire.MSG_CMD_DONE {
+            if body.len > 1 {
+                _ = io.print("  [")
+                _ = io.print(view[char](body[0:body.len - 1]))
+                _ = io.println("]")
+            }
+        } else if msgType == pgwire.MSG_ERR {
+            pgwire.printErrorMessage(body)
+        } else if msgType == pgwire.MSG_READY {
+            return
+        }
+        off = bodyEnd
+    }
+}
+
+void printMainMenu() {
+    _ = io.println("\n=== Havayolu Yonetimi (Karsis .krs — Full CRUD) ===")
+    _ = io.println("  1) Ucuslar      (list/ara/ekle/sil)")
+    _ = io.println("  2) Ucaklar      (list/ekle/sil)")
+    _ = io.println("  3) Havayollari  (list/ekle/sil)")
+    _ = io.println("  4) Yolcular     (list/ekle/sil)")
+    _ = io.println("  5) Biletler     (list/bilet_al/sil)")
+    _ = io.println("  6) Personeller  (list/ekle/sil)")
+    _ = io.println("  7) Gorevler     (list/personel_ata/sil)")
+    _ = io.println("  8) Bagaj        (list/ekle/sil)")
+    _ = io.println("  0) Cikis")
+}
+
+void menuUcus(net.TcpConn* conn, view[ui8] txBuf, view[ui8] rxBuf, view[char] inBuf) {
+    require: txBuf.len >= 1024, rxBuf.len >= 4096, inBuf.len >= 64
+    _ = io.println("\n-- Ucuslar: 1) Listele  2) Ara  3) Ekle  4) Sil --")
+    op, ok := promptInt("Alt secim: ", inBuf)
+    if !ok { return }
+    if op == 1 {
+        execIfReady(conn, txBuf, repo.encodeListUcus(txBuf), rxBuf)
+    } else if op == 2 {
+        [64]char q = [64]char{}
+        qn, qok := promptStr("Kod ara (orn IST): ", q[0:64])
+        if qok && qn <= 64 {
+            execIfReady(conn, txBuf, repo.encodeSearchUcus(txBuf, q[0:qn]), rxBuf)
+        }
+    } else if op == 3 {
+        [64]char kt = [64]char{}
+        [64]char it = [64]char{}
+        [32]char tr = [32]char{}
+        kId, ok1 := promptInt("Kalkis havalimani ID: ", inBuf)
+        iId, ok2 := promptInt("Inis havalimani ID: ", inBuf)
+        ktn, ok3 := promptStr("Kalkis tarih: ", kt[0:64])
+        itn, ok4 := promptStr("Inis tarih: ", it[0:64])
+        uId, ok5 := promptInt("Ucak ID: ", inBuf)
+        trn, ok6 := promptStr("Terminal: ", tr[0:32])
+        hId, ok7 := promptInt("Havayolu ID: ", inBuf)
+        if ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7 && ktn <= 64 && itn <= 64 && trn <= 32 {
+            execIfReady(conn, txBuf, repo.encodeAddUcus(txBuf, kId, iId, kt[0:ktn], it[0:itn], uId, tr[0:trn], hId), rxBuf)
+        }
+    } else if op == 4 {
+        id, dok := promptInt("Silinecek ucus ID: ", inBuf)
+        if dok {
+            execIfReady(conn, txBuf, repo.encodeDeleteUcus(txBuf, id), rxBuf)
+        }
+    }
+}
+
+void menuBilet(net.TcpConn* conn, view[ui8] txBuf, view[ui8] rxBuf, view[char] inBuf) {
+    require: txBuf.len >= 1024, rxBuf.len >= 4096, inBuf.len >= 64
+    _ = io.println("\n-- Biletler: 1) Listele  2) Bilet Al (bilet_al)  3) Sil --")
+    op, ok := promptInt("Alt secim: ", inBuf)
+    if !ok { return }
+    if op == 1 {
+        execIfReady(conn, txBuf, repo.encodeListBilet(txBuf), rxBuf)
+    } else if op == 2 {
+        [16]char koltuk = [16]char{}
+        [16]char yontem = [16]char{}
+        yId, ok1 := promptInt("Yolcu ID: ", inBuf)
+        uId, ok2 := promptInt("Ucus ID: ", inBuf)
+        kn, ok3 := promptStr("Koltuk No (orn 12A): ", koltuk[0:16])
+        yn, ok4 := promptStr("Yontem (Nakit/Kart/Havale): ", yontem[0:16])
+        if ok1 && ok2 && ok3 && ok4 && kn <= 16 && yn <= 16 {
+            execIfReady(conn, txBuf, repo.encodeBiletAl(txBuf, yId, uId, koltuk[0:kn], yontem[0:yn]), rxBuf)
+        }
+    } else if op == 3 {
+        id, dok := promptInt("Silinecek bilet ID: ", inBuf)
+        if dok {
+            execIfReady(conn, txBuf, repo.encodeDeleteBilet(txBuf, id), rxBuf)
+        }
+    }
+}
+
+void menuYolcu(net.TcpConn* conn, view[ui8] txBuf, view[ui8] rxBuf, view[char] inBuf) {
+    require: txBuf.len >= 1024, rxBuf.len >= 4096, inBuf.len >= 64
+    _ = io.println("\n-- Yolcular: 1) Listele  2) Ekle  3) Sil --")
+    op, ok := promptInt("Alt secim: ", inBuf)
+    if !ok { return }
+    if op == 1 {
+        execIfReady(conn, txBuf, repo.encodeListYolcu(txBuf), rxBuf)
+    } else if op == 2 {
+        [64]char isim = [64]char{}
+        [64]char soy = [64]char{}
+        [8]char cin = [8]char{}
+        [32]char tc = [32]char{}
+        [64]char ulke = [64]char{}
+        [32]char dog = [32]char{}
+        n1, ok1 := promptStr("Isim: ", isim[0:64])
+        n2, ok2 := promptStr("Soyisim: ", soy[0:64])
+        n3, ok3 := promptStr("Cinsiyet (E/K): ", cin[0:8])
+        n4, ok4 := promptStr("Kimlik No: ", tc[0:32])
+        n5, ok5 := promptStr("Ulke: ", ulke[0:64])
+        n6, ok6 := promptStr("Dogum (YYYY-MM-DD): ", dog[0:32])
+        if ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && n1 <= 64 && n2 <= 64 && n3 <= 8 && n4 <= 32 && n5 <= 64 && n6 <= 32 {
+            execIfReady(conn, txBuf, repo.encodeAddYolcu(txBuf, isim[0:n1], soy[0:n2], cin[0:n3], tc[0:n4], ulke[0:n5], dog[0:n6]), rxBuf)
+        }
+    } else if op == 3 {
+        id, dok := promptInt("Silinecek yolcu ID: ", inBuf)
+        if dok {
+            execIfReady(conn, txBuf, repo.encodeDeleteYolcu(txBuf, id), rxBuf)
+        }
+    }
+}
+
+void menuGorev(net.TcpConn* conn, view[ui8] txBuf, view[ui8] rxBuf, view[char] inBuf) {
+    require: txBuf.len >= 1024, rxBuf.len >= 4096, inBuf.len >= 64
+    _ = io.println("\n-- Gorevler: 1) Listele  2) Personel Ata (personel_ata)  3) Sil --")
+    op, ok := promptInt("Alt secim: ", inBuf)
+    if !ok { return }
+    if op == 1 {
+        execIfReady(conn, txBuf, repo.encodeListGorev(txBuf), rxBuf)
+    } else if op == 2 {
+        pId, ok1 := promptInt("Personel ID: ", inBuf)
+        uId, ok2 := promptInt("Ucus ID: ", inBuf)
+        if ok1 && ok2 {
+            execIfReady(conn, txBuf, repo.encodePersonelAta(txBuf, pId, uId), rxBuf)
+        }
+    } else if op == 3 {
+        id, dok := promptInt("Silinecek gorev ID: ", inBuf)
+        if dok {
+            execIfReady(conn, txBuf, repo.encodeDeleteGorev(txBuf, id), rxBuf)
+        }
+    }
+}
+
+void menuSimple(net.TcpConn* conn, int kind, view[ui8] txBuf, view[ui8] rxBuf, view[char] inBuf) {
+    require: txBuf.len >= 1024, rxBuf.len >= 4096, inBuf.len >= 64
+    if kind == 2 {
+        _ = io.println("\n-- Ucaklar: 1) Listele  2) Ekle  3) Sil --")
+        op, ok := promptInt("Alt secim: ", inBuf)
+        if !ok { return }
+        if op == 1 {
+            execIfReady(conn, txBuf, repo.encodeListUcak(txBuf), rxBuf)
+        } else if op == 2 {
+            [16]char dr = [16]char{}
+            mId, ok1 := promptInt("Model ID: ", inBuf)
+            yil, ok2 := promptInt("Uretim Yili: ", inBuf)
+            dn, ok3 := promptStr("Durum (Uygun/Bakimda): ", dr[0:16])
+            if ok1 && ok2 && ok3 && dn <= 16 {
+                execIfReady(conn, txBuf, repo.encodeAddUcak(txBuf, mId, yil, dr[0:dn]), rxBuf)
+            }
+        } else if op == 3 {
+            id, dok := promptInt("Silinecek ucak ID: ", inBuf)
+            if dok { execIfReady(conn, txBuf, repo.encodeDeleteUcak(txBuf, id), rxBuf) }
+        }
+    } else if kind == 3 {
+        _ = io.println("\n-- Havayollari: 1) Listele  2) Ekle  3) Sil --")
+        op, ok := promptInt("Alt secim: ", inBuf)
+        if !ok { return }
+        if op == 1 {
+            execIfReady(conn, txBuf, repo.encodeListHavayolu(txBuf), rxBuf)
+        } else if op == 2 {
+            [64]char ad = [64]char{}
+            [64]char ul = [64]char{}
+            an, ok1 := promptStr("Ad: ", ad[0:64])
+            yil, ok2 := promptInt("Kurulus Yili: ", inBuf)
+            un, ok3 := promptStr("Ulke: ", ul[0:64])
+            if ok1 && ok2 && ok3 && an <= 64 && un <= 64 {
+                execIfReady(conn, txBuf, repo.encodeAddHavayolu(txBuf, ad[0:an], yil, ul[0:un]), rxBuf)
+            }
+        } else if op == 3 {
+            id, dok := promptInt("Silinecek havayolu ID: ", inBuf)
+            if dok { execIfReady(conn, txBuf, repo.encodeDeleteHavayolu(txBuf, id), rxBuf) }
+        }
+    } else if kind == 6 {
+        _ = io.println("\n-- Personeller: 1) Listele  2) Ekle  3) Sil --")
+        op, ok := promptInt("Alt secim: ", inBuf)
+        if !ok { return }
+        if op == 1 {
+            execIfReady(conn, txBuf, repo.encodeListPersonel(txBuf), rxBuf)
+        } else if op == 2 {
+            [64]char isim = [64]char{}
+            [64]char soy = [64]char{}
+            [32]char gir = [32]char{}
+            [8]char cin = [8]char{}
+            [32]char dog = [32]char{}
+            n1, ok1 := promptStr("Isim: ", isim[0:64])
+            n2, ok2 := promptStr("Soyisim: ", soy[0:64])
+            n3, ok3 := promptStr("Giris (YYYY-MM-DD): ", gir[0:32])
+            n4, ok4 := promptStr("Cinsiyet (E/K): ", cin[0:8])
+            n5, ok5 := promptStr("Dogum (YYYY-MM-DD): ", dog[0:32])
+            if ok1 && ok2 && ok3 && ok4 && ok5 && n1 <= 64 && n2 <= 64 && n3 <= 32 && n4 <= 8 && n5 <= 32 {
+                execIfReady(conn, txBuf, repo.encodeAddPersonel(txBuf, isim[0:n1], soy[0:n2], gir[0:n3], cin[0:n4], dog[0:n5]), rxBuf)
+            }
+        } else if op == 3 {
+            id, dok := promptInt("Silinecek personel ID: ", inBuf)
+            if dok { execIfReady(conn, txBuf, repo.encodeDeletePersonel(txBuf, id), rxBuf) }
+        }
+    } else if kind == 8 {
+        _ = io.println("\n-- Bagaj: 1) Listele  2) Ekle  3) Sil --")
+        op, ok := promptInt("Alt secim: ", inBuf)
+        if !ok { return }
+        if op == 1 {
+            execIfReady(conn, txBuf, repo.encodeListBagaj(txBuf), rxBuf)
+        } else if op == 2 {
+            [16]char ag = [16]char{}
+            [16]char hc = [16]char{}
+            yId, ok1 := promptInt("Yolcu ID: ", inBuf)
+            uId, ok2 := promptInt("Ucus ID: ", inBuf)
+            an, ok3 := promptStr("Agirlik (kg): ", ag[0:16])
+            hn, ok4 := promptStr("Hacim (L): ", hc[0:16])
+            if ok1 && ok2 && ok3 && ok4 && an <= 16 && hn <= 16 {
+                execIfReady(conn, txBuf, repo.encodeAddBagaj(txBuf, yId, uId, ag[0:an], hc[0:hn]), rxBuf)
+            }
+        } else if op == 3 {
+            id, dok := promptInt("Silinecek bagaj ID: ", inBuf)
+            if dok { execIfReady(conn, txBuf, repo.encodeDeleteBagaj(txBuf, id), rxBuf) }
+        }
+    }
+}
+
+int main() {
+    net.IpAddr ip = net.ipv4(127, 0, 0, 1)
+    net.SocketAddr addr = net.SocketAddr{ip, 5432}
+    connOpt, cErr := net.tcpConnect(addr, time.from[time.MS](5000))
+    if cErr != io.Err.OK || connOpt == NIL {
+        _ = io.println("Baglanti hatasi: 127.0.0.1:5432 (PostgreSQL calisiyor mu?)")
+        return 1
+    }
+    net.TcpConn conn = net.TcpConn(connOpt)
+
+    [1024]ui8 txBuf = [1024]ui8{}
+    [4096]ui8 rxBuf = [4096]ui8{}
+    [64]char inBuf = [64]char{}
+    [64]char userBuf = [64]char{}
+    [64]char dbBuf = [64]char{}
+    [64]char pwBuf = [64]char{}
+
+    un, uok := promptStr("Kullanici: ", userBuf[0:64])
+    dn, dok := promptStr("Veritabani: ", dbBuf[0:64])
+    if !uok || !dok || un > 64 || dn > 64 {
+        _ = conn.close()
+        return 1
+    }
+
+    immut view[ui8] uv = view[ui8](userBuf[0:un])
+    immut view[ui8] dv = view[ui8](dbBuf[0:dn])
+    size_t stLen = pgwire.encodeStartup(txBuf[0:1024], uv, dv)
+    if stLen <= 1024 {
+        _, _ = conn.write(txBuf[0:stLen])
+    }
+
+    // Drain startup/auth handshake until ReadyForQuery ('Z')
+    bool ready = false
+    for hstep := range 0..15 {
+        _ = hstep
+        if ready {
+            break
+        }
+        rn, rErr := conn.read(rxBuf[0:4096])
+        if rErr != io.Err.OK || rn == 0 || rn > 4096 {
+            _ = io.println("Kimlik dogrulama/baslangic yaniti alinamadi.")
+            _ = conn.close()
+            return 1
+        }
+        size_t off = 0
+        for mstep := range 0..31 {
+            _ = mstep
+            if off + 5 > rn || off > 4091 {
+                break
+            }
+            ui8 mt = rxBuf[off]
+            ui32 ml = pgwire.readU32BE(rxBuf[0:4096], off + 1)
+            if ml < 4 || ml > 4096 {
+                break
+            }
+            size_t blen = size_t(ml - 4)
+            size_t bstart = off + 5
+            size_t bend = bstart + blen
+            if bend > rn || bstart > bend || bend > 4096 {
+                break
+            }
+            if mt == pgwire.MSG_ERR {
+                pgwire.printErrorMessage(rxBuf[bstart:bend])
+                _ = conn.close()
+                return 1
+            } else if mt == pgwire.MSG_AUTH && blen >= 4 && bstart <= 4092 {
+                ui32 authCode = pgwire.readU32BE(rxBuf[0:4096], bstart)
+                if authCode == 3 {
+                    pn, pok := promptStr("Sifre: ", pwBuf[0:64])
+                    if !pok || pn > 64 {
+                        _ = conn.close()
+                        return 1
+                    }
+                    immut view[ui8] pv = view[ui8](pwBuf[0:pn])
+                    size_t pwLen = pgwire.encodePassword(txBuf[0:1024], pv)
+                    if pwLen <= 1024 {
+                        _, _ = conn.write(txBuf[0:pwLen])
+                    }
+                } else if authCode != 0 {
+                    [32]char acBuf = [32]char{}
+                    acn, _ := conv.fmt(authCode, acBuf[0:32])
+                    _ = io.print("Desteklenmeyen PG auth yontemi (kod=")
+                    _ = io.print(acBuf[0:acn])
+                    _ = io.println("). Bu istemci trust (0) ve cleartext (3) destekliyor.")
+                    _ = conn.close()
+                    return 1
+                }
+            } else if mt == pgwire.MSG_READY {
+                ready = true
+                break
+            }
+            off = bend
+        }
+    }
+    if !ready {
+        _ = io.println("Sunucu ReadyForQuery gondermedi.")
+        _ = conn.close()
+        return 1
+    }
+
+    loop {
+        printMainMenu()
+        choice, ok := promptInt("Secim: ", inBuf[0:64])
+        if !ok {
+            break
+        }
+        if choice == 0 {
+            _ = io.println("Cikiliyor...")
+            break
+        }
+        if choice == 1 {
+            menuUcus(&conn, txBuf[0:1024], rxBuf[0:4096], inBuf[0:64])
+        } else if choice == 4 {
+            menuYolcu(&conn, txBuf[0:1024], rxBuf[0:4096], inBuf[0:64])
+        } else if choice == 5 {
+            menuBilet(&conn, txBuf[0:1024], rxBuf[0:4096], inBuf[0:64])
+        } else if choice == 7 {
+            menuGorev(&conn, txBuf[0:1024], rxBuf[0:4096], inBuf[0:64])
+        } else {
+            menuSimple(&conn, choice, txBuf[0:1024], rxBuf[0:4096], inBuf[0:64])
+        }
+    }
+
+    size_t termLen = pgwire.encodeTerminate(txBuf[0:1024])
+    if termLen <= 1024 {
+        _, _ = conn.write(txBuf[0:termLen])
+    }
+    _ = conn.close()
+    return 0
+}

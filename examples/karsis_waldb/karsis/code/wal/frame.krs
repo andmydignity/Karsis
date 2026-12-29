@@ -1,0 +1,39 @@
+package wal
+
+// ============================================================================
+// Append-Only Write-Ahead Log (WAL) Frame Format (Pure .krs)
+//
+// Frame layout inside [WAL_CAP]ui8:
+//   [0..4)           magic   ("WAL1")
+//   [4..8)           seq     (ui32 LE, monotonic 1, 2, 3...)
+//   [8..12)          op      (ui32 LE: OP_PUT=1, OP_DEL=2, OP_CKPT=3)
+//   [12..16)         key     (ui32 LE)
+//   [16..20)         valLen  (ui32 LE, 0..256)
+//   [20..20+valLen)  val     (raw payload bytes)
+//   [end-8..end)     macTag  (ui64 LE, SipHash-2-4 over [0..20+valLen))
+// ============================================================================
+
+public const size_t WAL_HDR_SIZE = 20
+public const size_t WAL_TAG_SIZE = 8
+public const size_t WAL_MAX_VAL = 256
+public const size_t WAL_MAX_FRAME = 284 // 20 + 256 + 8
+public const ui32 WAL_MAGIC = 0x314c4157 // "WAL1" LE
+
+public const ui32 OP_PUT = 1
+public const ui32 OP_DEL = 2
+public const ui32 OP_CKPT = 3
+
+const require: {
+    WAL_HDR_SIZE + WAL_MAX_VAL + WAL_TAG_SIZE == WAL_MAX_FRAME
+}
+
+public enum WalErr {
+    OK = 0,
+    LOG_FULL = 1,
+    VAL_TOO_LARGE = 2,
+    CORRUPT_MAGIC = 3,
+    CORRUPT_MAC = 4,
+    CORRUPT_SEQ = 5,
+    CORRUPT_OP = 6,
+    TRUNCATED = 7,
+}

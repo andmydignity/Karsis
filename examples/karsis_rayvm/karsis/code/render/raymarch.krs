@@ -1,0 +1,183 @@
+package render
+
+import io
+import math
+import shader
+
+// ============================================================================
+// Pure-.krs 3D SDF Sphere-Tracer & Phong ASCII Renderer
+// Zero heap allocation, zero recursion, statically bounded march steps.
+// Drives the compiled `shader` bytecode VM for every single distance sample!
+// ============================================================================
+
+private char shadeGlyph(double lum) {
+    // 10-level crisp luminance ramp
+    if lum > 0.90 {
+        return '@'
+    }
+    if lum > 0.78 {
+        return '#'
+    }
+    if lum > 0.66 {
+        return '%'
+    }
+    if lum > 0.54 {
+        return '*'
+    }
+    if lum > 0.42 {
+        return '+'
+    }
+    if lum > 0.30 {
+        return '='
+    }
+    if lum > 0.20 {
+        return '-'
+    }
+    if lum > 0.11 {
+        return ':'
+    }
+    if lum > 0.04 {
+        return '.'
+    }
+    return ' '
+}
+
+private (double nx, double ny, double nz) estimateNormal(immut view[int] ops, immut view[double] imm, int progLen, double px, double py, double pz) {
+    require: 0 <= progLen <= 64
+    double eps = 0.008
+    dx1, _ := shader.evalSdf(ops, imm, progLen, px + eps, py, pz)
+    dx2, _ := shader.evalSdf(ops, imm, progLen, px - eps, py, pz)
+    dy1, _ := shader.evalSdf(ops, imm, progLen, px, py + eps, pz)
+    dy2, _ := shader.evalSdf(ops, imm, progLen, px, py - eps, pz)
+    dz1, _ := shader.evalSdf(ops, imm, progLen, px, py, pz + eps)
+    dz2, _ := shader.evalSdf(ops, imm, progLen, px, py, pz - eps)
+
+    double gx = dx1 - dx2
+    double gy = dy1 - dy2
+    double gz = dz1 - dz2
+    double len = math.sqrt(gx * gx + gy * gy + gz * gz)
+    if len < 0.00001 {
+        return {0.0, 0.0, 1.0}
+    }
+    return {gx / len, gy / len, gz / len}
+}
+
+private double computeAO(immut view[int] ops, immut view[double] imm, int progLen, double px, double py, double pz, double nx, double ny, double nz) {
+    require: 0 <= progLen <= 64
+    double occ = 0.0
+    double sca = 1.0
+    for k := range 1..4 {
+        double h = 0.04 + 0.10 * double(k)
+        d, _ := shader.evalSdf(ops, imm, progLen, px + h * nx, py + h * ny, pz + h * nz)
+        occ = occ + (h - d) * sca
+        sca = sca * 0.72
+    }
+    return math.fclamp(1.0 - 2.2 * occ, 0.15, 1.0)
+}
+
+// Renders a 72x28 shaded 3D ASCII frame using the verified bytecode shader VM.
+// Returns total surface hits and total SDF evaluations executed by the VM.
+public (int hits, i64 vmEvals) renderFrame(immut view[int] ops, immut view[double] imm, int progLen) {
+    require: 0 <= progLen <= 64
+    int totalHits = 0
+    i64 totalEvals = 0
+
+    // Normalized key light direction (upper-right-front)
+    double lx = 0.577
+    double ly = 0.620
+    double lz = 0.531
+
+    [72]char row = [72]char{}
+
+    for y := range 0..27 {
+        double ndcY = (1.0 - (double(y) + 0.5) / 14.0) * 1.38
+        for x := range 0..71 {
+            // 2:1 terminal cell aspect correction
+            double ndcX = ((double(x) + 0.5) / 36.0 - 1.0) * 1.82
+
+            // Camera at (0, 0.15, 3.6) looking toward origin
+            double ox = 0.0
+            double oy = 0.12
+            double oz = 3.65
+            double rdx = ndcX
+            double rdy = ndcY - 0.06
+            double rdz = -1.95
+            double rlen = math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
+            rdx = rdx / rlen
+            rdy = rdy / rlen
+            rdz = rdz / rlen
+
+            double t = 0.0
+            bool hit = false
+            double hx = 0.0
+            double hy = 0.0
+            double hz = 0.0
+
+            // Bounded sphere tracing (32 steps max — VRA proved!)
+            for step := range 0..31 {
+                if !hit && t < 8.5 {
+                    double px = ox + t * rdx
+                    double py = oy + t * rdy
+                    double pz = oz + t * rdz
+                    d, err := shader.evalSdf(ops, imm, progLen, px, py, pz)
+                    ne, ov := math.checkedAdd(totalEvals, 1)
+                    if !ov {
+                        totalEvals = ne
+                    }
+                    if err == shader.VmErr.OK && d < 0.012 {
+                        hit = true
+                        hx = px
+                        hy = py
+                        hz = pz
+                    } else {
+                        t = t + math.fmax(d, 0.015)
+                    }
+                }
+            }
+
+            char ch = ' '
+            if hit {
+                if totalHits < 1000000 {
+                    totalHits = totalHits + 1
+                }
+                nx, ny, nz := estimateNormal(ops, imm, progLen, hx, hy, hz)
+                ne2, ov2 := math.checkedAdd(totalEvals, 6)
+                if !ov2 {
+                    totalEvals = ne2
+                }
+                double ao = computeAO(ops, imm, progLen, hx, hy, hz, nx, ny, nz)
+                double diff = math.fmax(nx * lx + ny * ly + nz * lz, 0.0)
+
+                // Blinn-Phong specular highlight
+                double hfx = lx - rdx
+                double hfy = ly - rdy
+                double hfz = lz - rdz
+                double hlen = math.sqrt(hfx * hfx + hfy * hfy + hfz * hfz)
+                double spec = 0.0
+                if hlen > 0.0001 {
+                    double ndh = math.fmax((nx * hfx + ny * hfy + nz * hfz) / hlen, 0.0)
+                    spec = math.pow(ndh, 18.0)
+                }
+
+                // Subtle Fresnel rim light for crisp 3D silhouette separation
+                double ndv = math.fmax(-(nx * rdx + ny * rdy + nz * rdz), 0.0)
+                double rim = math.pow(1.0 - ndv, 3.0) * 0.30
+
+                double lum = math.fclamp((0.10 + 0.72 * diff) * ao + 0.55 * spec + rim, 0.0, 1.0)
+                ch = shadeGlyph(lum)
+            } else {
+                // Faint star/depth backdrop vignette
+                double rad = math.sqrt(ndcX * ndcX * 0.4 + ndcY * ndcY)
+                if (x + y * 3) % 47 == 0 && rad > 1.2 {
+                    ch = '.'
+                }
+            }
+            if x >= 0 && x < 72 {
+                row[size_t(x)] = ch
+            }
+        }
+        _ = io.println(row[0:72])
+    }
+
+    return {totalHits, totalEvals}
+}

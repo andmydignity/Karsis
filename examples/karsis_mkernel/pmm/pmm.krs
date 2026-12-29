@@ -1,0 +1,107 @@
+package pmm
+
+import metal
+
+public const size_t MAX_FRAMES = 256
+public const ui64 ARENA_BASE = 1048576
+
+public struct FramePool {
+private:
+    [256]ui8 used
+    size_t freeCount: freeCount <= 256
+    size_t nextHint: nextHint < 256
+public:
+    FramePool() {
+        this.used = [256]ui8{}
+        this.freeCount = 256
+        this.nextHint = 0
+    }
+
+    size_t available() immut {
+        return this.freeCount
+    }
+
+    size_t capacity() immut {
+        return MAX_FRAMES
+    }
+
+    (metal.PageFrame? frame, metal.Err err) alloc() {
+        frame = NIL
+        err = metal.Err.OUT_OF_MEMORY
+        if this.freeCount == 0 {
+            return
+        }
+        for size_t step = 0; step < MAX_FRAMES; step++ {
+            size_t idx = (this.nextHint + step) % MAX_FRAMES
+            if this.used[idx] == 0 {
+                this.used[idx] = 1
+                size_t fc = this.freeCount
+                if fc > 0 {
+                    this.freeCount = fc - 1
+                }
+                this.nextHint = (idx + 1) % MAX_FRAMES
+                ui64 rawAddr = ARENA_BASE + ui64(idx) * ui64(metal.PAGE_SIZE)
+                metal.PhysAddr pa = metal.PhysAddr(rawAddr)
+                metal.PageFrame? pf = pa.toPageFrame()
+                if pf != NIL {
+                    metal.fence(metal.BarrierKind.RELEASE)
+                    frame = pf
+                    err = metal.Err.OK
+                    return
+                }
+                this.used[idx] = 0
+                size_t fc2 = this.freeCount
+                if fc2 < MAX_FRAMES {
+                    this.freeCount = fc2 + 1
+                }
+                err = metal.Err.UNALIGNED
+                return
+            }
+        }
+        return
+    }
+
+    metal.Err free(metal.PageFrame pf) {
+        ui64 raw = pf.value()
+        if raw < ARENA_BASE {
+            return metal.Err.UNALIGNED
+        }
+        ui64 off = raw - ARENA_BASE
+        if off % ui64(metal.PAGE_SIZE) != 0 {
+            return metal.Err.UNALIGNED
+        }
+        ui64 idx64 = off / ui64(metal.PAGE_SIZE)
+        if idx64 >= ui64(MAX_FRAMES) {
+            return metal.Err.NOT_MAPPED
+        }
+        size_t idx = size_t(idx64)
+        if this.used[idx] == 0 {
+            return metal.Err.NOT_MAPPED
+        }
+        this.used[idx] = 0
+        size_t fc = this.freeCount
+        if fc < MAX_FRAMES {
+            this.freeCount = fc + 1
+        }
+        this.nextHint = idx
+        metal.fence(metal.BarrierKind.RELEASE)
+        return metal.Err.OK
+    }
+}
+
+public FramePool newPool() {
+    return FramePool()
+}
+
+public (metal.PageFrame? frame, metal.Err err) allocFrame(FramePool* p) {
+    frame, err = p.alloc()
+    return
+}
+
+public metal.Err freeFrame(FramePool* p, metal.PageFrame pf) {
+    return p.free(pf)
+}
+
+public size_t poolAvailable(immut FramePool* p) {
+    return p.available()
+}

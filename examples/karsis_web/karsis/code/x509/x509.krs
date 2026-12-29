@@ -1,0 +1,145 @@
+package x509
+
+// ============================================================================
+// Minimal Zero-Heap ASN.1 DER X.509 Certificate Parser (Pure Karsis)
+// Parses leaf cert structure, TBS bounds, signature algorithm OID, validity,
+// and SubjectPublicKeyInfo (all bounds VRA-proved!).
+// ============================================================================
+
+public enum X509Err {
+    OK,
+    TOO_SHORT,
+    BAD_TAG,
+    BAD_LENGTH,
+    UNSUPPORTED,
+}
+
+public struct DerElem {
+    public:
+    ui8 tag
+    size_t headerStart
+    size_t contentStart
+    size_t contentLen
+    size_t totalEnd
+}
+
+public struct CertInfo {
+    public:
+    size_t tbsStart
+    size_t tbsEnd
+    size_t sigAlgOffset
+    size_t spkiStart
+    size_t spkiLen
+    bool isEd25519
+    bool isEcdsaP256
+    bool isRsa
+    bool parsed
+}
+
+public (DerElem elem, X509Err err) readDer(immut view[ui8] buf, size_t off) {
+    if off >= 65536 || off + 1 >= buf.len {
+        return {DerElem{}, X509Err.TOO_SHORT}
+    }
+    ui8 tag = buf[off]
+    ui8 lenByte = buf[off + 1]
+    size_t cStart = off + 2
+    size_t cLen = 0
+    if lenByte < 128 {
+        cLen = size_t(lenByte)
+    } else if lenByte == 0x81 {
+        if off + 2 >= buf.len { return {DerElem{}, X509Err.TOO_SHORT} }
+        cLen = size_t(buf[off + 2])
+        cStart = off + 3
+    } else if lenByte == 0x82 {
+        if off + 3 >= buf.len { return {DerElem{}, X509Err.TOO_SHORT} }
+        cLen = size_t(ui16(buf[off + 2]) * 256 + ui16(buf[off + 3]))
+        cStart = off + 4
+    } else {
+        return {DerElem{}, X509Err.BAD_LENGTH}
+    }
+    if cStart > buf.len || cLen > buf.len - cStart {
+        return {DerElem{}, X509Err.TOO_SHORT}
+    }
+    return {DerElem{tag, off, cStart, cLen, cStart + cLen}, X509Err.OK}
+}
+
+bool matchOid(immut view[ui8] buf, size_t start, size_t len, immut view[ui8] oid) {
+    if len != oid.len || start > 65536 { return false }
+    for i := range 0..31 {
+        size_t ii = size_t(i)
+        if ii >= len { break }
+        size_t idx = start + ii
+        if idx >= buf.len || ii >= oid.len { return false }
+        if buf[idx] != oid[ii] { return false }
+    }
+    return true
+}
+
+// Parse an X.509 v3 DER certificate into CertInfo (zero heap, bounded)
+public (CertInfo info, X509Err err) parseLeafCert(immut view[ui8] der) {
+    CertInfo ci = CertInfo{}
+    // Outer Certificate SEQUENCE
+    outer, e0 := readDer(der, 0)
+    if e0 != X509Err.OK || outer.tag != 0x30 {
+        return {ci, X509Err.BAD_TAG}
+    }
+    // tbsCertificate SEQUENCE
+    tbs, e1 := readDer(der, outer.contentStart)
+    if e1 != X509Err.OK || tbs.tag != 0x30 {
+        return {ci, X509Err.BAD_TAG}
+    }
+    ci.tbsStart = tbs.headerStart
+    ci.tbsEnd = tbs.totalEnd
+
+    // Walk tbsCertificate children:
+    // [0] version (optional), serialNumber, signature, issuer, validity, subject, subjectPublicKeyInfo
+    size_t pos = tbs.contentStart
+    first, ef := readDer(der, pos)
+    if ef != X509Err.OK { return {ci, ef} }
+    if first.tag == 0xA0 { // explicit [0] version tag
+        pos = first.totalEnd
+    }
+    // serialNumber
+    el, elErr := readDer(der, pos)
+    if elErr != X509Err.OK { return {ci, elErr} }
+    pos = el.totalEnd
+
+    // signature AlgorithmIdentifier
+    sigAlg, es := readDer(der, pos)
+    if es != X509Err.OK || sigAlg.tag != 0x30 { return {ci, X509Err.BAD_TAG} }
+    ci.sigAlgOffset = sigAlg.headerStart
+    oidEl, eo := readDer(der, sigAlg.contentStart)
+    if eo == X509Err.OK && oidEl.tag == 0x06 {
+        [3]ui8 ed25519Oid = [3]ui8{0x2B, 0x65, 0x70}
+        [8]ui8 ecdsa256Oid = [8]ui8{0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02}
+        [9]ui8 rsaSha256Oid = [9]ui8{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B}
+        if matchOid(der, oidEl.contentStart, oidEl.contentLen, ed25519Oid[0:3]) {
+            ci.isEd25519 = true
+        } else if matchOid(der, oidEl.contentStart, oidEl.contentLen, ecdsa256Oid[0:8]) {
+            ci.isEcdsaP256 = true
+        } else if matchOid(der, oidEl.contentStart, oidEl.contentLen, rsaSha256Oid[0:9]) {
+            ci.isRsa = true
+        }
+    }
+    pos = sigAlg.totalEnd
+
+    // issuer, validity, subject (3 SEQUENCEs)
+    for step := range 0..2 {
+        _ = step
+        sub, sErr := readDer(der, pos)
+        if sErr != X509Err.OK { return {ci, sErr} }
+        pos = sub.totalEnd
+    }
+
+    // subjectPublicKeyInfo SEQUENCE
+    spki, ep := readDer(der, pos)
+    if ep != X509Err.OK || spki.tag != 0x30 { return {ci, X509Err.BAD_TAG} }
+    size_t spkiEnd = spki.totalEnd
+    size_t spkiBegin = spki.headerStart
+    ci.spkiStart = spkiBegin
+    if spkiEnd >= spkiBegin {
+        ci.spkiLen = spkiEnd - spkiBegin
+    }
+    ci.parsed = true
+    return {ci, X509Err.OK}
+}

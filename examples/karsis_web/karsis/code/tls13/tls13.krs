@@ -1,0 +1,456 @@
+package tls13
+
+import ct
+import sha256
+import kdf
+import aead
+
+// ============================================================================
+// RFC 8446 TLS 1.3 Core: Key Schedule, Record Layer, ClientHello & ServerHello
+// Cipher suite: TLS_CHACHA20_POLY1305_SHA256 (0x1303)
+// Key exchange: x25519 (0x001D)
+// ============================================================================
+
+public const ui16 TLS_CHACHA20_POLY1305_SHA256 = 0x1303
+public const ui16 GROUP_X25519 = 0x001D
+public const ui8  CT_CHANGE_CIPHER_SPEC = 20
+public const ui8  CT_ALERT              = 21
+public const ui8  CT_HANDSHAKE          = 22
+public const ui8  CT_APPLICATION_DATA   = 23
+
+public enum TlsErr {
+    OK,
+    BAD_RECORD,
+    BAD_SERVER_HELLO,
+    BAD_VERSION,
+    BAD_CIPHER,
+    MISSING_KEY_SHARE,
+    AUTH_FAILED,
+    BUF_TOO_SMALL,
+    NET_ERR,
+}
+
+public struct ServerHelloInfo {
+    public:
+    ui16 cipherSuite
+    ui16 selectedVersion
+    [32]ui8 serverRandom
+    [32]ui8 serverPubKey
+    bool hasKeyShare
+}
+
+public struct TrafficKeys {
+    public:
+    [32]ui8 key
+    [12]ui8 iv
+    ui64 seq
+}
+
+void writeBe16(view[ui8] dst, size_t off, ui16 v) {
+    if off >= 65536 || off + 1 >= dst.len { return }
+    dst[off]     = ui8(v / 256)
+    dst[off + 1] = ui8(v % 256)
+}
+
+void writeBe24(view[ui8] dst, size_t off, size_t v) {
+    if off >= 65536 || off + 2 >= dst.len { return }
+    dst[off]     = ui8((v / 65536) % 256)
+    dst[off + 1] = ui8((v / 256) % 256)
+    dst[off + 2] = ui8(v % 256)
+}
+
+size_t pushU8(view[ui8] dst, size_t pos, ui8 v) {
+    if pos < dst.len && pos < 65535 {
+        dst[pos] = v
+        return pos + 1
+    }
+    return pos
+}
+
+size_t pushU16(view[ui8] dst, size_t pos, ui16 v) {
+    size_t p = pushU8(dst, pos, ui8(v / 256))
+    return pushU8(dst, p, ui8(v % 256))
+}
+
+ui16 readBe16(immut view[ui8] src, size_t off) {
+    if off >= 65536 || off + 1 >= src.len { return 0 }
+    return ui16(src[off]) * 256 + ui16(src[off + 1])
+}
+
+// RFC 8446 Section 7.1: HKDF-Expand-Label(Secret, Label, Context, Length)
+public void hkdfExpandLabel(
+    immut view[secret ui8] secretIn,
+    immut view[char] label,
+    immut view[secret ui8] context,
+    view[secret ui8] out,
+) {
+    require: {
+        secretIn.len == 32
+        label.len <= 32
+        context.len <= 64
+        out.len <= 64
+    }
+    [128](secret ui8) info = [128](secret ui8){}
+    size_t pos = 0
+    info[0] = secret(ui8((out.len / 256) % 256))
+    info[1] = secret(ui8(out.len % 256))
+    pos = 2
+    size_t fullLabelLen = 6 + label.len
+    if pos < 128 && fullLabelLen <= 255 {
+        info[pos] = secret(ui8(fullLabelLen))
+        pos = pos + 1
+    }
+    immut view[char] pfx = "tls13 "
+    for i := range 0..5 {
+        size_t ii = size_t(i)
+        if ii < pfx.len && pos < 128 {
+            info[pos] = secret(ui8(pfx[ii]))
+            pos = pos + 1
+        }
+    }
+    for i := range 0..31 {
+        size_t ii = size_t(i)
+        if ii >= label.len || pos >= 128 { break }
+        info[pos] = secret(ui8(label[ii]))
+        pos = pos + 1
+    }
+    if pos < 128 {
+        info[pos] = secret(ui8(context.len))
+        pos = pos + 1
+    }
+    for i := range 0..63 {
+        size_t ii = size_t(i)
+        if ii >= context.len || pos >= 128 { break }
+        info[pos] = context[ii]
+        pos = pos + 1
+    }
+    if pos <= 128 {
+        kdf.hkdfExpand(secretIn, info[0:pos], out)
+    }
+    ct.wipe(info[0:128])
+}
+
+public void deriveSecret(
+    immut view[secret ui8] secretIn,
+    immut view[char] label,
+    immut view[secret ui8] transcriptHash,
+    view[secret ui8] out,
+) {
+    require: {
+        secretIn.len == 32
+        label.len <= 32
+        transcriptHash.len == 32
+        out.len == 32
+    }
+    hkdfExpandLabel(secretIn, label, transcriptHash, out)
+}
+
+public void deriveTrafficKeys(immut view[secret ui8] trafficSecret, TrafficKeys* tk) {
+    require: {
+        trafficSecret.len == 32
+    }
+    [1](secret ui8) emptyCtx = [1](secret ui8){}
+    [32](secret ui8) secKey = [32](secret ui8){}
+    [12](secret ui8) secIv  = [12](secret ui8){}
+    hkdfExpandLabel(trafficSecret, "key", emptyCtx[0:0], secKey[0:32])
+    hkdfExpandLabel(trafficSecret, "iv",  emptyCtx[0:0], secIv[0:12])
+    ct.declassifySlice(tk.key[0:32], secKey[0:32])
+    ct.declassifySlice(tk.iv[0:12], secIv[0:12])
+    tk.seq = 0
+    ct.wipe(secKey[0:32])
+    ct.wipe(secIv[0:12])
+}
+
+void buildNonce(immut view[ui8] iv, ui64 seq, view[ui8] out) {
+    require: { iv.len == 12, out.len == 12 }
+    for i := range 0..11 {
+        size_t ii = size_t(i)
+        out[ii] = iv[ii]
+    }
+    for i := range 0..7 {
+        size_t idx = 11 - size_t(i)
+        bitset[64] sb = bitset[64](seq) >> ui8(i * 8)
+        ui8 sbyte = ui8(ui64(sb) % 256)
+        bitset[8] xb = bitset[8](out[idx]) ^ bitset[8](sbyte)
+        out[idx] = ui8(xb)
+    }
+}
+
+public (size_t written, TlsErr err) sealRecord(
+    TrafficKeys* tk,
+    ui8 contentType,
+    immut view[ui8] plaintext,
+    view[ui8] outRecord,
+) {
+    if plaintext.len > 1000 || outRecord.len < plaintext.len + 22 {
+        return {0, TlsErr.BUF_TOO_SMALL}
+    }
+    size_t innerLen = plaintext.len + 1
+    size_t cipherLen = innerLen + 16
+    if 5 + cipherLen > outRecord.len {
+        return {0, TlsErr.BUF_TOO_SMALL}
+    }
+    [1024]ui8 inner = [1024]ui8{}
+    for i := range 0..999 {
+        size_t ii = size_t(i)
+        if ii >= plaintext.len || ii >= 1023 { break }
+        inner[ii] = plaintext[ii]
+    }
+    if plaintext.len < 1024 {
+        inner[plaintext.len] = contentType
+    }
+
+    // Separate buffers satisfy Karsis No-Aliasing (Clause 8.1)
+    [5]ui8 hdr = [5]ui8{CT_APPLICATION_DATA, 0x03, 0x03, ui8(cipherLen / 256), ui8(cipherLen % 256)}
+    [1024]ui8 ctTmp = [1024]ui8{}
+    [16]ui8 tagTmp = [16]ui8{}
+    [12]ui8 nonce = [12]ui8{}
+    buildNonce(tk.iv[0:12], tk.seq, nonce[0:12])
+
+    aead.seal(
+        tk.key[0:32],
+        nonce[0:12],
+        hdr[0:5],
+        inner[0:innerLen],
+        ctTmp[0:innerLen],
+        tagTmp[0:16],
+    )
+
+    for i := range 0..4 {
+        size_t ii = size_t(i)
+        if ii < outRecord.len { outRecord[ii] = hdr[ii] }
+    }
+    for i := range 0..1023 {
+        size_t ii = size_t(i)
+        if ii >= innerLen || 5 + ii >= outRecord.len { break }
+        outRecord[5 + ii] = ctTmp[ii]
+    }
+    for i := range 0..15 {
+        size_t idx = 5 + innerLen + size_t(i)
+        if idx < outRecord.len {
+            outRecord[idx] = tagTmp[size_t(i)]
+        }
+    }
+    ui64 sq = tk.seq
+    if sq < 1000000000000 { tk.seq = sq + 1 }
+    return {5 + cipherLen, TlsErr.OK}
+}
+
+public (size_t ptLen, ui8 contentType, TlsErr err) openRecord(
+    TrafficKeys* tk,
+    immut view[ui8] record,
+    view[ui8] ptOut,
+) {
+    if record.len < 22 || record[0] != CT_APPLICATION_DATA {
+        return {0, 0, TlsErr.BAD_RECORD}
+    }
+    size_t bodyLen = size_t(readBe16(record, 3))
+    if bodyLen < 17 || bodyLen > 1024 || record.len < 5 + bodyLen {
+        return {0, 0, TlsErr.BAD_RECORD}
+    }
+    size_t innerLen = bodyLen - 16
+    [1024]ui8 inner = [1024]ui8{}
+    [12]ui8 nonce = [12]ui8{}
+    buildNonce(tk.iv[0:12], tk.seq, nonce[0:12])
+
+    size_t ctEnd = 5 + innerLen
+    [16]ui8 tagCopy = [16]ui8{}
+    for i := range 0..15 {
+        size_t ti = ctEnd + size_t(i)
+        if ti < record.len {
+            tagCopy[size_t(i)] = record[ti]
+        }
+    }
+    bool ok = false
+    if ctEnd <= record.len && innerLen <= 1024 {
+        ok = aead.open(
+            tk.key[0:32],
+            nonce[0:12],
+            record[0:5],
+            record[5:ctEnd],
+            tagCopy[0:16],
+            inner[0:innerLen],
+        )
+    }
+    if !ok {
+        return {0, 0, TlsErr.AUTH_FAILED}
+    }
+    ui64 sq = tk.seq
+    if sq < 1000000000000 { tk.seq = sq + 1 }
+
+    size_t end = innerLen
+    for i := range 0..1023 {
+        _ = i
+        if end == 0 { return {0, 0, TlsErr.BAD_RECORD} }
+        end = end - 1
+        if end < 1024 && inner[end] != 0 {
+            break
+        }
+    }
+    if end >= 1024 || end > ptOut.len {
+        return {0, 0, TlsErr.BUF_TOO_SMALL}
+    }
+    ui8 innerCt = inner[end]
+    for i := range 0..1023 {
+        size_t ii = size_t(i)
+        if ii >= end || ii >= ptOut.len { break }
+        ptOut[ii] = inner[ii]
+    }
+    return {end, innerCt, TlsErr.OK}
+}
+
+public (size_t written, TlsErr err) buildClientHello(
+    view[ui8] out,
+    immut view[char] serverName,
+    immut view[ui8] clientRandom,
+    immut view[ui8] clientPubKey,
+) {
+    require: {
+        clientRandom.len == 32
+        clientPubKey.len == 32
+        serverName.len <= 128
+    }
+    if out.len < 256 {
+        return {0, TlsErr.BUF_TOO_SMALL}
+    }
+    size_t pos = 9
+    pos = pushU16(out, pos, 0x0303) // legacy_version TLS 1.2
+    for i := range 0..31 {
+        pos = pushU8(out, pos, clientRandom[size_t(i)])
+    }
+    pos = pushU8(out, pos, 0) // legacy_session_id len = 0
+    pos = pushU16(out, pos, 2)
+    pos = pushU16(out, pos, TLS_CHACHA20_POLY1305_SHA256)
+    pos = pushU8(out, pos, 1) // legacy_compression_methods len = 1
+    pos = pushU8(out, pos, 0) // null
+
+    size_t extLenOff = pos
+    pos = pushU16(out, pos, 0) // placeholder
+    size_t extStart = pos
+
+    // Extension 1: server_name (SNI)
+    if serverName.len > 0 {
+        ui16 snLen = ui16(serverName.len)
+        ui16 entryLen = snLen + 3
+        ui16 dataLen = entryLen + 2
+        pos = pushU16(out, pos, 0x0000)
+        pos = pushU16(out, pos, dataLen)
+        pos = pushU16(out, pos, entryLen)
+        pos = pushU8(out, pos, 0) // host_name
+        pos = pushU16(out, pos, snLen)
+        for i := range 0..127 {
+            size_t ii = size_t(i)
+            if ii >= serverName.len { break }
+            pos = pushU8(out, pos, ui8(serverName[ii]))
+        }
+    }
+
+    // Extension 2: supported_versions -> TLS 1.3 (0x0304)
+    pos = pushU16(out, pos, 0x002B)
+    pos = pushU16(out, pos, 3)
+    pos = pushU8(out, pos, 2)
+    pos = pushU16(out, pos, 0x0304)
+
+    // Extension 3: supported_groups -> x25519
+    pos = pushU16(out, pos, 0x000A)
+    pos = pushU16(out, pos, 4)
+    pos = pushU16(out, pos, 2)
+    pos = pushU16(out, pos, GROUP_X25519)
+
+    // Extension 4: signature_algorithms
+    pos = pushU16(out, pos, 0x000D)
+    pos = pushU16(out, pos, 14)
+    pos = pushU16(out, pos, 12)
+    pos = pushU16(out, pos, 0x0807) // ed25519
+    pos = pushU16(out, pos, 0x0403) // ecdsa_secp256r1_sha256
+    pos = pushU16(out, pos, 0x0503) // ecdsa_secp384r1_sha384
+    pos = pushU16(out, pos, 0x0804) // rsa_pss_rsae_sha256
+    pos = pushU16(out, pos, 0x0805) // rsa_pss_rsae_sha384
+    pos = pushU16(out, pos, 0x0401) // rsa_pkcs1_sha256
+
+    // Extension 5: key_share -> x25519
+    pos = pushU16(out, pos, 0x0033)
+    pos = pushU16(out, pos, 38)
+    pos = pushU16(out, pos, 36)
+    pos = pushU16(out, pos, GROUP_X25519)
+    pos = pushU16(out, pos, 32)
+    for i := range 0..31 {
+        pos = pushU8(out, pos, clientPubKey[size_t(i)])
+    }
+
+    if pos < extStart || pos < 9 || pos > 65535 || extStart < 9 {
+        return {0, TlsErr.BUF_TOO_SMALL}
+    }
+    size_t extLen = pos - extStart
+    if extLen <= 65535 {
+        writeBe16(out, extLenOff, ui16(extLen))
+    }
+    size_t hsBodyLen = pos - 9
+    out[5] = 0x01
+    writeBe24(out, 6, hsBodyLen)
+
+    size_t recBodyLen = pos - 5
+    out[0] = CT_HANDSHAKE
+    out[1] = 0x03
+    out[2] = 0x01
+    if recBodyLen <= 65535 {
+        writeBe16(out, 3, ui16(recBodyLen))
+    }
+    return {pos, TlsErr.OK}
+}
+
+public (ServerHelloInfo info, TlsErr err) parseServerHello(immut view[ui8] rec) {
+    if rec.len < 44 || rec[0] != CT_HANDSHAKE {
+        return {ServerHelloInfo{}, TlsErr.BAD_RECORD}
+    }
+    if rec[5] != 0x02 {
+        return {ServerHelloInfo{}, TlsErr.BAD_SERVER_HELLO}
+    }
+    ServerHelloInfo sh = ServerHelloInfo{}
+    size_t pos = 11
+    for i := range 0..31 {
+        size_t ii = size_t(i)
+        if pos + ii < rec.len {
+            sh.serverRandom[ii] = rec[pos + ii]
+        }
+    }
+    pos = pos + 32
+    if pos >= rec.len { return {sh, TlsErr.BAD_SERVER_HELLO} }
+    size_t sidLen = size_t(rec[pos])
+    pos = pos + 1
+    if pos >= 65536 || pos > rec.len || sidLen > rec.len - pos { return {sh, TlsErr.BAD_SERVER_HELLO} }
+    pos = pos + sidLen
+    if pos >= 65536 || rec.len < 5 || pos > rec.len - 5 { return {sh, TlsErr.BAD_SERVER_HELLO} }
+    sh.cipherSuite = readBe16(rec, pos)
+    pos = pos + 3
+    size_t extLen = size_t(readBe16(rec, pos))
+    pos = pos + 2
+    size_t extEnd = pos + extLen
+    if extEnd > rec.len { extEnd = rec.len }
+
+    for step := range 0..31 {
+        _ = step
+        if pos >= 65536 || pos >= extEnd || extEnd - pos < 4 { break }
+        ui16 extType = readBe16(rec, pos)
+        size_t eLen = size_t(readBe16(rec, pos + 2))
+        pos = pos + 4
+        if pos > extEnd || eLen > extEnd - pos { break }
+        if extType == 0x002B && eLen >= 2 {
+            sh.selectedVersion = readBe16(rec, pos)
+        } else if extType == 0x0033 && eLen >= 36 {
+            ui16 grp = readBe16(rec, pos)
+            ui16 kLen = readBe16(rec, pos + 2)
+            if grp == GROUP_X25519 && kLen == 32 && pos + 36 <= extEnd {
+                for i := range 0..31 {
+                    size_t idx = pos + 4 + size_t(i)
+                    if idx < rec.len {
+                        sh.serverPubKey[size_t(i)] = rec[idx]
+                    }
+                }
+                sh.hasKeyShare = true
+            }
+        }
+        pos = pos + eLen
+    }
+    return {sh, TlsErr.OK}
+}

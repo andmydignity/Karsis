@@ -1,0 +1,92 @@
+package movegen
+
+import board
+
+// ============================================================================
+// Iterative Explicit-Stack Perft (Zero Recursion — Clause 10.3!)
+// ============================================================================
+
+struct PerftFrame {
+    board.MoveList moves
+    size_t idx
+    ui8 depthLeft
+    board.Move playedMove
+    board.UndoState undo
+    bool hasPlayed
+}
+
+public ui64 perft(board.Board* startBoard, ui8 maxDepth) {
+    require: {
+        maxDepth <= 6
+    }
+    if maxDepth == 0 {
+        return 1
+    }
+    board.Board b = startBoard
+    [8]PerftFrame stack = [8]PerftFrame{}
+    size_t sp = 0
+    ui64 nodes = 0
+
+    generateLegal(&b, &stack[0].moves, false)
+    stack[0].idx = 0
+    stack[0].depthLeft = maxDepth
+    stack[0].hasPlayed = false
+
+    // Bounded loop guarantees static termination (up to 100M steps)
+    for iter := range 0..100000000 {
+        _ = iter
+        if sp >= 8 {
+            break
+        }
+        if stack[sp].idx < stack[sp].moves.count {
+            size_t mi = stack[sp].idx
+            if mi >= 256 {
+                break
+            }
+            stack[sp].idx = mi + 1
+            board.Move m = stack[sp].moves.moves[mi]
+            ui8 d = stack[sp].depthLeft
+            if d <= 1 {
+                if nodes < 1000000000000 {
+                    nodes = nodes + 1
+                }
+            } else {
+                board.UndoState u = board.makeMove(&b, m)
+                size_t nextSp = sp + 1
+                if nextSp < 8 {
+                    stack[nextSp].playedMove = m
+                    stack[nextSp].undo = u
+                    stack[nextSp].hasPlayed = true
+                    stack[nextSp].depthLeft = d - 1
+                    stack[nextSp].idx = 0
+                    if d == 2 {
+                        // Bulk counting! Count legal moves directly at depth 1
+                        board.MoveList leaf = board.MoveList{}
+                        generateLegal(&b, &leaf, false)
+                        size_t lc = leaf.count
+                        if nodes < 1000000000000 && lc <= 256 {
+                            nodes = nodes + ui64(lc)
+                        }
+                        board.unmakeMove(&b, m, u)
+                        stack[nextSp].hasPlayed = false
+                    } else {
+                        generateLegal(&b, &stack[nextSp].moves, false)
+                        sp = nextSp
+                    }
+                } else {
+                    board.unmakeMove(&b, m, u)
+                }
+            }
+        } else {
+            if stack[sp].hasPlayed {
+                board.unmakeMove(&b, stack[sp].playedMove, stack[sp].undo)
+                stack[sp].hasPlayed = false
+            }
+            if sp == 0 {
+                break
+            }
+            sp = sp - 1
+        }
+    }
+    return nodes
+}

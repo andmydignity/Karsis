@@ -1,0 +1,25 @@
+# Build outputs
+bin/
+lib/
+build/
+/karsisc
+/karsis-lint
+/karsis-lsp
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+
+# Generated C/H outputs under examples
+examples/*/src/
+examples/*/include/
+examples/*/karsis/code/src/
+examples/*/karsis/code/include/
+examples/build_*/
+
+# Editor / OS clutter
+.DS_Store
+*.swp
+*~

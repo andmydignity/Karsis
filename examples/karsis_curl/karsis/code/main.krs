@@ -1,0 +1,314 @@
+import io
+import net
+import time
+import conv
+import os
+import ct
+import dns
+import url
+import tls13
+
+// ============================================================================
+// KARSIS CURL  —  Zero-Heap HTTP/1.1 Client with Pure-Karsis UDP DNS
+//
+// Usage:
+//   ./bin/karsis_curl [-i] http://host[:port][/path]
+// ============================================================================
+
+size_t appendBytes(view[ui8] dst, size_t pos, immut view[char] src) {
+    size_t p = pos
+    for i := range 0..1023 {
+        size_t idx = size_t(i)
+        if idx >= src.len || p >= dst.len {
+            break
+        }
+        dst[p] = ui8(src[idx])
+        p = p + 1
+    }
+    return p
+}
+
+void printU64(ui64 v) {
+    [24]char buf = [24]char{}
+    n, err := conv.fmt(v, buf[0:24])
+    if err == conv.Err.OK {
+        _ = io.print(buf[0:n])
+    }
+}
+
+void printIpv4(net.IpAddr ip) {
+    printU64(ui64(ip.octets[0]))
+    _ = io.print(".")
+    printU64(ui64(ip.octets[1]))
+    _ = io.print(".")
+    printU64(ui64(ip.octets[2]))
+    _ = io.print(".")
+    printU64(ui64(ip.octets[3]))
+}
+
+bool eqStr(immut view[char] a, immut view[char] b) {
+    if a.len != b.len {
+        return false
+    }
+    for i := range 0..63 {
+        size_t idx = size_t(i)
+        if idx >= a.len || idx >= b.len {
+            break
+        }
+        if a[idx] != b[idx] {
+            return false
+        }
+    }
+    return true
+}
+
+int main() {
+    bool includeHeaders = false
+    [512]char urlBuf = [512]char{}
+    size_t urlLen = 0
+    bool hasUrl = false
+
+    size_t argc = os.argc()
+    for i := range 1..15 {
+        size_t idx = size_t(i)
+        if idx >= argc {
+            break
+        }
+        [512]char argBuf = [512]char{}
+        an, aErr := os.argv(idx, argBuf[0:512])
+        if aErr != io.Err.OK || an > 512 {
+            continue
+        }
+        immut view[char] arg = argBuf[0:an]
+        if eqStr(arg, "-i") || eqStr(arg, "--include") {
+            includeHeaders = true
+        } else if !hasUrl {
+            for j := range 0..511 {
+                size_t jj = size_t(j)
+                if jj >= an || jj >= 512 {
+                    break
+                }
+                urlBuf[jj] = argBuf[jj]
+            }
+            urlLen = an
+            hasUrl = true
+        }
+    }
+
+    if !hasUrl {
+        immut view[char] defUrl = "http://example.com/"
+        for j := range 0..511 {
+            size_t jj = size_t(j)
+            if jj >= defUrl.len || jj >= 512 {
+                break
+            }
+            urlBuf[jj] = defUrl[jj]
+        }
+        urlLen = defUrl.len
+    }
+
+    if urlLen > 512 {
+        _ = io.println("error: URL too long")
+        return 1
+    }
+    immut view[char] rawUrl = urlBuf[0:urlLen]
+    parsed, uErr := url.parse(rawUrl)
+    switch uErr {
+        case url.UrlErr.OK:
+            _ = 0
+        case url.UrlErr.UNSUPPORTED_TLS:
+            _ = io.println("karsis_curl: https:// requires TLS 1.2/1.3 (not yet implemented in pure Karsis stdlib; try http://...)")
+            return 2
+        case url.UrlErr.EMPTY:
+            _ = io.println("karsis_curl: empty URL")
+            return 1
+        case url.UrlErr.BAD_HOST:
+            _ = io.println("karsis_curl: invalid host in URL")
+            return 1
+        case url.UrlErr.BAD_PORT:
+            _ = io.println("karsis_curl: invalid port in URL")
+            return 1
+    }
+
+    size_t hs = parsed.hostStart
+    size_t hl = parsed.hostLen
+    if hs > 512 || hl > 512 {
+        _ = io.println("karsis_curl: invalid host bounds")
+        return 1
+    }
+    size_t he = hs + hl
+    if hs > he || he > rawUrl.len {
+        _ = io.println("karsis_curl: invalid host slice")
+        return 1
+    }
+    immut view[char] host = rawUrl[hs:he]
+
+    size_t ps = parsed.pathStart
+    size_t pl = parsed.pathLen
+    [256]char pathBuf = [256]char{}
+    size_t pathLen = 1
+    pathBuf[0] = '/'
+    if pl > 0 && ps <= 512 && pl <= 256 {
+        size_t pe = ps + pl
+        if ps <= pe && pe <= rawUrl.len {
+            immut view[char] pView = rawUrl[ps:pe]
+            for k := range 0..255 {
+                size_t kk = size_t(k)
+                if kk >= pView.len || kk >= 256 {
+                    break
+                }
+                pathBuf[kk] = pView[kk]
+            }
+            pathLen = pView.len
+        }
+    }
+    if pathLen > 256 {
+        pathLen = 256
+    }
+
+    // Resolve IPv4 literal or query 1.1.1.1:53 via pure-Karsis UDP DNS
+    targetIp, isLit := url.parseIpv4(host)
+    if !isLit {
+        net.IpAddr dnsSrv = net.ipv4(1, 1, 1, 1)
+        rip, dErr := dns.resolveA(host, dnsSrv)
+        if dErr != dns.DnsErr.OK {
+            _ = io.print("karsis_curl: DNS resolution failed for ")
+            _ = io.println(host)
+            return 3
+        }
+        targetIp = rip
+    }
+
+    _ = io.eprintln("* Connecting to target...")
+    net.SocketAddr dst = net.SocketAddr{targetIp, parsed.port}
+    connOpt, cErr := net.tcpConnect(dst, time.from[time.MS](5000))
+    if cErr != io.Err.OK || connOpt == NIL {
+        _ = io.print("karsis_curl: TCP connect failed to ")
+        printIpv4(targetIp)
+        _ = io.print(":")
+        printU64(ui64(parsed.port))
+        _ = io.println("")
+        return 4
+    }
+    net.TcpConn conn = net.TcpConn(connOpt)
+    defer _ = conn.close()
+    _ = conn.setTimeout(time.from[time.MS](5000))
+
+    if parsed.isTls {
+        // Pure-Karsis TLS 1.3 handshake + encrypted HTTP/1.1 GET
+        if host.len > 128 || pathLen > 256 {
+            _ = io.println("karsis_curl: host or path too long for TLS")
+            return 1
+        }
+        [32]ui8 clientRandom = [32]ui8{}
+        [32]ui8 clientPrivPub = [32]ui8{}
+        _ = os.randomBytes(clientRandom[0:32])
+        _ = os.randomBytes(clientPrivPub[0:32])
+        [32](secret ui8) cPriv = [32](secret ui8){}
+        for i := range 0..31 {
+            size_t ii = size_t(i)
+            cPriv[ii] = secret(clientPrivPub[ii])
+        }
+        [16384]char respBody = [16384]char{}
+        sum := tls13.httpsGet(&conn, host, pathBuf[0:pathLen], clientRandom[0:32], cPriv[0:32], respBody[0:16384])
+        ct.wipe(cPriv[0:32])
+        if !sum.serverFinishedOk || !sum.ok {
+            _ = io.eprint("karsis_curl: TLS 1.3 failed (fin=")
+            if sum.serverFinishedOk { _ = io.eprint("1") } else { _ = io.eprint("0") }
+            _ = io.eprint(" cert=")
+            if sum.certParsed { _ = io.eprint("1") } else { _ = io.eprint("0") }
+            _ = io.eprint(" bytes=")
+            [24]char hb = [24]char{}
+            hn, heErr := conv.fmt(ui64(sum.httpBytes), hb[0:24])
+            if heErr == conv.Err.OK { _ = io.eprint(hb[0:hn]) }
+            _ = io.eprintln(")")
+            return 6
+        }
+        size_t hBytes = sum.httpBytes
+        if hBytes <= 16384 {
+            immut view[char] resp = respBody[0:hBytes]
+            if includeHeaders {
+                _ = io.print(resp)
+            } else {
+                size_t bStart = 0
+                for i := range 0..16380 {
+                    size_t idx = size_t(i)
+                    if idx + 3 >= resp.len { break }
+                    if resp[idx] == '\r' && resp[idx + 1] == '\n' && resp[idx + 2] == '\r' && resp[idx + 3] == '\n' {
+                        bStart = idx + 4
+                        break
+                    }
+                }
+                if bStart <= resp.len {
+                    _ = io.print(resp[bStart:resp.len])
+                }
+            }
+        }
+        return 0
+    }
+
+    // Build HTTP/1.1 GET request (plain HTTP)
+    [1024]ui8 reqBuf = [1024]ui8{}
+    size_t pos = 0
+    pos = appendBytes(reqBuf[0:1024], pos, "GET ")
+    pos = appendBytes(reqBuf[0:1024], pos, pathBuf[0:pathLen])
+    pos = appendBytes(reqBuf[0:1024], pos, " HTTP/1.1\r\nHost: ")
+    pos = appendBytes(reqBuf[0:1024], pos, host)
+    pos = appendBytes(reqBuf[0:1024], pos, "\r\nUser-Agent: karsis-curl/1.0\r\nAccept: */*\r\nConnection: close\r\n\r\n")
+
+    if pos > 1024 {
+        _ = io.println("karsis_curl: request too large")
+        return 1
+    }
+    _, wErr := conn.write(reqBuf[0:pos])
+    if wErr != io.Err.OK {
+        _ = io.println("karsis_curl: write failed")
+        return 5
+    }
+
+    // Stream response chunks to stdout (optionally stripping headers)
+    [4096]ui8 rxBuf = [4096]ui8{}
+    bool headersDone = includeHeaders
+    ui32 prev3 = 0
+    ui32 prev2 = 0
+    ui32 prev1 = 0
+    ui64 totalBytes = 0
+
+    for iter := range 0..1023 {
+        _ = iter
+        n, rErr := conn.read(rxBuf[0:4096])
+        if rErr == io.Err.END_OF_FILE || n == 0 {
+            break
+        }
+        if rErr != io.Err.OK || n > 4096 {
+            break
+        }
+        if totalBytes < 1000000000 {
+            totalBytes = totalBytes + ui64(n)
+        }
+        if headersDone {
+            _ = io.print(view[char](rxBuf[0:n]))
+        } else {
+            size_t bodyStart = n
+            for i := range 0..4095 {
+                size_t idx = size_t(i)
+                if idx >= n {
+                    break
+                }
+                ui32 b = ui32(rxBuf[idx])
+                if prev3 == 13 && prev2 == 10 && prev1 == 13 && b == 10 {
+                    headersDone = true
+                    bodyStart = idx + 1
+                    break
+                }
+                prev3 = prev2
+                prev2 = prev1
+                prev1 = b
+            }
+            if headersDone && bodyStart < n && bodyStart <= 4096 {
+                _ = io.print(view[char](rxBuf[bodyStart:n]))
+            }
+        }
+    }
+    return 0
+}
