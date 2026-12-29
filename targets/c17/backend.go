@@ -47,11 +47,14 @@ func (b *Backend) Validate(prog *ir.Program, opts target.EmitOptions) []diag.Dia
 	_ = prog
 	if opts.Target != "" {
 		t := strings.ToLower(opts.Target)
-		if !strings.Contains(t, "x86_64") && !strings.Contains(t, "amd64") {
+		supported := strings.Contains(t, "x86_64") || strings.Contains(t, "amd64") ||
+			strings.Contains(t, "aarch64") || strings.Contains(t, "arm64") ||
+			strings.Contains(t, "riscv64") || strings.Contains(t, "riscv")
+		if !supported {
 			return []diag.Diagnostic{{
 				Severity: diag.Error,
 				Category: "target",
-				Message:  fmt.Sprintf("unsupported target triple %q for c17 backend (supported: x86_64/amd64)", opts.Target),
+				Message:  fmt.Sprintf("unsupported target triple %q for c17 backend (supported: x86_64/amd64, aarch64/arm64, riscv64/riscv)", opts.Target),
 			}}
 		}
 	}
@@ -67,6 +70,7 @@ func toOptions(opts target.EmitOptions) Options {
 		Hardened:    opts.Hardened,
 		SelfTest:    opts.SelfTest,
 		Metal:       opts.Metal,
+		Target:      opts.Target,
 		PointerTags: opts.PointerTags,
 	}
 }
@@ -84,7 +88,8 @@ func (b *Backend) EmitSingle(prog *ir.Program, opts target.EmitOptions) (*target
 	as.Add(srcName, "source", out.MainC)
 	as.Add("karsis_runtime.h", "runtime", out.RuntimeH)
 	as.Add("karsis_runtime.c", "runtime", out.RuntimeC)
-	as.Add("karsis_ct_x86_64.S", "asm", out.CTAsmS)
+	ctAsmName, _ := RuntimeCTForTarget(opts.Target)
+	as.Add(ctAsmName, "asm", out.CTAsmS)
 	if out.SecretC != "" {
 		as.Add("secret.c", "secret", out.SecretC)
 	}
@@ -155,10 +160,17 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 	}
 	gccArgs = append(gccArgs, "-o", outBin)
 	if opts.Metal {
-		gccArgs = append([]string{"-DKARSIS_METAL", "-ffreestanding", "-mno-red-zone"}, gccArgs...)
+		metalFlags := []string{"-DKARSIS_METAL", "-ffreestanding"}
+		if isX86Target(opts.Target) {
+			metalFlags = append(metalFlags, "-mno-red-zone")
+		}
+		gccArgs = append(metalFlags, gccArgs...)
 	}
 	if hasSecret {
-		secFlags := []string{"-mno-red-zone", "-fcf-protection=none", "-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero", "-mindirect-branch=thunk", "-mfunction-return=thunk"}
+		secFlags := []string{"-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero"}
+		if isX86Target(opts.Target) {
+			secFlags = append(secFlags, "-mno-red-zone", "-fcf-protection=none", "-mindirect-branch=thunk", "-mfunction-return=thunk")
+		}
 		if opts.Mode == "lib" {
 			secFlags = append(secFlags, "-ftls-model=initial-exec")
 		}
@@ -210,10 +222,11 @@ func (coreDefs) TypeName(t *sema.Type) string {
 
 func (coreDefs) RuntimeArtifacts(opts target.EmitOptions) []target.Artifact {
 	if opts.Mode == "app" || opts.Mode == "lib" {
+		ctAsmName, ctAsmContent := RuntimeCTForTarget(opts.Target)
 		return []target.Artifact{
 			{RelPath: "include/karsis/karsis_runtime.h", Kind: "runtime", Content: RuntimeHeader},
 			{RelPath: "src/karsis/karsis_runtime.c", Kind: "runtime", Content: RuntimeSource},
-			{RelPath: "src/karsis/karsis_ct_x86_64.S", Kind: "asm", Content: RuntimeCTx8664},
+			{RelPath: "src/karsis/" + ctAsmName, Kind: "asm", Content: ctAsmContent},
 		}
 	}
 	return nil

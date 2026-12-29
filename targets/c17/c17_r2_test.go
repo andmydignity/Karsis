@@ -66,11 +66,13 @@ func TestR2BackendDirect(t *testing.T) {
 		t.Fatalf("expected error from EmitPackage(nil)")
 	}
 
-	if diags := b.Validate(&ir.Program{}, target.EmitOptions{Target: "aarch64-linux-gnu"}); len(diags) == 0 {
+	if diags := b.Validate(&ir.Program{}, target.EmitOptions{Target: "mips64-linux-gnu"}); len(diags) == 0 {
 		t.Fatalf("expected diagnostic for unsupported target triple")
 	}
-	if diags := b.Validate(&ir.Program{}, target.EmitOptions{Target: "x86_64-linux-gnu"}); len(diags) != 0 {
-		t.Fatalf("unexpected diagnostic for x86_64-linux-gnu: %v", diags)
+	for _, triple := range []string{"x86_64-linux-gnu", "aarch64-linux-gnu", "riscv64-elf"} {
+		if diags := b.Validate(&ir.Program{}, target.EmitOptions{Target: triple}); len(diags) != 0 {
+			t.Fatalf("unexpected diagnostic for %s: %v", triple, diags)
+		}
 	}
 }
 

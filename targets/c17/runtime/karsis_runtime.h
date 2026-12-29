@@ -84,6 +84,8 @@ static inline void KARSIS_SPEC_BARRIER(void) {
     __builtin_ia32_lfence();
 #elif defined(__aarch64__)
     __asm__ __volatile__("dsb sy; isb" ::: "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("fence rw, rw" ::: "memory");
 #else
     __asm__ __volatile__("" ::: "memory");
 #endif
@@ -512,7 +514,13 @@ int32_t KARSIS_STD_net_udp_close(KARSIS_NET_UDP_SOCK *s);
 #define KARSIS_METAL_MAX_VIRT_ADDR 0xFFFFFFFFFFFFFFFFULL
 
 typedef struct KARSIS_METAL_CONTEXT {
+#if defined(__aarch64__)
+    uint64_t x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, sp;
+#elif defined(__riscv)
+    uint64_t s0, s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, ra, sp;
+#else
     uint64_t rbx, rbp, r12, r13, r14, r15, rsp, rip;
+#endif
 } KARSIS_METAL_CONTEXT;
 
 static inline void KARSIS_STD_metal_fence(int32_t kind) {
@@ -531,31 +539,77 @@ static inline void KARSIS_STD_metal_fence(int32_t kind) {
         __asm__ __volatile__("mfence" ::: "memory");
         break;
     }
+#elif defined(__aarch64__)
+    switch (kind) {
+    case 0: /* ACQUIRE */ __asm__ __volatile__("dmb ishld" ::: "memory"); break;
+    case 1: /* RELEASE */ __asm__ __volatile__("dmb ishst" ::: "memory"); break;
+    case 3: /* DEVICE_IO */ __asm__ __volatile__("dmb osh" ::: "memory"); break;
+    case 4: /* INSTRUCTION */ __asm__ __volatile__("isb" ::: "memory"); break;
+    case 2: /* FULL */
+    default: __asm__ __volatile__("dmb ish" ::: "memory"); break;
+    }
+#elif defined(__riscv)
+    switch (kind) {
+    case 0: /* ACQUIRE */ __asm__ __volatile__("fence r, rw" ::: "memory"); break;
+    case 1: /* RELEASE */ __asm__ __volatile__("fence rw, w" ::: "memory"); break;
+    case 3: /* DEVICE_IO */ __asm__ __volatile__("fence iorw, iorw" ::: "memory"); break;
+    case 4: /* INSTRUCTION */ __asm__ __volatile__("fence.i" ::: "memory"); break;
+    case 2: /* FULL */
+    default: __asm__ __volatile__("fence rw, rw" ::: "memory"); break;
+    }
 #else
     (void)kind;
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
 #endif
 }
-static inline void KARSIS_STD_metal_pause(void) { __asm__ __volatile__("pause" ::: "memory"); }
+static inline void KARSIS_STD_metal_pause(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    __asm__ __volatile__("pause" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield" ::: "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__(".insn i 0x0f, 0, x0, x0, 0x010" ::: "memory"); /* PAUSE */
+#else
+    __asm__ __volatile__("" ::: "memory");
+#endif
+}
 KARSIS_NORETURN static inline void KARSIS_STD_metal_halt(void) {
 #if defined(KARSIS_METAL) && (defined(__x86_64__) || defined(_M_X64))
     __asm__ __volatile__("cli" ::: "memory");
+#elif defined(KARSIS_METAL) && defined(__aarch64__)
+    __asm__ __volatile__("msr daifset, #0xf" ::: "memory");
+#elif defined(KARSIS_METAL) && defined(__riscv)
+    __asm__ __volatile__("csrci mstatus, 8" ::: "memory");
 #endif
     KARSIS_CLEANUP_ALL();
     KARSIS_SCRUB_STACK_AND_RESET();
     KARSIS_SCRUB_REGS();
+#if defined(__aarch64__) || defined(__riscv)
+    for (;;) { __asm__ __volatile__("wfi"); }
+#else
     for (;;) { __asm__ __volatile__("hlt"); }
+#endif
 }
 
-#if defined(KARSIS_METAL) && (defined(__x86_64__) || defined(_M_X64))
+#if defined(KARSIS_METAL) && (defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(__riscv))
 extern uint32_t KARSIS_SPIN_DEPTH[KARSIS_MAX_CPUS];
 extern uint8_t KARSIS_SPIN_SAVED_IRQ[KARSIS_MAX_CPUS];
 extern uint8_t KARSIS_IN_TRAP[KARSIS_MAX_CPUS];
 extern uint8_t KARSIS_TRAP_CAN_PREEMPT[KARSIS_MAX_CPUS];
 static inline uint64_t KARSIS_STD_metal_hwCpuId(void) {
+#if defined(__x86_64__) || defined(_M_X64)
     uint32_t eax = 1u, ebx = 0u, ecx = 0u, edx = 0u;
     __asm__ __volatile__("cpuid" : "+a"(eax), "=b"(ebx), "=c"(ecx), "=d"(edx));
     return (uint64_t)(ebx >> 24);
+#elif defined(__aarch64__)
+    uint64_t mpidr = 0;
+    __asm__ __volatile__("mrs %0, mpidr_el1" : "=r"(mpidr));
+    return mpidr & 0xFFULL;
+#elif defined(__riscv)
+    uint64_t hart = 0;
+    __asm__ __volatile__("csrr %0, mhartid" : "=r"(hart));
+    return hart;
+#endif
 }
 static inline uint32_t KARSIS_STD_metal_cpuId(void) {
 #if KARSIS_MAX_CPUS <= 1u
@@ -564,16 +618,40 @@ static inline uint32_t KARSIS_STD_metal_cpuId(void) {
     return (uint32_t)(KARSIS_STD_metal_hwCpuId() % KARSIS_MAX_CPUS);
 #endif
 }
-static inline void KARSIS_STD_metal_irqDisable(void) { __asm__ __volatile__("cli" ::: "memory"); }
+static inline void KARSIS_STD_metal_irqDisable(void) {
+#if defined(__x86_64__) || defined(_M_X64)
+    __asm__ __volatile__("cli" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ __volatile__("msr daifset, #2" ::: "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("csrci mstatus, 8" ::: "memory");
+#endif
+}
 static inline void KARSIS_STD_metal_irqEnable(void) {
     uint32_t me = KARSIS_STD_metal_cpuId();
     if (KARSIS_SPIN_DEPTH[me] > 0u || (KARSIS_IN_TRAP[me] && !KARSIS_TRAP_CAN_PREEMPT[me])) KARSIS_TRAP();
+#if defined(__x86_64__) || defined(_M_X64)
     __asm__ __volatile__("sti" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ __volatile__("msr daifclr, #2" ::: "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("csrsi mstatus, 8" ::: "memory");
+#endif
 }
 static inline uint8_t KARSIS_STD_metal_irqEnabled(void) {
+#if defined(__x86_64__) || defined(_M_X64)
     uint64_t flags = 0;
     __asm__ __volatile__("pushfq; popq %0" : "=r"(flags) :: "memory");
     return (uint8_t)((flags >> 9) & 1u);
+#elif defined(__aarch64__)
+    uint64_t daif = 0;
+    __asm__ __volatile__("mrs %0, daif" : "=r"(daif) :: "memory");
+    return (uint8_t)(((daif >> 7) & 1u) == 0u);
+#elif defined(__riscv)
+    uint64_t mstatus = 0;
+    __asm__ __volatile__("csrr %0, mstatus" : "=r"(mstatus) :: "memory");
+    return (uint8_t)((mstatus >> 3) & 1u);
+#endif
 }
 static inline uint8_t KARSIS_STD_metal_irqSave(void) {
     uint8_t prev = KARSIS_STD_metal_irqEnabled();
@@ -587,18 +665,42 @@ static inline void KARSIS_STD_metal_irqRestore(uint8_t prev) {
 static inline void KARSIS_STD_metal_waitForInterrupt(void) {
     uint32_t me = KARSIS_STD_metal_cpuId();
     if (KARSIS_SPIN_DEPTH[me] > 0u || (KARSIS_IN_TRAP[me] && !KARSIS_TRAP_CAN_PREEMPT[me])) KARSIS_TRAP();
+#if defined(__x86_64__) || defined(_M_X64)
     __asm__ __volatile__("sti; hlt" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ __volatile__("msr daifclr, #2; wfi" ::: "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("csrsi mstatus, 8; wfi" ::: "memory");
+#endif
 }
 static inline void KARSIS_STD_metal_tlbFlushPage(KARSIS_METAL_ADDR va) {
+#if defined(__x86_64__) || defined(_M_X64)
     __asm__ __volatile__("invlpg (%0)" :: "r"(va.raw) : "memory");
+#elif defined(__aarch64__)
+    __asm__ __volatile__("tlbi vaae1is, %0; dsb ish; isb" :: "r"(va.raw >> 12) : "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("sfence.vma %0, zero" :: "r"(va.raw) : "memory");
+#endif
 }
 static inline void KARSIS_STD_metal_tlbFlushAll(void) {
+#if defined(__x86_64__) || defined(_M_X64)
     uint64_t cr3 = 0;
     __asm__ __volatile__("movq %%cr3, %0; movq %0, %%cr3" : "=r"(cr3) :: "memory");
+#elif defined(__aarch64__)
+    __asm__ __volatile__("tlbi vmalle1is; dsb ish; isb" ::: "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("sfence.vma zero, zero" ::: "memory");
+#endif
 }
 static inline void KARSIS_STD_metal_tlbFlushAsid(uint16_t asid) {
+#if defined(__x86_64__) || defined(_M_X64)
     (void)asid;
     KARSIS_STD_metal_tlbFlushAll();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("tlbi aside1is, %0; dsb ish; isb" :: "r"((uint64_t)asid << 48) : "memory");
+#elif defined(__riscv)
+    __asm__ __volatile__("sfence.vma zero, %0" :: "r"((uint64_t)asid) : "memory");
+#endif
 }
 static inline uint8_t KARSIS_METAL_SPIN_ACQUIRE(uint32_t *owner) {
     uint8_t prev_irq = KARSIS_STD_metal_irqSave();

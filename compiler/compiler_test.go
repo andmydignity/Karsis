@@ -264,7 +264,7 @@ func TestOptionAndTargetValidation(t *testing.T) {
 	src := "void main() {}\n"
 
 	// Unsupported target triples for c17 backend.
-	for _, triple := range []string{"aarch64-linux-gnu", "riscv64-elf"} {
+	for _, triple := range []string{"mips64-linux-gnu", "sparc64-linux-gnu"} {
 		t.Run("reject_target_"+triple, func(t *testing.T) {
 			testkit.CheckErrOpts(t, src, []testkit.Opt{testkit.Target(triple)}, "unsupported target triple")
 		})
