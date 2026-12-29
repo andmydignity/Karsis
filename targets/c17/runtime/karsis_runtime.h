@@ -1,6 +1,10 @@
 #ifndef KARSIS_RUNTIME_H
 #define KARSIS_RUNTIME_H
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#error "MSVC (cl.exe) is not supported by Karsis C17 output. Use GCC or Clang (-std=gnu17)."
+#endif
+
 #if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__)
 #error "Karsis requires strict IEEE 754 semantics (-ffast-math / -ffinite-math-only prohibited)"
 #endif
