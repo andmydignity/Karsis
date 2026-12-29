@@ -16,7 +16,7 @@ A full, **zero-heap**, **zero-recursion** bitboard chess engine written in pure 
 ```bash
 cd examples/karsis_chess
 mkdir -p bin
-../../karsisc -mode=app -hardened-checks=on -o bin/karsis_chess .
+../../karsis --hardened-checks -o bin/karsis_chess .
 ./bin/karsis_chess
 ```
 

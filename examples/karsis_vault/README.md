@@ -6,7 +6,7 @@ password byte is `secret`-qualified.
 
 Build and run:
 
-    karsisc -mode=app -hardened-checks=on -o bin/karsis_vault .
+    karsis --hardened-checks -o bin/karsis_vault .
     ./bin/karsis_vault
 
 It checks itself against the FIPS 180-4, RFC 4231 and RFC 5869 vectors, plus

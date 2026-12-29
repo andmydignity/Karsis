@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} / ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build binaries
+        run: |
+          go build -o karsis ./cmd/karsis
+          go build -o karsis-lint ./cmd/karsis-lint
+          go build -o karsis-lsp ./cmd/karsis-lsp
+
+  cross-build:
+    name: Cross-build (${{ matrix.goos }}/${{ matrix.goarch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Cross-compile tools
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          go build ./cmd/karsis
+          go build ./cmd/karsis-lint
+          go build ./cmd/karsis-lsp
+
+  metal-cross:
+    name: Freestanding --metal (aarch64 & riscv64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+
+      - name: Build karsis and verify --metal cross-compile
+        run: |
+          go build -o karsis ./cmd/karsis
+          cat <<'EOF' > /tmp/metal_smoke.krs
+          import "metal"
+          int main() {
+              metal.fence(metal.BarrierKind.FULL)
+              bool saved = metal.irqSave()
+              metal.irqDisable()
+              metal.pause()
+              _ = metal.cpuId()
+              _ = metal.hwCpuId()
+              metal.tlbFlushAll()
+              metal.tlbFlushAsid(ui16(1))
+              metal.irqRestore(saved)
+              return 0
+          }
+          EOF
+          ./karsis --metal --target=aarch64-linux-gnu --emit-c --out-dir=/tmp/bm_a64 /tmp/metal_smoke.krs
+          clang --target=aarch64-linux-gnu -std=gnu17 -DKARSIS_METAL -ffreestanding -Wall -Wextra -c -I/tmp/bm_a64 /tmp/bm_a64/main.c /tmp/bm_a64/karsis_runtime.c /tmp/bm_a64/karsis_ct_aarch64.S
+          ./karsis --metal --target=riscv64-linux-gnu --emit-c --out-dir=/tmp/bm_rv64 /tmp/metal_smoke.krs
+          clang --target=riscv64-linux-gnu -std=gnu17 -DKARSIS_METAL -ffreestanding -Wall -Wextra -c -I/tmp/bm_rv64 /tmp/bm_rv64/main.c /tmp/bm_rv64/karsis_runtime.c /tmp/bm_rv64/karsis_ct_riscv64.S

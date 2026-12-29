@@ -8,18 +8,18 @@ import (
 	"testing"
 )
 
-func buildKarsisc(t *testing.T) string {
+func buildKarsis(t *testing.T) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "karsisc")
+	bin := filepath.Join(t.TempDir(), "karsis")
 	cmd := exec.Command("go", "build", "-o", bin, ".")
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go build karsisc failed: %v\n%s", err, out)
+		t.Fatalf("go build karsis failed: %v\n%s", err, out)
 	}
 	return bin
 }
 
-func TestKarsiscCLI(t *testing.T) {
-	bin := buildKarsisc(t)
+func TestKarsisCLI(t *testing.T) {
+	bin := buildKarsis(t)
 
 	t.Run("help", func(t *testing.T) {
 		cmd := exec.Command(bin, "--help")
@@ -38,13 +38,13 @@ func TestKarsiscCLI(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected non-zero exit with no args, got output: %s", out)
 		}
-		if !strings.Contains(string(out), "usage: karsisc") {
+		if !strings.Contains(string(out), "usage: karsis") {
 			t.Fatalf("expected usage message, got %s", out)
 		}
 	})
 
 	t.Run("invalid_flags", func(t *testing.T) {
-		for _, flag := range []string{"--hardened-checks=maybe", "--self-test=maybe"} {
+		for _, flag := range []string{"--mode=app", "--self-test=maybe"} {
 			cmd := exec.Command(bin, flag, "dummy.krs")
 			out, err := cmd.CombinedOutput()
 			if err == nil {
@@ -60,7 +60,7 @@ func TestKarsiscCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 		outDir := filepath.Join(dir, "out")
-		cmd := exec.Command(bin, "--emit-c", "--out-dir", outDir, src)
+		cmd := exec.Command(bin, "--hardened-checks", "--emit-c", "--out-dir", outDir, src)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("expected success, got %v\n%s", err, out)

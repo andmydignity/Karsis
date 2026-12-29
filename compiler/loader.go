@@ -18,7 +18,7 @@ type parserTok struct {
 	comments []syntax.Comment
 }
 
-// PkgLoader loads and checks a package DAG (reusable by karsisc, linters, and LSP).
+// PkgLoader loads and checks a package DAG (reusable by karsis, linters, and LSP).
 type PkgLoader struct {
 	ProjectRoot string
 	Mode        string

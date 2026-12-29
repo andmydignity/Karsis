@@ -2,7 +2,7 @@
 bin/
 lib/
 build/
-/karsisc
+/karsis
 /karsis-lint
 /karsis-lsp
 *.o

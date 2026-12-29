@@ -14,7 +14,6 @@ import (
 
 func main() {
 	var (
-		mode        = flag.String("mode", "", "legacy override: single|app|lib (default: auto-detect)")
 		libFlag     = flag.Bool("lib", false, "build as an exported library even if main is present")
 		backend     = flag.String("backend", "c17", "target backend ("+strings.Join(target.List(), "|")+")")
 		outDir      = flag.String("out-dir", "", "output directory for generated artifacts")
@@ -24,10 +23,10 @@ func main() {
 		maxCPUs     = flag.Int("max-cpus", 1, "static core count for <metal> (1..UINT32_MAX-1)")
 		maxFDs      = flag.Int("max-fds", 256, "static descriptor table size for <fs>/<net>")
 		maxStack    = flag.Int("max-stack", 0, "fail build if worst-case static stack exceeds N bytes (0 = disabled)")
-		hardened    = flag.String("hardened-checks", "off", "enable hardened runtime checks: on|off")
+		hardened    = flag.Bool("hardened-checks", false, "enable hardened runtime checks")
 		selfTest    = flag.String("self-test", "off", "emit compile-time/runtime self-test: on|off")
 		pointerTags = flag.String("pointer-tags", "none", "pointer tag stripping mode: none|tbi|lam48|lam57|uai")
-		libName     = flag.String("lib-name", "", "library name prefix for --mode=lib")
+		libName     = flag.String("lib-name", "", "library name prefix for --lib")
 		buildBin    = flag.String("o", "", "optional path to compile generated output via target toolchain")
 		emitOnly    = flag.Bool("emit-c", false, "only emit artifacts without invoking native toolchain")
 	)
@@ -35,19 +34,15 @@ func main() {
 
 	args := flag.Args()
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: karsisc [flags] <file.krs|file.krx|dir>")
+		fmt.Fprintln(os.Stderr, "usage: karsis [flags] <file.krs|file.krx|dir>")
 		os.Exit(2)
-	}
-	if *hardened != "on" && *hardened != "off" {
-		fmt.Fprintf(os.Stderr, "error: invalid --hardened-checks=%q (expected on or off)\n", *hardened)
-		os.Exit(1)
 	}
 	if *selfTest != "on" && *selfTest != "off" {
 		fmt.Fprintf(os.Stderr, "error: invalid --self-test=%q (expected on or off)\n", *selfTest)
 		os.Exit(1)
 	}
 
-	effMode := *mode
+	effMode := ""
 	if *libFlag {
 		effMode = "lib"
 	}
@@ -62,7 +57,7 @@ func main() {
 		MaxCPUs:     *maxCPUs,
 		MaxFDs:      *maxFDs,
 		MaxStack:    *maxStack,
-		Hardened:    *hardened == "on",
+		Hardened:    *hardened,
 		SelfTest:    *selfTest == "on",
 		PointerTags: *pointerTags,
 		LibName:     *libName,

@@ -74,16 +74,16 @@ require crypto_util 1.0
 - Imports are explicit, qualified, non-transitive, and acyclic: `import io`, `import "net/client"`, or `import conv as c`.
 - Top-level declarations are `private` (package-private) by default; add `public` to export them to other packages.
 
-### Building with `karsisc`
+### Building with `karsis`
 
-`karsisc` auto-detects whether you are compiling a single file or a directory package:
+`karsis` auto-detects whether you are compiling a single file or a directory package:
 
 ```bash
-karsisc main.krs                # Single-file executable
-karsisc .                       # Directory app package
-karsisc . --lib                 # Force exported library output (even with main)
-karsisc . --hardened-checks=on  # Enable runtime contract & switch fault checks
-karsisc . --metal               # Bare-metal / kernel mode (allows `import metal`)
+karsis main.krs                # Single-file executable
+karsis .                       # Directory app package
+karsis . --lib                 # Force exported library output (even with main)
+karsis . --hardened-checks     # Enable runtime contract & switch fault checks
+karsis . --metal               # Bare-metal / kernel mode (allows `import metal`)
 ```
 
 Common flags: `--target=<triple>`, `--out-dir=<path>` (default `build/`), `--max-streams=<N>` (default `64`), `--max-cpus=<N>`, and `--max-fds=<N>`. Karsis is **one-way interoperable**: `--lib` exports foreign-compatible `public` functions (with boundary validation), but Karsis code cannot import external C/FFI symbols.
@@ -364,7 +364,7 @@ public:
 
 ### Hardened Runtime Checks (Fail-Fast Abort)
 
-With `--hardened-checks=on`, the compiler also emits optimizer-resistant runtime checks for contracts and exhaustive switches (to guard against hardware bit-flips or memory corruption). On any runtime contract failure, Karsis uses a **fail-fast abort** model: unexecuted `defer`s do *not* run, active `secret` storage is wiped, and the process terminates immediately (no in-process `service` recovery or restart). External supervision handles restarts if needed.
+With `--hardened-checks`, the compiler also emits optimizer-resistant runtime checks for contracts and exhaustive switches (to guard against hardware bit-flips or memory corruption). On any runtime contract failure, Karsis uses a **fail-fast abort** model: unexecuted `defer`s do *not* run, active `secret` storage is wiped, and the process terminates immediately (no in-process `service` recovery or restart). External supervision handles restarts if needed.
 
 ---
 

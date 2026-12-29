@@ -1,7 +1,7 @@
 // ============================================================================
 // Aegis Telemetry & Vault Engine (aegis_telemetry.krx)
 // A comprehensive stress-test program exercising Karsis features under the
-// Go-based transpiler (karsisc):
+// Go-based transpiler (karsis):
 //   - Karex mode dynamic containers: vec[T], slot[T], slot.Handle, .with()
 //   - Second-class box types holding borrowed references
 //   - Generic structs with compile-time parameters & const require:
