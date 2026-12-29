@@ -124,7 +124,7 @@ func TestKarsisLintCLI(t *testing.T) {
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		cmdBad := exec.Command(bin, "--backend", "c17", "--target", "arm64-linux-gnu", src)
+		cmdBad := exec.Command(bin, "--backend", "c17", "--target", "mips64-linux-gnu", src)
 		outBad, err := cmdBad.CombinedOutput()
 		if err == nil {
 			t.Fatalf("expected non-zero exit for unsupported target triple, got output: %s", outBad)
