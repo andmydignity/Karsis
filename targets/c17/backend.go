@@ -169,12 +169,18 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 		gccArgs = append(metalFlags, gccArgs...)
 	}
 	if hasSecret {
-		secFlags := []string{"-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero"}
+		candidates := []string{"-fno-builtin", "-fno-tree-loop-distribute-patterns", "-fno-lto", "-fzero-call-used-regs=all", "-ftrivial-auto-var-init=zero"}
 		if isX86Target(opts.Target) {
-			secFlags = append(secFlags, "-mno-red-zone", "-fcf-protection=none", "-mindirect-branch=thunk", "-mfunction-return=thunk")
+			candidates = append(candidates, "-mno-red-zone", "-fcf-protection=none", "-mindirect-branch=thunk", "-mfunction-return=thunk")
 		}
 		if opts.Mode == "lib" {
-			secFlags = append(secFlags, "-ftls-model=initial-exec")
+			candidates = append(candidates, "-ftls-model=initial-exec")
+		}
+		var secFlags []string
+		for _, f := range candidates {
+			if gccSupportsFlag(f) {
+				secFlags = append(secFlags, f)
+			}
 		}
 		gccArgs = append(secFlags, gccArgs...)
 	}

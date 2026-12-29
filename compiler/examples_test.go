@@ -36,7 +36,7 @@ func compileExample(t *testing.T, name string, hardened bool) (bin string) {
 		BackendName: "c17",
 		OutDir:      outDir,
 		BuildBin:    bin,
-		Target:      "x86_64-linux-gnu",
+		Target:      "",
 		PointerTags: "none",
 		MaxStreams:  16,
 		MaxCPUs:     4,
