@@ -11,14 +11,19 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include <string.h>
 #include <limits.h>
 #include <float.h>
 #if !defined(KARSIS_METAL)
+#include <string.h>
 #include <setjmp.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
+#else
+void *memcpy(void *dst, const void *src, size_t n);
+void *memmove(void *dst, const void *src, size_t n);
+void *memset(void *dst, int c, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
 #endif
 typedef struct KARSIS_METAL_ADDR { uint64_t raw; } KARSIS_METAL_ADDR;
 typedef struct KARSIS_METAL_PAGE_FLAGS { uint8_t read, write, exec, user, cacheable, device; } KARSIS_METAL_PAGE_FLAGS;
