@@ -13,11 +13,16 @@ import (
 
 func TestBuildWithMaxStackPassAndFail(t *testing.T) {
 	src := `package main
+import os
+
 int main() {
-    [16]i32 buf = [16]i32{}
-    buf[0] = 7
-    if buf[0] != 7 {
-        return 1
+    [256]size_t buf = [256]size_t{}
+    size_t n = os.argc()
+    if n < 256 {
+        buf[n] = n
+        if buf[0] == 999 {
+            return 1
+        }
     }
     return 0
 }
