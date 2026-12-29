@@ -197,4 +197,6 @@ KARSIS_CT_SHR_U64:
     ret
 .size KARSIS_CT_SHR_U64, .-KARSIS_CT_SHR_U64
 
+#if defined(__ELF__)
 .section .note.GNU-stack,"",@progbits
+#endif

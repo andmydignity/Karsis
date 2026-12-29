@@ -29,16 +29,20 @@ typedef struct KARSIS_METAL_ADDR { uint64_t raw; } KARSIS_METAL_ADDR;
 typedef struct KARSIS_METAL_PAGE_FLAGS { uint8_t read, write, exec, user, cacheable, device; } KARSIS_METAL_PAGE_FLAGS;
 typedef struct KARSIS_METAL_TRAP_INFO { int32_t kind; KARSIS_METAL_ADDR faultAddr; uint32_t vector; } KARSIS_METAL_TRAP_INFO;
 #if !defined(KARSIS_METAL)
-#include <pthread.h>
 #include <stdatomic.h>
-#include <unistd.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <errno.h>
 #include <time.h>
 #include <signal.h>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
+#include <poll.h>
 #include <termios.h>
 #include <sys/ioctl.h>
+#endif
 #endif
 
 #ifdef __cplusplus

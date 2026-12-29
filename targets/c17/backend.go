@@ -143,10 +143,12 @@ func (b *Backend) Build(artifacts *target.ArtifactSet, outDir, outBin string, op
 	gccArgs := []string{
 		pickC23StdFlag(), "-O2",
 		"-fno-delete-null-pointer-checks",
-		"-fno-shrink-wrap",
 		fmt.Sprintf("-DKARSIS_MAX_CPUS=%d", opts.MaxCPUs),
 		fmt.Sprintf("-DKARSIS_MAX_FDS=%d", opts.MaxFDs),
 		"-I" + incDir,
+	}
+	if gccSupportsFlag("-fno-shrink-wrap") {
+		gccArgs = append(gccArgs, "-fno-shrink-wrap")
 	}
 	gccArgs = append(gccArgs, cFiles...)
 	if rtC != "" {
@@ -208,6 +210,12 @@ func pickC23StdFlag() string {
 		}
 	}
 	return "-std=gnu11"
+}
+
+func gccSupportsFlag(flag string) bool {
+	cmd := exec.Command("gcc", flag, "-Werror", "-x", "c", "-c", "-", "-o", os.DevNull)
+	cmd.Stdin = strings.NewReader("int karsis_flag_probe(void){return 0;}\n")
+	return cmd.Run() == nil
 }
 
 type coreDefs struct{}

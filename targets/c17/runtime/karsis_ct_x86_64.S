@@ -4,18 +4,25 @@
  * branchless CT primitives live here.
  */
 .text
+#if defined(__ELF__)
+#define K_TYPE(sym) .type sym, @function
+#define K_SIZE(sym) .size sym, .-sym
+#else
+#define K_TYPE(sym)
+#define K_SIZE(sym)
+#endif
 
 /* uintptr_t KARSIS_GET_SP(void) - returns caller's SP */
 .globl KARSIS_GET_SP
-.type KARSIS_GET_SP, @function
+K_TYPE(KARSIS_GET_SP)
 KARSIS_GET_SP:
     leaq 8(%rsp), %rax
     ret
-.size KARSIS_GET_SP, .-KARSIS_GET_SP
+K_SIZE(KARSIS_GET_SP)
 
 /* void KARSIS_SCRUB_REGS(void) - clears caller-saved GPRs, XMM0..15, and flags (baseline x86-64 without AVX; vzeroupper omitted) */
 .globl KARSIS_SCRUB_REGS
-.type KARSIS_SCRUB_REGS, @function
+K_TYPE(KARSIS_SCRUB_REGS)
 KARSIS_SCRUB_REGS:
     cld
     xorl %eax, %eax /* also clears OF, CF, AF, SF; sets ZF=1, PF=1 */
@@ -44,11 +51,11 @@ KARSIS_SCRUB_REGS:
     pxor %xmm14, %xmm14
     pxor %xmm15, %xmm15
     ret
-.size KARSIS_SCRUB_REGS, .-KARSIS_SCRUB_REGS
+K_SIZE(KARSIS_SCRUB_REGS)
 
 /* void KARSIS_SCRUB_STACK(uintptr_t sp_low) - wipes [sp_low, SP) */
 .globl KARSIS_SCRUB_STACK
-.type KARSIS_SCRUB_STACK, @function
+K_TYPE(KARSIS_SCRUB_STACK)
 KARSIS_SCRUB_STACK:
     cmpq $-1, %rdi
     je 2f
@@ -63,11 +70,11 @@ KARSIS_SCRUB_STACK:
     jb 1b
 2:
     ret
-.size KARSIS_SCRUB_STACK, .-KARSIS_SCRUB_STACK
+K_SIZE(KARSIS_SCRUB_STACK)
 
 /* _Noreturn void KARSIS_SCRUB_AND_TRAP(void) */
 .globl KARSIS_SCRUB_AND_TRAP
-.type KARSIS_SCRUB_AND_TRAP, @function
+K_TYPE(KARSIS_SCRUB_AND_TRAP)
 KARSIS_SCRUB_AND_TRAP:
 #if !defined(KARSIS_METAL)
     movq KARSIS_SP_LOW@GOTTPOFF(%rip), %rax
@@ -96,11 +103,11 @@ KARSIS_SCRUB_AND_TRAP:
     hlt
     jmp 3b
 #endif
-.size KARSIS_SCRUB_AND_TRAP, .-KARSIS_SCRUB_AND_TRAP
+K_SIZE(KARSIS_SCRUB_AND_TRAP)
 
 /* uint64_t KARSIS_CT_SELECT_U64(uint8_t cond, uint64_t a, uint64_t b) */
 .globl KARSIS_CT_SELECT_U64
-.type KARSIS_CT_SELECT_U64, @function
+K_TYPE(KARSIS_CT_SELECT_U64)
 KARSIS_CT_SELECT_U64:
     movzbl %dil, %eax
     andl $1, %eax
@@ -111,11 +118,11 @@ KARSIS_CT_SELECT_U64:
     xorq %rdx, %rcx
     movq %rcx, %rax
     ret
-.size KARSIS_CT_SELECT_U64, .-KARSIS_CT_SELECT_U64
+K_SIZE(KARSIS_CT_SELECT_U64)
 
 /* void KARSIS_CT_CSWAP_U64(uint8_t cond, uint64_t *a, uint64_t *b) */
 .globl KARSIS_CT_CSWAP_U64
-.type KARSIS_CT_CSWAP_U64, @function
+K_TYPE(KARSIS_CT_CSWAP_U64)
 KARSIS_CT_CSWAP_U64:
     movzbl %dil, %eax
     andl $1, %eax
@@ -130,11 +137,11 @@ KARSIS_CT_CSWAP_U64:
     movq %rcx, (%rsi)
     movq %r8, (%rdx)
     ret
-.size KARSIS_CT_CSWAP_U64, .-KARSIS_CT_CSWAP_U64
+K_SIZE(KARSIS_CT_CSWAP_U64)
 
 /* uint8_t KARSIS_CT_EQ_ZERO_U64(uint64_t x) */
 .globl KARSIS_CT_EQ_ZERO_U64
-.type KARSIS_CT_EQ_ZERO_U64, @function
+K_TYPE(KARSIS_CT_EQ_ZERO_U64)
 KARSIS_CT_EQ_ZERO_U64:
     movq %rdi, %rax
     negq %rax
@@ -142,11 +149,11 @@ KARSIS_CT_EQ_ZERO_U64:
     shrq $63, %rax
     xorl $1, %eax
     ret
-.size KARSIS_CT_EQ_ZERO_U64, .-KARSIS_CT_EQ_ZERO_U64
+K_SIZE(KARSIS_CT_EQ_ZERO_U64)
 
 /* uint8_t KARSIS_CT_LT_U64(uint64_t a, uint64_t b) */
 .globl KARSIS_CT_LT_U64
-.type KARSIS_CT_LT_U64, @function
+K_TYPE(KARSIS_CT_LT_U64)
 KARSIS_CT_LT_U64:
     movq %rdi, %rax
     xorq %rsi, %rax
@@ -157,28 +164,30 @@ KARSIS_CT_LT_U64:
     xorq %rdi, %rax
     shrq $63, %rax
     ret
-.size KARSIS_CT_LT_U64, .-KARSIS_CT_LT_U64
+K_SIZE(KARSIS_CT_LT_U64)
 
 /* uint64_t KARSIS_CT_SHL_U64(uint64_t x, uint8_t k) */
 .globl KARSIS_CT_SHL_U64
-.type KARSIS_CT_SHL_U64, @function
+K_TYPE(KARSIS_CT_SHL_U64)
 KARSIS_CT_SHL_U64:
     movzbl %sil, %ecx
     andl $63, %ecx
     movq %rdi, %rax
     shlq %cl, %rax
     ret
-.size KARSIS_CT_SHL_U64, .-KARSIS_CT_SHL_U64
+K_SIZE(KARSIS_CT_SHL_U64)
 
 /* uint64_t KARSIS_CT_SHR_U64(uint64_t x, uint8_t k) */
 .globl KARSIS_CT_SHR_U64
-.type KARSIS_CT_SHR_U64, @function
+K_TYPE(KARSIS_CT_SHR_U64)
 KARSIS_CT_SHR_U64:
     movzbl %sil, %ecx
     andl $63, %ecx
     movq %rdi, %rax
     shrq %cl, %rax
     ret
-.size KARSIS_CT_SHR_U64, .-KARSIS_CT_SHR_U64
+K_SIZE(KARSIS_CT_SHR_U64)
 
+#if defined(__ELF__)
 .section .note.GNU-stack,"",@progbits
+#endif
