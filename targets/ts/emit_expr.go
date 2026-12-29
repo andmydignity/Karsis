@@ -963,24 +963,51 @@ func tsMaskIntFromBig(expr string, t *sema.Type) string {
 	return "Number(" + wrapped + ")"
 }
 
+func stripOuterParens(s string) string {
+	for len(s) >= 2 && s[0] == '(' && s[len(s)-1] == ')' {
+		depth := 0
+		ok := true
+		for i := 0; i < len(s)-1; i++ {
+			switch s[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 {
+					ok = false
+				}
+			}
+			if !ok {
+				break
+			}
+		}
+		if !ok {
+			break
+		}
+		s = s[1 : len(s)-1]
+	}
+	return s
+}
+
 func tsMaskInt(expr string, t *sema.Type) string {
 	bits, signed, big := intMaskSpec(t)
 	if big {
 		return bigIntMask(bits, signed, expr)
 	}
+	inner := stripOuterParens(expr)
 	if signed {
 		if bits == 32 {
-			return fmt.Sprintf("((%s) | 0)", expr)
+			return fmt.Sprintf("((%s) | 0)", inner)
 		}
 		shift := 32 - bits
-		return fmt.Sprintf("(((%s) << %d) >> %d)", expr, shift, shift)
+		return fmt.Sprintf("(((%s) << %d) >> %d)", inner, shift, shift)
 	}
 	if bits >= 32 {
-		return fmt.Sprintf("((%s) >>> 0)", expr)
+		return fmt.Sprintf("((%s) >>> 0)", inner)
 	}
 	mask := (uint32(1) << bits) - 1
 	if bits == 8 || bits == 16 {
-		return fmt.Sprintf("((%s) & 0x%x)", expr, mask)
+		return fmt.Sprintf("((%s) & 0x%x)", inner, mask)
 	}
-	return fmt.Sprintf("(((%s) & 0x%x) >>> 0)", expr, mask)
+	return fmt.Sprintf("(((%s) & 0x%x) >>> 0)", inner, mask)
 }

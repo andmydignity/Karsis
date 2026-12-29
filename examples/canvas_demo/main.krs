@@ -1,0 +1,195 @@
+import "math"
+
+struct Vec3 {
+    double x
+    double y
+    double z
+}
+
+struct Vec2 {
+    i32 x
+    i32 y
+}
+
+struct Edge {
+    i32 a
+    i32 b
+}
+
+// Pack 0..255 RGBA channels into little-endian 0xAABBGGRR for HTML5 ImageData.
+ui32 packRGBA(ui32 r, ui32 g, ui32 b, ui32 a) {
+    require: r <= 255 && g <= 255 && b <= 255 && a <= 255
+    return a * 16777216 + b * 65536 + g * 256 + r
+}
+
+void putPixel(view[ui32] buf, i32 w, i32 h, i32 x, i32 y, ui32 color) {
+    if x < 0 || x >= w || y < 0 || y >= h {
+        return
+    }
+    size_t idx = size_t(y) * size_t(w) + size_t(x)
+    if idx < buf.len {
+        buf[idx] = color
+    }
+}
+
+void drawDisc(view[ui32] buf, i32 w, i32 h, i32 cx, i32 cy, i32 radius, ui32 color) {
+    require: 0 <= radius && radius <= 16
+    require: cx >= -16384 && cx <= 16384 && cy >= -16384 && cy <= 16384
+    for dy := -radius; dy <= radius; dy++ {
+        for dx := -radius; dx <= radius; dx++ {
+            if dx * dx + dy * dy <= radius * radius {
+                putPixel(buf, w, h, cx + dx, cy + dy, color)
+            }
+        }
+    }
+}
+
+void drawLine(view[ui32] buf, i32 w, i32 h, i32 x0, i32 y0, i32 x1, i32 y1, ui32 color) {
+    require: x0 >= -16384 && x0 <= 16384 && y0 >= -16384 && y0 <= 16384
+    require: x1 >= -16384 && x1 <= 16384 && y1 >= -16384 && y1 <= 16384
+    i32 dx = x1 - x0
+    if dx < 0 {
+        dx = -dx
+    }
+    i32 dy = y1 - y0
+    if dy < 0 {
+        dy = -dy
+    }
+    i32 sx = -1
+    if x0 < x1 {
+        sx = 1
+    }
+    i32 sy = -1
+    if y0 < y1 {
+        sy = 1
+    }
+    i64 err = i64(dx) - i64(dy)
+    i32 cx = x0
+    i32 cy = y0
+    i32 maxSteps = dx + dy + 1
+    for step := 0; step < maxSteps; step++ {
+        putPixel(buf, w, h, cx, cy, color)
+        if cx == x1 && cy == y1 {
+            break
+        }
+        if err < -65536 || err > 65536 {
+            break
+        }
+        i64 e2 = err * 2
+        if e2 > -i64(dy) {
+            err = err - i64(dy)
+            if cx >= -16384 && cx <= 16384 {
+                cx = cx + sx
+            }
+        }
+        if e2 < i64(dx) {
+            err = err + i64(dx)
+            if cy >= -16384 && cy <= 16384 {
+                cy = cy + sy
+            }
+        }
+    }
+}
+
+i32 clampCoord(double v) {
+    n, ok := math.tryToI64(math.floor(v))
+    if !ok {
+        return 0
+    }
+    if n < -16384 {
+        return -16384
+    }
+    if n > 16384 {
+        return 16384
+    }
+    return i32(n)
+}
+
+Vec2 projectPoint(Vec3 v, double ax, double ay, i32 w, i32 h) {
+    double cy = math.cos(ay)
+    double sy = math.sin(ay)
+    double x1 = v.x * cy - v.z * sy
+    double z1 = v.x * sy + v.z * cy
+
+    double cx = math.cos(ax)
+    double sx = math.sin(ax)
+    double y2 = v.y * cx - z1 * sx
+    double z2 = v.y * sx + z1 * cx
+
+    double dist = 4.0 + z2
+    if dist < 0.5 {
+        dist = 0.5
+    }
+    double scale = double(h) * 0.85 / dist
+    i32 px = clampCoord(double(w) * 0.5 + x1 * scale)
+    i32 py = clampCoord(double(h) * 0.5 - y2 * scale)
+    return Vec2{px, py}
+}
+
+public void renderFrame(view[ui32] buf, i32 w, i32 h, double t) {
+    require: w > 0 && w <= 4096 && h > 0 && h <= 4096
+    // Clear with a subtle dark blue-slate vertical gradient.
+    for y := 0; y < h; y++ {
+        ui32 r = ui32(10 + (y * 16) / h)
+        ui32 g = ui32(14 + (y * 22) / h)
+        ui32 b = ui32(28 + (y * 36) / h)
+        if r > 255 { r = 255 }
+        if g > 255 { g = 255 }
+        if b > 255 { b = 255 }
+        ui32 bg = packRGBA(r, g, b, 255)
+        for x := 0; x < w; x++ {
+            putPixel(buf, w, h, x, y, bg)
+        }
+    }
+
+    // Cube vertices (-1..1).
+    [8]Vec3 verts = [8]Vec3{
+        Vec3{-1.0, -1.0, -1.0},
+        Vec3{ 1.0, -1.0, -1.0},
+        Vec3{ 1.0,  1.0, -1.0},
+        Vec3{-1.0,  1.0, -1.0},
+        Vec3{-1.0, -1.0,  1.0},
+        Vec3{ 1.0, -1.0,  1.0},
+        Vec3{ 1.0,  1.0,  1.0},
+        Vec3{-1.0,  1.0,  1.0},
+    }
+
+    // 12 edges of the cube.
+    [12]Edge edges = [12]Edge{
+        Edge{0, 1}, Edge{1, 2}, Edge{2, 3}, Edge{3, 0},
+        Edge{4, 5}, Edge{5, 6}, Edge{6, 7}, Edge{7, 4},
+        Edge{0, 4}, Edge{1, 5}, Edge{2, 6}, Edge{3, 7},
+    }
+
+    [8]Vec2 projected = [8]Vec2{}
+    double ax = t * 0.7
+    double ay = t * 1.1
+    for i := 0; i < 8; i++ {
+        projected[i] = projectPoint(verts[i], ax, ay, w, h)
+    }
+
+    ui32 edgeColor = packRGBA(80, 210, 255, 255)
+    for i := 0; i < 12; i++ {
+        i32 ia = edges[i].a
+        i32 ib = edges[i].b
+        if ia >= 0 && ia < 8 && ib >= 0 && ib < 8 {
+            i32 x0 = projected[ia].x
+            i32 y0 = projected[ia].y
+            i32 x1 = projected[ib].x
+            i32 y1 = projected[ib].y
+            if x0 >= -16384 && x0 <= 16384 && y0 >= -16384 && y0 <= 16384 &&
+               x1 >= -16384 && x1 <= 16384 && y1 >= -16384 && y1 <= 16384 {
+                drawLine(buf, w, h, x0, y0, x1, y1, edgeColor)
+            }
+        }
+    }
+
+    ui32 vertexColor = packRGBA(255, 190, 90, 255)
+    for i := 0; i < 8; i++ {
+        i32 px = projected[i].x
+        i32 py = projected[i].y
+        if px >= -16384 && px <= 16384 && py >= -16384 && py <= 16384 {
+            drawDisc(buf, w, h, px, py, 4, vertexColor)
+        }
+    }
+}

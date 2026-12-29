@@ -604,6 +604,63 @@ func (g *generator) emitSwitchStmt(b *strings.Builder, s *ir.SwitchStmt) {
 }
 
 func (g *generator) emitForStmt(b *strings.Builder, s *ir.ForStmt) {
+	if s.Post != nil {
+		var initStr, condStr, postStr string
+		ok := true
+		prevIndent := g.indent
+		prevExitLen := len(g.exitStack)
+		g.indent = 0
+		g.exitStack = append(g.exitStack, nil)
+
+		captureSingleStmt := func(st ir.Stmt) (string, bool) {
+			if st == nil {
+				return "", true
+			}
+			var sb strings.Builder
+			g.emitStmt(&sb, st)
+			// Reject if stmt registered a cleanup/defer on exitStack.
+			if len(g.exitStack[len(g.exitStack)-1]) > 0 {
+				return "", false
+			}
+			out := strings.TrimSpace(sb.String())
+			if out == "" || strings.Contains(out, "\n") || !strings.HasSuffix(out, ";") {
+				return "", false
+			}
+			if strings.Contains(out, "{") || strings.Contains(out, "}") {
+				return "", false
+			}
+			return strings.TrimSuffix(out, ";"), true
+		}
+
+		if s.Init != nil {
+			initStr, ok = captureSingleStmt(s.Init)
+		}
+		if ok && s.Cond != nil {
+			var cb strings.Builder
+			condStr = stripOuterParens(g.emitExprC(&cb, s.Cond, sema.TBool))
+			if cb.Len() != 0 {
+				ok = false
+			}
+		}
+		if ok {
+			postStr, ok = captureSingleStmt(s.Post)
+		}
+		hasCleanup := len(g.exitStack[len(g.exitStack)-1]) > 0
+		g.exitStack = g.exitStack[:prevExitLen]
+		g.indent = prevIndent
+
+		if ok && !hasCleanup {
+			lbl, popLbl := g.pushLoopLabel(s.Label)
+			g.line(b, "for (%s; %s; %s) {", initStr, condStr, postStr)
+			g.indent++
+			g.emitLoopBody(b, s.Body, lbl.cont)
+			g.indent--
+			g.line(b, "}")
+			g.emitEndLoopLabel(b, lbl, popLbl)
+			return
+		}
+	}
+
 	g.line(b, "{")
 	g.indent++
 	g.exitStack = append(g.exitStack, nil)

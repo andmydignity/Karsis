@@ -302,7 +302,7 @@ int main() {
 		"f++;",
 		"f--;",
 		"const _bmask_",
-		"if ((x == 2)) {",
+		"if (x == 2) {",
 		"} else {",
 		"return [a, b];",
 	)

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Karsis Canvas Demo — Pure Karsis 3D Wireframe</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #070b14;
+      color: #cbd5e1;
+      font-family: system-ui, -apple-system, sans-serif;
+    }
+    canvas {
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+      image-rendering: pixelated;
+    }
+    p { font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <canvas id="screen" width="640" height="480"></canvas>
+  <p>Rendered pixel-by-pixel in pure Karsis (<code>.krs</code>) → TypeScript → HTML5 Canvas</p>
+  <script type="module">
+    import { renderFrame } from "./build/canvas_demo.js";
+
+    const canvas = document.getElementById("screen");
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width;
+    const h = canvas.height;
+    const image = ctx.createImageData(w, h);
+    const pixels32 = new Uint32Array(image.data.buffer);
+    // KarsisView<number> wraps a backing array/typed array with offset + len.
+    const view = { data: pixels32, offset: 0, len: w * h };
+
+    const start = performance.now();
+    function tick(now) {
+      const t = (now - start) * 0.001;
+      renderFrame(view, w, h, t);
+      ctx.putImageData(image, 0, 0);
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

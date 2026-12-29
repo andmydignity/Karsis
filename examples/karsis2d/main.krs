@@ -1,0 +1,686 @@
+import "math"
+
+// ============================================================================
+// Karsis2D — Minimal pure-Karsis (.krs) 2D game engine + playable demo
+// Zero heap allocation. Software-rendered to a 320x240 RGBA pixel buffer.
+// ============================================================================
+
+const i32 MAP_W = 24
+const i32 MAP_H = 15
+const i32 TILE_SZ = 16
+const i32 MAX_COINS = 12
+const i32 MAX_ENEMIES = 4
+const i32 MAX_PARTICLES = 48
+
+// Input bit flags (passed as an integer mask from the HTML shim).
+const i32 IN_LEFT  = 1
+const i32 IN_RIGHT = 2
+const i32 IN_JUMP  = 4
+const i32 IN_RESET = 8
+
+// Game states.
+const i32 STATE_PLAYING = 0
+const i32 STATE_WON     = 1
+const i32 STATE_OVER    = 2
+
+// Tile kinds.
+const i32 TILE_EMPTY = 0
+const i32 TILE_SOLID = 1
+const i32 TILE_BRICK = 2
+const i32 TILE_SPIKE = 3
+
+struct Player {
+    double x
+    double y
+    double vx
+    double vy
+    i32 w
+    i32 h
+    bool onGround
+    bool facingRight
+    double animTime
+}
+
+struct Coin {
+    double x
+    double y
+    bool alive
+}
+
+struct Enemy {
+    double x
+    double y
+    double vx
+    double minX
+    double maxX
+    bool alive
+}
+
+struct Particle {
+    double x
+    double y
+    double vx
+    double vy
+    double life
+    ui32 color
+    bool active
+}
+
+struct Engine {
+    [360]i32 tiles // MAP_W * MAP_H = 24 * 15
+    Player player
+    [12]Coin coins
+    [4]Enemy enemies
+    [48]Particle particles
+    double camX
+    double time
+    i32 score
+    i32 coinsLeft
+    i32 state
+    ui32 rngState
+    bool prevJump
+}
+
+public Engine createEngine() {
+    Engine e = Engine{}
+    initGame(&e)
+    return e
+}
+
+// ----------------------------------------------------------------------------
+// Helpers: Color packing & deterministic PRNG
+// ----------------------------------------------------------------------------
+
+ui32 rgba(ui32 r, ui32 g, ui32 b, ui32 a) {
+    require: r <= 255 && g <= 255 && b <= 255 && a <= 255
+    return a * 16777216 + b * 65536 + g * 256 + r
+}
+
+ui32 nextRand(Engine* eng) {
+    // Simple LCG modulo 2^31 (fits cleanly in ui32 without shifts).
+    ui64 next = ui64(eng.rngState) * 1103515245 + 12345
+    eng.rngState = ui32(next % 2147483648)
+    return eng.rngState
+}
+
+double randUnit(Engine* eng) {
+    ui32 r = nextRand(eng) % 1000
+    return double(r) / 1000.0
+}
+
+i32 toPx(double v) {
+    n, ok := math.tryToI64(math.floor(v))
+    if !ok {
+        return 0
+    }
+    if n < -4096 {
+        return -4096
+    }
+    if n > 4096 {
+        return 4096
+    }
+    return i32(n)
+}
+
+// ----------------------------------------------------------------------------
+// Software rasterizer primitives
+// ----------------------------------------------------------------------------
+
+void putPixel(view[ui32] buf, i32 w, i32 h, i32 x, i32 y, ui32 color) {
+    if x < 0 || x >= w || y < 0 || y >= h {
+        return
+    }
+    size_t idx = size_t(y) * size_t(w) + size_t(x)
+    if idx < buf.len {
+        buf[idx] = color
+    }
+}
+
+void fillRect(view[ui32] buf, i32 w, i32 h, i32 x, i32 y, i32 rw, i32 rh, ui32 color) {
+    if rw <= 0 || rh <= 0 || rw > 4096 || rh > 4096 {
+        return
+    }
+    if x < -4096 || x > 4096 || y < -4096 || y > 4096 {
+        return
+    }
+    i32 x0 = x
+    if x0 < 0 {
+        x0 = 0
+    }
+    i32 y0 = y
+    if y0 < 0 {
+        y0 = 0
+    }
+    i32 x1 = x + rw
+    if x1 > w {
+        x1 = w
+    }
+    i32 y1 = y + rh
+    if y1 > h {
+        y1 = h
+    }
+    for py := y0; py < y1; py++ {
+        for px := x0; px < x1; px++ {
+            putPixel(buf, w, h, px, py, color)
+        }
+    }
+}
+
+void drawDisc(view[ui32] buf, i32 w, i32 h, i32 cx, i32 cy, i32 r, ui32 color) {
+    if r <= 0 || r > 16 || cx < -4096 || cx > 4096 || cy < -4096 || cy > 4096 {
+        return
+    }
+    for dy := -r; dy <= r; dy++ {
+        for dx := -r; dx <= r; dx++ {
+            if dx * dx + dy * dy <= r * r {
+                putPixel(buf, w, h, cx + dx, cy + dy, color)
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Tilemap access & level setup
+// ----------------------------------------------------------------------------
+
+i32 getTile(immut Engine* eng, i32 tx, i32 ty) {
+    if tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H {
+        return TILE_SOLID
+    }
+    i32 idx = ty * MAP_W + tx
+    if idx >= 0 && idx < 360 {
+        return eng.tiles[idx]
+    }
+    return TILE_SOLID
+}
+
+void setTile(Engine* eng, i32 tx, i32 ty, i32 kind) {
+    if tx < 0 || tx >= MAP_W || ty < 0 || ty >= MAP_H {
+        return
+    }
+    i32 idx = ty * MAP_W + tx
+    if idx >= 0 && idx < 360 {
+        eng.tiles[idx] = kind
+    }
+}
+
+bool isSolidTile(i32 kind) {
+    return kind == TILE_SOLID || kind == TILE_BRICK
+}
+
+void fillTileSpan(Engine* eng, i32 tx0, i32 tx1, i32 ty, i32 kind) {
+    if tx0 < 0 || tx1 > MAP_W || ty < 0 || ty >= MAP_H {
+        return
+    }
+    for tx := 0; tx < MAP_W; tx++ {
+        if tx >= tx0 && tx < tx1 {
+            setTile(eng, tx, ty, kind)
+        }
+    }
+}
+
+void spawnParticles(Engine* eng, double x, double y, i32 count, ui32 color, double speed) {
+    i32 spawned = 0
+    for i := 0; i < MAX_PARTICLES; i++ {
+        if spawned >= count {
+            break
+        }
+        if !eng.particles[i].active {
+            double ang = randUnit(eng) * 6.2831853
+            double spd = speed * (0.35 + randUnit(eng) * 0.85)
+            double life = 0.35 + randUnit(eng) * 0.35
+            eng.particles[i] = Particle{
+                x,
+                y,
+                math.cos(ang) * spd,
+                math.sin(ang) * spd - 35.0,
+                life,
+                color,
+                true,
+            }
+            spawned = spawned + 1
+        }
+    }
+}
+
+public void initGame(Engine* eng) {
+    eng.rngState = 1337
+    eng.time = 0.0
+    eng.camX = 0.0
+    eng.score = 0
+    eng.state = STATE_PLAYING
+    eng.prevJump = false
+
+    // Clear map.
+    for i := 0; i < 360; i++ {
+        eng.tiles[i] = TILE_EMPTY
+    }
+    // Clear particles.
+    for i := 0; i < MAX_PARTICLES; i++ {
+        eng.particles[i].active = false
+    }
+
+    // Outer walls & ground.
+    fillTileSpan(eng, 0, MAP_W, 13, TILE_SOLID)
+    fillTileSpan(eng, 0, MAP_W, 14, TILE_SOLID)
+    for ty := 0; ty < MAP_H; ty++ {
+        setTile(eng, 0, ty, TILE_SOLID)
+        setTile(eng, MAP_W - 1, ty, TILE_SOLID)
+    }
+
+    // Platforms.
+    fillTileSpan(eng, 4, 8, 10, TILE_BRICK)
+    fillTileSpan(eng, 10, 14, 8, TILE_BRICK)
+    fillTileSpan(eng, 16, 20, 10, TILE_BRICK)
+    fillTileSpan(eng, 19, 23, 6, TILE_BRICK)
+    fillTileSpan(eng, 6, 9, 5, TILE_BRICK)
+    fillTileSpan(eng, 13, 16, 5, TILE_BRICK)
+
+    // Floor spikes hazard.
+    setTile(eng, 9, 12, TILE_SPIKE)
+    setTile(eng, 10, 12, TILE_SPIKE)
+    setTile(eng, 17, 12, TILE_SPIKE)
+
+    // Player spawn.
+    eng.player = Player{32.0, 180.0, 0.0, 0.0, 12, 14, false, true, 0.0}
+
+    // Coins (12 total).
+    eng.coins[0]  = Coin{ 80.0, 144.0, true}
+    eng.coins[1]  = Coin{ 98.0, 144.0, true}
+    eng.coins[2]  = Coin{116.0, 144.0, true}
+    eng.coins[3]  = Coin{176.0, 112.0, true}
+    eng.coins[4]  = Coin{196.0, 112.0, true}
+    eng.coins[5]  = Coin{212.0, 112.0, true}
+    eng.coins[6]  = Coin{272.0, 144.0, true}
+    eng.coins[7]  = Coin{296.0, 144.0, true}
+    eng.coins[8]  = Coin{328.0,  80.0, true}
+    eng.coins[9]  = Coin{348.0,  80.0, true}
+    eng.coins[10] = Coin{116.0,  64.0, true}
+    eng.coins[11] = Coin{232.0,  64.0, true}
+    eng.coinsLeft = MAX_COINS
+
+    // Patrol enemies.
+    eng.enemies[0] = Enemy{192.0, 196.0, 34.0, 184.0, 252.0, true}
+    eng.enemies[1] = Enemy{176.0, 116.0, 28.0, 162.0, 210.0, true}
+    eng.enemies[2] = Enemy{320.0, 196.0, 42.0, 294.0, 354.0, true}
+    eng.enemies[3] = Enemy{320.0,  84.0, 24.0, 306.0, 352.0, true}
+}
+
+// ----------------------------------------------------------------------------
+// Physics & collision
+// ----------------------------------------------------------------------------
+
+bool aabbOverlap(double ax, double ay, double aw, double ah, double bx, double by, double bw, double bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+}
+
+bool touchesSpike(immut Engine* eng, double x, double y, i32 pw, i32 ph) {
+    i32 tx0 = toPx((x + 2.0) / double(TILE_SZ))
+    i32 tx1 = toPx((x + double(pw) - 3.0) / double(TILE_SZ))
+    i32 ty0 = toPx((y + 2.0) / double(TILE_SZ))
+    i32 ty1 = toPx((y + double(ph) - 2.0) / double(TILE_SZ))
+    for ty := ty0; ty <= ty1; ty++ {
+        for tx := tx0; tx <= tx1; tx++ {
+            if getTile(eng, tx, ty) == TILE_SPIKE {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+void updateParticles(Engine* eng, double dt) {
+    for i := 0; i < MAX_PARTICLES; i++ {
+        if eng.particles[i].active {
+            eng.particles[i].vy = eng.particles[i].vy + 220.0 * dt
+            eng.particles[i].x = eng.particles[i].x + eng.particles[i].vx * dt
+            eng.particles[i].y = eng.particles[i].y + eng.particles[i].vy * dt
+            eng.particles[i].life = eng.particles[i].life - dt
+            if eng.particles[i].life <= 0.0 {
+                eng.particles[i].active = false
+            }
+        }
+    }
+}
+
+void stepSimulation(Engine* eng, i32 inputMask, double dt) {
+    bool wantLeft  = (inputMask % 2) == 1
+    bool wantRight = ((inputMask / 2) % 2) == 1
+    bool wantJump  = ((inputMask / 4) % 2) == 1
+    bool wantReset = ((inputMask / 8) % 2) == 1
+
+    if wantReset {
+        initGame(eng)
+        return
+    }
+
+    eng.time = eng.time + dt
+    updateParticles(eng, dt)
+
+    if eng.state != STATE_PLAYING {
+        return
+    }
+
+    // Horizontal movement.
+    double moveSpeed = 105.0
+    if wantLeft && !wantRight {
+        eng.player.vx = -moveSpeed
+        eng.player.facingRight = false
+        eng.player.animTime = eng.player.animTime + dt
+    } else if wantRight && !wantLeft {
+        eng.player.vx = moveSpeed
+        eng.player.facingRight = true
+        eng.player.animTime = eng.player.animTime + dt
+    } else {
+        eng.player.vx = eng.player.vx * 0.72
+        if eng.player.vx > -2.0 && eng.player.vx < 2.0 {
+            eng.player.vx = 0.0
+        }
+    }
+
+    // Jump on fresh press when grounded.
+    if wantJump && !eng.prevJump && eng.player.onGround {
+        eng.player.vy = -241.0
+        eng.player.onGround = false
+        spawnParticles(eng, eng.player.x + 6.0, eng.player.y + 14.0, 6, rgba(210, 225, 245, 255), 45.0)
+    }
+    eng.prevJump = wantJump
+
+    // Gravity.
+    eng.player.vy = eng.player.vy + 520.0 * dt
+    if eng.player.vy > 280.0 {
+        eng.player.vy = 280.0
+    }
+
+    // Move & resolve X axis against solid tiles.
+    eng.player.x = eng.player.x + eng.player.vx * dt
+    if eng.player.vx > 0.0 {
+        i32 rightTx = toPx((eng.player.x + double(eng.player.w) - 0.01) / double(TILE_SZ))
+        i32 topTy = toPx((eng.player.y + 1.0) / double(TILE_SZ))
+        i32 botTy = toPx((eng.player.y + double(eng.player.h) - 1.0) / double(TILE_SZ))
+        if isSolidTile(getTile(eng, rightTx, topTy)) || isSolidTile(getTile(eng, rightTx, botTy)) {
+            if rightTx >= 0 && rightTx <= MAP_W {
+                eng.player.x = double(rightTx * TILE_SZ) - double(eng.player.w)
+            }
+            eng.player.vx = 0.0
+        }
+    } else if eng.player.vx < 0.0 {
+        i32 leftTx = toPx(eng.player.x / double(TILE_SZ))
+        i32 topTy = toPx((eng.player.y + 1.0) / double(TILE_SZ))
+        i32 botTy = toPx((eng.player.y + double(eng.player.h) - 1.0) / double(TILE_SZ))
+        if isSolidTile(getTile(eng, leftTx, topTy)) || isSolidTile(getTile(eng, leftTx, botTy)) {
+            eng.player.x = double((leftTx + 1) * TILE_SZ)
+            eng.player.vx = 0.0
+        }
+    }
+
+    // Move & resolve Y axis against solid tiles.
+    eng.player.onGround = false
+    eng.player.y = eng.player.y + eng.player.vy * dt
+    if eng.player.vy > 0.0 {
+        i32 botTy = toPx((eng.player.y + double(eng.player.h) - 0.01) / double(TILE_SZ))
+        i32 leftTx = toPx((eng.player.x + 1.0) / double(TILE_SZ))
+        i32 rightTx = toPx((eng.player.x + double(eng.player.w) - 1.0) / double(TILE_SZ))
+        if isSolidTile(getTile(eng, leftTx, botTy)) || isSolidTile(getTile(eng, rightTx, botTy)) {
+            if botTy >= 0 && botTy <= MAP_H {
+                eng.player.y = double(botTy * TILE_SZ) - double(eng.player.h)
+            }
+            eng.player.vy = 0.0
+            eng.player.onGround = true
+        }
+    } else if eng.player.vy < 0.0 {
+        i32 topTy = toPx(eng.player.y / double(TILE_SZ))
+        i32 leftTx = toPx((eng.player.x + 1.0) / double(TILE_SZ))
+        i32 rightTx = toPx((eng.player.x + double(eng.player.w) - 1.0) / double(TILE_SZ))
+        if isSolidTile(getTile(eng, leftTx, topTy)) || isSolidTile(getTile(eng, rightTx, topTy)) {
+            eng.player.y = double((topTy + 1) * TILE_SZ)
+            eng.player.vy = 0.0
+        }
+    }
+
+    // Spike hazard check.
+    if touchesSpike(eng, eng.player.x, eng.player.y, eng.player.w, eng.player.h) {
+        eng.state = STATE_OVER
+        spawnParticles(eng, eng.player.x + 6.0, eng.player.y + 7.0, 20, rgba(255, 95, 95, 255), 110.0)
+        return
+    }
+
+    // Coin collection.
+    for i := 0; i < MAX_COINS; i++ {
+        if eng.coins[i].alive {
+            if aabbOverlap(eng.player.x, eng.player.y, double(eng.player.w), double(eng.player.h),
+                           eng.coins[i].x - 5.0, eng.coins[i].y - 5.0, 10.0, 10.0) {
+                eng.coins[i].alive = false
+                i32 sc = eng.score
+                if sc >= 0 && sc < 100000 {
+                    eng.score = sc + 100
+                }
+                i32 cl = eng.coinsLeft
+                if cl > 0 && cl <= MAX_COINS {
+                    eng.coinsLeft = cl - 1
+                }
+                spawnParticles(eng, eng.coins[i].x, eng.coins[i].y, 12, rgba(255, 215, 70, 255), 85.0)
+                if eng.coinsLeft == 0 {
+                    eng.state = STATE_WON
+                }
+            }
+        }
+    }
+
+    // Enemy patrol & collision (stomp from above to defeat!).
+    for i := 0; i < MAX_ENEMIES; i++ {
+        if eng.enemies[i].alive {
+            eng.enemies[i].x = eng.enemies[i].x + eng.enemies[i].vx * dt
+            if eng.enemies[i].x < eng.enemies[i].minX {
+                eng.enemies[i].x = eng.enemies[i].minX
+                eng.enemies[i].vx = -eng.enemies[i].vx
+            } else if eng.enemies[i].x > eng.enemies[i].maxX {
+                eng.enemies[i].x = eng.enemies[i].maxX
+                eng.enemies[i].vx = -eng.enemies[i].vx
+            }
+
+            if aabbOverlap(eng.player.x, eng.player.y, double(eng.player.w), double(eng.player.h),
+                           eng.enemies[i].x, eng.enemies[i].y, 12.0, 12.0) {
+                if eng.player.vy > 0.0 && eng.player.y + double(eng.player.h) - eng.enemies[i].y < 8.0 {
+                    // Stomp!
+                    eng.enemies[i].alive = false
+                    eng.player.vy = -170.0
+                    i32 sc = eng.score
+                    if sc >= 0 && sc < 100000 {
+                        eng.score = sc + 250
+                    }
+                    spawnParticles(eng, eng.enemies[i].x + 6.0, eng.enemies[i].y + 6.0, 16, rgba(255, 110, 180, 255), 95.0)
+                } else {
+                    eng.state = STATE_OVER
+                    spawnParticles(eng, eng.player.x + 6.0, eng.player.y + 7.0, 22, rgba(255, 95, 95, 255), 110.0)
+                    return
+                }
+            }
+        }
+    }
+
+    // Smooth camera follow clamped to world bounds (384 - 320 = 64).
+    double targetCam = eng.player.x - 154.0
+    if targetCam < 0.0 {
+        targetCam = 0.0
+    }
+    double maxCam = double(MAP_W * TILE_SZ - 320)
+    if targetCam > maxCam {
+        targetCam = maxCam
+    }
+    eng.camX = eng.camX + (targetCam - eng.camX) * 0.14
+}
+
+// ----------------------------------------------------------------------------
+// Renderer
+// ----------------------------------------------------------------------------
+
+void renderScene(immut Engine* eng, view[ui32] buf, i32 w, i32 h) {
+    require: w > 0 && w <= 4096 && h > 0 && h <= 4096
+    // 1. Sky gradient background.
+    for y := 0; y < h; y++ {
+        ui32 r = ui32(16 + (y * 24) / h)
+        ui32 g = ui32(24 + (y * 42) / h)
+        ui32 b = ui32(52 + (y * 58) / h)
+        if r > 255 { r = 255 }
+        if g > 255 { g = 255 }
+        if b > 255 { b = 255 }
+        ui32 sky = rgba(r, g, b, 255)
+        for x := 0; x < w; x++ {
+            putPixel(buf, w, h, x, y, sky)
+        }
+    }
+
+    i32 cam = toPx(eng.camX)
+
+    // 2. Parallax distant hills.
+    ui32 hillFar = rgba(26, 44, 78, 255)
+    ui32 hillNear = rgba(22, 58, 72, 255)
+    for x := 0; x < w; x++ {
+        double wx = double(x) + double(cam) * 0.25
+        i32 hh = toPx(168.0 - math.sin(wx * 0.025) * 18.0 - math.cos(wx * 0.06) * 8.0)
+        if hh >= 0 && hh < h {
+            fillRect(buf, w, h, x, hh, 1, h - hh, hillFar)
+        }
+
+        double wx2 = double(x) + double(cam) * 0.5
+        i32 hh2 = toPx(188.0 - math.sin(wx2 * 0.038 + 1.4) * 12.0)
+        if hh2 >= 0 && hh2 < h {
+            fillRect(buf, w, h, x, hh2, 1, h - hh2, hillNear)
+        }
+    }
+
+    // 3. Tilemap.
+    ui32 solidBody = rgba(58, 72, 98, 255)
+    ui32 solidTop  = rgba(96, 198, 128, 255)
+    ui32 solidDark = rgba(36, 46, 66, 255)
+    ui32 brickBody = rgba(164, 92, 62, 255)
+    ui32 brickHi   = rgba(208, 132, 88, 255)
+    ui32 brickDark = rgba(108, 56, 38, 255)
+    ui32 spikeCol  = rgba(235, 78, 92, 255)
+    ui32 spikeHi   = rgba(255, 168, 174, 255)
+
+    for ty := 0; ty < MAP_H; ty++ {
+        for tx := 0; tx < MAP_W; tx++ {
+            i32 kind = getTile(eng, tx, ty)
+            i32 sx = tx * TILE_SZ - cam
+            i32 sy = ty * TILE_SZ
+            if kind == TILE_SOLID {
+                fillRect(buf, w, h, sx, sy, TILE_SZ, TILE_SZ, solidBody)
+                fillRect(buf, w, h, sx, sy + TILE_SZ - 2, TILE_SZ, 2, solidDark)
+                if getTile(eng, tx, ty - 1) == TILE_EMPTY {
+                    fillRect(buf, w, h, sx, sy, TILE_SZ, 3, solidTop)
+                }
+            } else if kind == TILE_BRICK {
+                fillRect(buf, w, h, sx, sy, TILE_SZ, TILE_SZ, brickBody)
+                fillRect(buf, w, h, sx, sy, TILE_SZ, 2, brickHi)
+                fillRect(buf, w, h, sx, sy + 7, TILE_SZ, 1, brickDark)
+                fillRect(buf, w, h, sx, sy + TILE_SZ - 1, TILE_SZ, 1, brickDark)
+                fillRect(buf, w, h, sx + 7, sy, 1, 8, brickDark)
+                fillRect(buf, w, h, sx + 15, sy + 7, 1, 9, brickDark)
+            } else if kind == TILE_SPIKE {
+                // Draw 2 sharp triangles per tile.
+                for s := 0; s < 2; s++ {
+                    i32 bx = sx + s * 8
+                    for row := 0; row < 10; row++ {
+                        i32 hw = row / 2 + 1
+                        fillRect(buf, w, h, bx + 4 - hw, sy + 6 + row, hw * 2, 1, spikeCol)
+                    }
+                    putPixel(buf, w, h, bx + 4, sy + 6, spikeHi)
+                }
+            }
+        }
+    }
+
+    // 4. Coins (bobbing golden discs).
+    ui32 coinOuter = rgba(255, 198, 42, 255)
+    ui32 coinInner = rgba(255, 240, 145, 255)
+    for i := 0; i < MAX_COINS; i++ {
+        if eng.coins[i].alive {
+            double bob = math.sin(eng.time * 5.0 + double(i) * 0.9) * 2.5
+            i32 cx = toPx(eng.coins[i].x) - cam
+            i32 cy = toPx(eng.coins[i].y + bob)
+            drawDisc(buf, w, h, cx, cy, 4, coinOuter)
+            drawDisc(buf, w, h, cx - 1, cy - 1, 1, coinInner)
+        }
+    }
+
+    // 5. Enemies (purple-pink slimes with eyes).
+    ui32 eBody = rgba(220, 74, 136, 255)
+    ui32 eHi   = rgba(255, 140, 188, 255)
+    ui32 eEye  = rgba(255, 255, 255, 255)
+    for i := 0; i < MAX_ENEMIES; i++ {
+        if eng.enemies[i].alive {
+            i32 ex = toPx(eng.enemies[i].x) - cam
+            i32 ey = toPx(eng.enemies[i].y)
+            fillRect(buf, w, h, ex + 1, ey + 2, 10, 10, eBody)
+            fillRect(buf, w, h, ex, ey + 5, 12, 7, eBody)
+            fillRect(buf, w, h, ex + 2, ey + 3, 4, 2, eHi)
+            fillRect(buf, w, h, ex + 3, ey + 6, 2, 2, eEye)
+            fillRect(buf, w, h, ex + 7, ey + 6, 2, 2, eEye)
+        }
+    }
+
+    // 6. Player sprite.
+    if eng.state != STATE_OVER {
+        i32 px = toPx(eng.player.x) - cam
+        i32 py = toPx(eng.player.y)
+        ui32 pBody = rgba(70, 200, 255, 255)
+        ui32 pHead = rgba(255, 224, 188, 255)
+        ui32 pTrim = rgba(28, 112, 178, 255)
+        ui32 pEye  = rgba(18, 26, 40, 255)
+
+        // Torso & legs.
+        fillRect(buf, w, h, px + 1, py + 6, 10, 6, pBody)
+        fillRect(buf, w, h, px + 2, py + 12, 3, 2, pTrim)
+        fillRect(buf, w, h, px + 7, py + 12, 3, 2, pTrim)
+        // Head.
+        fillRect(buf, w, h, px + 2, py, 8, 6, pHead)
+        // Cap/visor.
+        fillRect(buf, w, h, px + 1, py, 10, 2, pBody)
+        // Eye facing direction.
+        if eng.player.facingRight {
+            fillRect(buf, w, h, px + 7, py + 3, 2, 2, pEye)
+        } else {
+            fillRect(buf, w, h, px + 3, py + 3, 2, 2, pEye)
+        }
+    }
+
+    // 7. Particles.
+    for i := 0; i < MAX_PARTICLES; i++ {
+        if eng.particles[i].active {
+            i32 px = toPx(eng.particles[i].x) - cam
+            i32 py = toPx(eng.particles[i].y)
+            fillRect(buf, w, h, px - 1, py - 1, 2, 2, eng.particles[i].color)
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Public exports for the HTML/TS shim
+// ----------------------------------------------------------------------------
+
+public void tickFrame(Engine* eng, view[ui32] buf, i32 w, i32 h, i32 inputMask, double dt) {
+    require: w > 0 && w <= 4096 && h > 0 && h <= 4096
+    double clampedDt = dt
+    if clampedDt < 0.0 {
+        clampedDt = 0.0
+    }
+    if clampedDt > 0.05 {
+        clampedDt = 0.05
+    }
+    stepSimulation(eng, inputMask, clampedDt)
+    renderScene(eng, buf, w, h)
+}
+
+public i32 getScore(immut Engine* eng) {
+    return eng.score
+}
+
+public i32 getCoinsLeft(immut Engine* eng) {
+    return eng.coinsLeft
+}
+
+public i32 getState(immut Engine* eng) {
+    return eng.state
+}

@@ -257,24 +257,7 @@ func (e *emitter) emitStmt(st ir.Stmt) {
 	case *ir.AssignStmt:
 		e.emitAssignStmt(s)
 	case *ir.IfStmt:
-		e.line("if (%s) {", e.emitExpr(s.Cond))
-		e.Indent++
-		e.withDeferScope(func() { e.emitStmts(s.Then) })
-		e.Indent--
-		if len(s.Else) > 0 {
-			if len(s.Else) == 1 {
-				if elif, ok := s.Else[0].(*ir.IfStmt); ok {
-					e.WriteString(strings.Repeat("  ", e.Indent) + "} else ")
-					e.emitStmt(elif)
-					return
-				}
-			}
-			e.line("} else {")
-			e.Indent++
-			e.withDeferScope(func() { e.emitStmts(s.Else) })
-			e.Indent--
-		}
-		e.line("}")
+		e.emitIfStmt(s, false)
 	case *ir.SwitchStmt:
 		tag := "true"
 		if s.Tag != nil {
@@ -399,6 +382,32 @@ func (e *emitter) emitStmt(st ir.Stmt) {
 	case *ir.StreamSendStmt:
 		e.line("yield %s;", e.emitExpr(s.Value))
 	}
+}
+
+func (e *emitter) emitIfStmt(s *ir.IfStmt, contElse bool) {
+	cond := stripOuterParens(e.emitExpr(s.Cond))
+	if contElse {
+		e.WriteString("if (" + cond + ") {\n")
+	} else {
+		e.line("if (%s) {", cond)
+	}
+	e.Indent++
+	e.withDeferScope(func() { e.emitStmts(s.Then) })
+	e.Indent--
+	if len(s.Else) > 0 {
+		if len(s.Else) == 1 {
+			if elif, ok := s.Else[0].(*ir.IfStmt); ok {
+				e.WriteString(strings.Repeat("  ", e.Indent) + "} else ")
+				e.emitIfStmt(elif, true)
+				return
+			}
+		}
+		e.line("} else {")
+		e.Indent++
+		e.withDeferScope(func() { e.emitStmts(s.Else) })
+		e.Indent--
+	}
+	e.line("}")
 }
 
 func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
