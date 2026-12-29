@@ -11,6 +11,12 @@ func (p *Parser) parseType() TypeExpr {
 
 func (p *Parser) parseUnqualType() TypeExpr {
 	pos := p.cur().Pos
+	// Optional `tiled` layout modifier for `[N]T`, `vec[T]`, `slot[T]`.
+	isTiled := false
+	if p.cur().Kind == TILED {
+		isTiled = true
+		p.advance()
+	}
 	// Array prefixes: [expr]...
 	if p.cur().Kind == LBRACK {
 		var lens []Expr
@@ -22,11 +28,14 @@ func (p *Parser) parseUnqualType() TypeExpr {
 		core := p.parseUnqualCore()
 		var t TypeExpr = core
 		for i := len(lens) - 1; i >= 0; i-- {
-			t = &ArrayType{Pos: pos, Len: lens[i], Elem: t}
+			t = &ArrayType{Pos: pos, Len: lens[i], Elem: t, Tiled: isTiled && i == 0}
 		}
 		return t
 	}
 	if p.cur().Kind == SECRET {
+		if isTiled {
+			p.err(pos, "'tiled' is only valid on [N]T, vec[T], or slot[T]")
+		}
 		sPos := p.advance().Pos
 		core := p.parseUnqualCore()
 		var t TypeExpr = &SecretType{Pos: sPos, Elem: core}
@@ -36,6 +45,16 @@ func (p *Parser) parseUnqualType() TypeExpr {
 		return t
 	}
 	core := p.parseUnqualCore()
+	if isTiled {
+		switch ct := core.(type) {
+		case *VecType:
+			ct.Tiled = true
+		case *SlotType:
+			ct.Tiled = true
+		default:
+			p.err(pos, "'tiled' is only valid on [N]T, vec[T], or slot[T]")
+		}
+	}
 	for {
 		if p.match(QUESTION) {
 			core = &NullableType{Pos: pos, Elem: core}
@@ -432,6 +451,9 @@ func (p *Parser) parsePrimary() Expr {
 		e := p.parseExpr()
 		p.expect(RPAREN)
 		return &DeclassifyExpr{Pos: tok.Pos, Expr: e}
+	case TILED:
+		ty := p.parseUnqualType()
+		return p.parseCompositeLitBody(tok.Pos, ty)
 	case SECRET:
 		sPos := p.advance().Pos
 		if p.match(LPAREN) {

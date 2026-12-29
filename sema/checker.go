@@ -804,6 +804,7 @@ func (c *Checker) getOrInstantiateStructInPkg(sd *syntax.StructDecl, gargs []Gen
 			Name:       f.Name,
 			Type:       ft,
 			IsPrivate:  f.Vis != syntax.VisPublic,
+			Cold:       f.Cold,
 			HasInv:     len(f.Invariants) > 0,
 			Invariants: invs,
 		})

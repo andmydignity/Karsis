@@ -196,6 +196,10 @@ func (g *generator) emitWrapperDef(dst *strings.Builder, t *sema.Type) {
 		bytes := (t.Len + 7) / 8
 		g.emitGuardedDef(dst, "KARSIS_DEF_"+key, fmt.Sprintf("typedef struct KARSIS_%s { uint8_t bytes[%d]; } KARSIS_%s;\n", key, bytes, key))
 	case sema.Array:
+		if t.Tiled {
+			g.emitTiledArrayWrapper(dst, t)
+			return
+		}
 		elemC := g.cType(t.Elem)
 		g.emitGuardedDef(dst, "KARSIS_DEF_"+key, fmt.Sprintf("typedef struct KARSIS_%s { %s data[%d]; } KARSIS_%s;\n", key, elemC, t.Len, key))
 	case sema.View:
@@ -240,6 +244,10 @@ func (g *generator) ensureVecWrapper(t *sema.Type) {
 	optT := sema.MakeNullable(t.Elem)
 	g.ensureOptWrapper(optT)
 	g.typeDefs[key] = true
+	if t.Tiled {
+		g.emitTiledVecWrapper(&g.typeBuf, t)
+		return
+	}
 	writeTmpl(&g.typeBuf, runtimeTemplates["VEC"],
 		"{KEY}", key, "{NAME}", "KARSIS_"+key, "{ELEM}", g.cType(t.Elem), "{OPT}", g.cType(optT))
 }
@@ -252,6 +260,10 @@ func (g *generator) ensureSlotWrapper(t *sema.Type) {
 	optT := sema.MakeNullable(t.Elem)
 	g.ensureOptWrapper(optT)
 	g.typeDefs[key] = true
+	if t.Tiled {
+		g.emitTiledSlotWrapper(&g.typeBuf, t)
+		return
+	}
 	writeTmpl(&g.typeBuf, runtimeTemplates["SLOT"],
 		"{KEY}", key, "{NAME}", "KARSIS_"+key, "{ELEM}", g.cType(t.Elem), "{OPT}", g.cType(optT))
 }

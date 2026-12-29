@@ -458,6 +458,21 @@ Key methods: `.insert(val)` → `Handle`, `.with(h, elem) { ... }`, `.get(h)` / 
 - **No self-aliasing in one expression:** Statements like `v.push(v[0])`, `v.set(i, v.get(j))`, or `v[i] += v[j]` are rejected; bind the read value to a temporary first.
 - **OOM / stale handle:** Bounds violations, stale `slot` handles (on `s[h]` / `s.with`), and OOM trigger the fail-fast trap.
 
+### Data-Oriented Layout (`tiled` & `cold`)
+
+Prefix `[N]S`, `vec[S]`, or `slot[S]` with `tiled` (where `S` is a flat, non-`secret` struct) to store elements in cache/SIMD-friendly 8-lane AoSoA chunks on C17 (ignored transparently on TS). Mark rarely-used struct fields with `cold` to split them into a separate parallel array outside the hot chunks:
+
+```karsis
+struct Particle {
+    float x
+    float y
+    cold i32 debugId
+}
+tiled [64]Particle ps = tiled [64]Particle{}
+```
+
+Element addresses (`&ps[i]`, `&ps[i].x`), implicit `view[S]` coercion, and raw `--lib` exports of `tiled` containers are rejected at compile time.
+
 ---
 
 ## 11. Concurrency with `stream` and `service`

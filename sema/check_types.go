@@ -92,7 +92,12 @@ func (c *Checker) resolveType(te syntax.TypeExpr, sc *scope, typeEnv map[string]
 		if elem.Kind == View || elem.Kind == Stream || elem.Kind == Vec || elem.Kind == Slot {
 			c.err(t.Pos, "array of second-class type [%d]%s is prohibited, 6.3)", n, elem)
 		}
-		return MakeArray(elem, n)
+		res := MakeArray(elem, n)
+		if t.Tiled {
+			c.validateTiledElem(t.Pos, elem, "array")
+			res.Tiled = true
+		}
+		return res
 	case *syntax.BitsetType:
 		n := c.evalPositiveConstLen(t.Pos, t.Len, sc, typeEnv, "bitset width")
 		return MakeBitset(n, false)
@@ -114,14 +119,24 @@ func (c *Checker) resolveType(te syntax.TypeExpr, sc *scope, typeEnv map[string]
 		}
 		elem := c.resolveType(t.Elem, sc, typeEnv)
 		c.validateContainerElem(t.Pos, elem, "vec", "", false, true, false)
-		return MakeVec(elem, false)
+		res := MakeVec(elem, false)
+		if t.Tiled {
+			c.validateTiledElem(t.Pos, elem, "vec")
+			res.Tiled = true
+		}
+		return res
 	case *syntax.SlotType:
 		if !c.prog.Opts.IsKarex {
 			c.err(t.Pos, "slot[T] is only available in Karex (.krx) mode")
 		}
 		elem := c.resolveType(t.Elem, sc, typeEnv)
 		c.validateContainerElem(t.Pos, elem, "slot", "", true, true, false)
-		return MakeSlot(elem, false)
+		res := MakeSlot(elem, false)
+		if t.Tiled {
+			c.validateTiledElem(t.Pos, elem, "slot")
+			res.Tiled = true
+		}
+		return res
 	case *syntax.SlotHandleType:
 		return TSlotHandle
 	case *syntax.NamedType:
@@ -1203,6 +1218,44 @@ func (c *Checker) isVecOrSlotElem(e syntax.Expr) bool {
 		}
 	}
 	return false
+}
+
+func (c *Checker) isTiledElem(e syntax.Expr) bool {
+	for e != nil {
+		switch ex := e.(type) {
+		case *syntax.IndexExpr:
+			if tt := c.prog.ExprTypes[ex.Target]; tt != nil {
+				if derefPtr(tt).Tiled {
+					return true
+				}
+			}
+			return false
+		case *syntax.MemberExpr:
+			e = ex.Target
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func (c *Checker) validateTiledElem(pos syntax.Pos, elem *Type, container string) {
+	if elem == nil || elem.Kind != Struct || elem.StructInfo == nil {
+		c.err(pos, "tiled %s element type must be a flat struct, got %s", container, elem)
+		return
+	}
+	if elem.ContainsSecret() {
+		c.err(pos, "tiled %s cannot hold struct %s containing secret fields", container, elem)
+		return
+	}
+	for _, f := range elem.StructInfo.Fields {
+		if f.Type == nil {
+			continue
+		}
+		if f.Type.Tiled || f.Type.Kind == Vec || f.Type.Kind == Slot || f.Type.Kind == Stream || f.Type.Kind == View || f.Type.Kind == Pointer || f.Type.Kind == Box || f.Type.Kind == Interface {
+			c.err(pos, "tiled %s element struct %s field %q has unsupported type %s", container, elem, f.Name, f.Type)
+		}
+	}
 }
 
 func (c *Checker) rootIsConstOrImmut(e syntax.Expr, sc *scope) bool {

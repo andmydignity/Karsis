@@ -478,6 +478,7 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 		}
 		// Field declaration
 		fPos := p.cur().Pos
+		isCold := p.match(COLD)
 		fType := p.parseType()
 		fName := p.expect(IDENT).Lexeme
 		var invs []Expr
@@ -488,6 +489,7 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 		sd.Fields = append(sd.Fields, FieldDecl{
 			Pos:        fPos,
 			Vis:        curVis,
+			Cold:       isCold,
 			Type:       fType,
 			Name:       fName,
 			Invariants: invs,

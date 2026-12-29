@@ -71,6 +71,7 @@ type TypeParam struct {
 type FieldDecl struct {
 	Pos        Pos
 	Vis        Visibility
+	Cold       bool
 	Type       TypeExpr
 	Name       string
 	Invariants []Expr // only for private fields
@@ -208,9 +209,10 @@ type FundamentalType struct {
 }
 
 type ArrayType struct {
-	Pos  Pos
-	Len  Expr
-	Elem TypeExpr
+	Pos   Pos
+	Len   Expr
+	Elem  TypeExpr
+	Tiled bool
 }
 
 type PointerType struct {
@@ -250,13 +252,15 @@ type StreamType struct {
 }
 
 type VecType struct {
-	Pos  Pos
-	Elem TypeExpr
+	Pos   Pos
+	Elem  TypeExpr
+	Tiled bool
 }
 
 type SlotType struct {
-	Pos  Pos
-	Elem TypeExpr
+	Pos   Pos
+	Elem  TypeExpr
+	Tiled bool
 }
 
 type SlotHandleType struct {

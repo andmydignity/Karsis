@@ -401,6 +401,27 @@ func (g *generator) emitAssignStmt(b *strings.Builder, s *ir.AssignStmt) {
 				g.emitContainerIndexAssign(b, ie, s.Op, s.RHS)
 				return
 			}
+			if tt := ie.Target.Type(); tt != nil {
+				bt := tt
+				ptrOp := "&"
+				if bt.Kind == sema.Pointer && bt.Elem != nil {
+					bt = bt.Elem
+					ptrOp = ""
+				}
+				if bt.Kind == sema.Array && bt.Tiled {
+					tC := g.emitExprC(b, ie.Target, nil)
+					iC := g.emitExprC(b, ie.Index, sema.TSizeT)
+					rC := g.emitExprC(b, s.RHS, bt.Elem)
+					if g.opts.Hardened {
+						ti := g.nextTmp("TI")
+						g.line(b, "size_t %s = (size_t)(%s);", ti, iC)
+						g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, bt.Len)
+						iC = ti
+					}
+					g.line(b, "%s_set(%s%s, %s, %s);", "KARSIS_"+bt.Canonical(), ptrOp, tC, iC, rC)
+					return
+				}
+			}
 		}
 		lhsT := s.LHS[0].Type()
 		lhs := g.emitExprC(b, s.LHS[0], nil)

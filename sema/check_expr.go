@@ -604,6 +604,8 @@ func (c *Checker) checkAddressOf(ex *syntax.UnaryExpr, opT *Type, sc *scope) []*
 	case *syntax.MemberExpr:
 		if c.isVecOrSlotElem(op.Target) {
 			c.err(ex.Pos, "cannot take address of field of vec/slot element")
+		} else if c.isTiledElem(op.Target) {
+			c.err(ex.Pos, "cannot take address of field of tiled element")
 		}
 		if c.rootIsConstOrImmut(op.Target, sc) {
 			isImmutPtr = true
@@ -630,7 +632,7 @@ func (c *Checker) checkAddressOf(ex *syntax.UnaryExpr, opT *Type, sc *scope) []*
 			if tt.IsImmut {
 				isImmutPtr = true
 			}
-			if tt.Kind == Bitset || tt.Kind == Vec || tt.Kind == Slot {
+			if tt.Kind == Bitset || tt.Kind == Vec || tt.Kind == Slot || tt.Tiled {
 				c.err(ex.Pos, "cannot take address of element of %s", tt)
 			}
 		}

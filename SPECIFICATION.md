@@ -481,6 +481,14 @@ For every nullable type `T?`, validity (`NIL` vs. present) is encoded explicitly
 
 All `struct` fields are laid out in exact **declaration order** (implementations shall **not** automatically reorder `struct` fields). Fixed-size `struct` arrays `[N]S` remain contiguous AoS (preserving uniform layout and pointer semantics across all functions). *(For exact C17 alignment and padding-zeroization rules, see [BACKEND_C17.md](BACKEND_C17.md) Sections 4.1–4.2.)*
 
+### 12.4 Tiled Containers (`tiled`) and Cold Fields (`cold`)
+
+For cache- and SIMD-friendly data-oriented layout without sacrificing struct syntax, the **`tiled`** layout modifier may prefix `[N]S`, `vec[S]`, or `slot[S]` (e.g., `tiled [1024]Particle`, `tiled vec[Entity]`, `tiled slot[Entity]`). Individual `struct` fields may be marked **`cold`** (e.g., `cold i32 debugId`).
+
+- **Element restrictions:** `S` shall be a flat `struct` with no `secret` fields and no `tiled`, `vec`, `slot`, `stream`, `view`, pointer, `box`, or `interface` fields.
+- **No element pointers or views:** Taking the address of a tiled element (`&items[i]`) or its field (`&items[i].x`), implicit `[N]S` → `view[S]` coercion, and exporting raw `tiled` containers across `--lib` C ABI boundaries are ill-formed.
+- **Target semantics:** On C17, `tiled` lowers containers to AoSoA chunks of width `W = 8` (`hot[idx >> 3].field[idx & 7u]`), splitting any `cold` fields into a separate parallel `cold[idx]` array outside the hot chunks. Higher-level backends such as TypeScript may transparently ignore `tiled` and `cold` with identical observable semantics.
+
 ---
 
 ## 13. Concurrency and Streams

@@ -68,6 +68,7 @@ type Type struct {
 	Kind     Kind
 	IsSecret bool
 	IsImmut  bool // qualifier on pointer/view/box/vec/slot/binding
+	Tiled    bool // AoSoA layout modifier on Array, Vec, or Slot
 
 	// Array / Bitset / Stream
 	Len  uint64
@@ -106,6 +107,7 @@ type StructField struct {
 	Name       string
 	Type       *Type
 	IsPrivate  bool
+	Cold       bool
 	HasInv     bool
 	Invariants []any // *ast.Expr
 }
@@ -389,7 +391,7 @@ func Equal(a, b *Type) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	if a.Kind != b.Kind || a.IsSecret != b.IsSecret {
+	if a.Kind != b.Kind || a.IsSecret != b.IsSecret || a.Tiled != b.Tiled {
 		return false
 	}
 	m := a.Kind.meta()
@@ -446,6 +448,11 @@ func (t *Type) Canonical() string {
 	}
 	if t.IsSecret {
 		return "SEC_" + StripSecret(t).Canonical()
+	}
+	if t.Tiled {
+		cp := *t
+		cp.Tiled = false
+		return "TILED_" + cp.Canonical()
 	}
 	m := t.Kind.meta()
 	if m.canonical != "" {
@@ -572,6 +579,9 @@ func (t *Type) String() string {
 	case UntypedString:
 		return fmt.Sprintf("[%d]char", t.StrLen)
 	case Array:
+		if t.Tiled {
+			return fmt.Sprintf("tiled [%d]%s", t.Len, t.Elem.String())
+		}
 		return fmt.Sprintf("[%d]%s", t.Len, t.Elem.String())
 	case View:
 		return fmt.Sprintf("%sview[%s]", prefix, t.Elem.String())
@@ -584,8 +594,14 @@ func (t *Type) String() string {
 	case Stream:
 		return fmt.Sprintf("stream[%s, %d]", t.Elem.String(), t.Len)
 	case Vec:
+		if t.Tiled {
+			return fmt.Sprintf("%stiled vec[%s]", prefix, t.Elem.String())
+		}
 		return fmt.Sprintf("%svec[%s]", prefix, t.Elem.String())
 	case Slot:
+		if t.Tiled {
+			return fmt.Sprintf("%stiled slot[%s]", prefix, t.Elem.String())
+		}
 		return fmt.Sprintf("%sslot[%s]", prefix, t.Elem.String())
 	case Enum, Struct, Box, Interface:
 		n := t.Name
@@ -636,8 +652,8 @@ func CanImplicitlyConvert(src, dst *Type) bool {
 	if dst.Kind.meta().immutQual && src.Kind == dst.Kind && dst.IsImmut && !src.IsImmut {
 		return CanImplicitlyConvert(WithImmut(src, true), dst)
 	}
-	// Rule 2: array to view
-	if src.Kind == Array && dst.Kind == View {
+	// Rule 2: array to view (disallowed for tiled AoSoA arrays)
+	if src.Kind == Array && !src.Tiled && dst.Kind == View {
 		if Equal(StripImmut(src.Elem), dst.Elem) {
 			return dst.IsImmut || !src.IsImmut
 		}
@@ -697,7 +713,7 @@ func CommonNumericType(a, b *Type) (*Type, bool) {
 // IsCCompatible reports whether t can cross a --mode=lib exported C ABI boundary).
 // Note: types.Type does not store type-level `public` visibility (Vis), so callers must verify visibility separately.
 func (t *Type) IsCCompatible() bool {
-	if t == nil || t.ContainsSecret() {
+	if t == nil || t.Tiled || t.ContainsSecret() {
 		return false
 	}
 	if t.Kind.meta().cCompat {

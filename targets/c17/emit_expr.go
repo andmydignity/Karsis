@@ -724,9 +724,15 @@ func (g *generator) emitConvExprC(b *strings.Builder, ex *ir.ConvExpr, hint *sem
 func (g *generator) emitCompositeLitExprC(b *strings.Builder, ex *ir.CompositeLitExpr) string {
 	t := ex.Type()
 	if t.Kind == sema.Vec {
+		if t.Tiled {
+			return fmt.Sprintf("((%s){ .len = 0, .cap = 0 })", g.cType(t))
+		}
 		return fmt.Sprintf("((%s){ .data = NULL, .len = 0, .cap = 0 })", g.cType(t))
 	}
 	if t.Kind == sema.Slot {
+		if t.Tiled {
+			return fmt.Sprintf("((%s){ .cap = 0, .live = 0, .instance_id = KARSIS_NEXT_SLOT_INSTANCE_ID() })", g.cType(t))
+		}
 		return fmt.Sprintf("((%s){ .data = NULL, .cap = 0, .live = 0, .instance_id = KARSIS_NEXT_SLOT_INSTANCE_ID() })", g.cType(t))
 	}
 	if t.Kind == sema.Array {
@@ -1089,6 +1095,12 @@ func (g *generator) emitIndexExprC(b *strings.Builder, ex *ir.IndexExpr) string 
 	tt := ex.Target.Type()
 	tC := g.emitExprC(b, ex.Target, nil)
 	iC := g.emitExprC(b, ex.Index, sema.TSizeT)
+	if tt.Kind == sema.Array && tt.Tiled {
+		return fmt.Sprintf("%s_get(&%s, %s)", "KARSIS_"+tt.Canonical(), tC, iC)
+	}
+	if tt.Kind == sema.Pointer && tt.Elem != nil && tt.Elem.Kind == sema.Array && tt.Elem.Tiled {
+		return fmt.Sprintf("%s_get(%s, %s)", "KARSIS_"+tt.Elem.Canonical(), tC, iC)
+	}
 	if tt.Kind == sema.Vec {
 		return fmt.Sprintf("%s_get(&%s, %s)", "KARSIS_"+tt.Canonical(), tC, iC)
 	}
@@ -1255,6 +1267,18 @@ func (g *generator) emitMemberExprC(b *strings.Builder, ex *ir.MemberExpr) strin
 						}
 					}
 				}
+			}
+		}
+	}
+	// Direct zero-overhead AoSoA / cold-array field access: tiledArr[i].field or tiledVec[i].field
+	if ie, ok := ex.Base.(*ir.IndexExpr); ok {
+		if btt := ie.Target.Type(); btt != nil {
+			bt := btt
+			if bt.Kind == sema.Pointer && bt.Elem != nil {
+				bt = bt.Elem
+			}
+			if bt.Tiled && (bt.Kind == sema.Array || bt.Kind == sema.Vec) {
+				return g.emitTiledFieldAccess(b, ie, ex.Name)
 			}
 		}
 	}

@@ -90,6 +90,8 @@ const (
 	CONST
 	IMMUT
 	SECRET
+	TILED
+	COLD
 	PRIVATE
 	PUBLIC
 	SERVICE
@@ -217,6 +219,8 @@ var names = map[Kind]string{
 	CONST: "const",
 	IMMUT: "immut",
 	SECRET: "secret",
+	TILED: "tiled",
+	COLD: "cold",
 	PRIVATE: "private",
 	PUBLIC: "public",
 	SERVICE: "service",
