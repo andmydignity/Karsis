@@ -259,8 +259,8 @@ typedef struct KARSIS_SLOT_HANDLE {
     uint64_t instance_id;
 } KARSIS_SLOT_HANDLE;
 static inline uint64_t KARSIS_NEXT_SLOT_INSTANCE_ID(void) {
-    static _Atomic uint64_t counter = 1;
-    uint64_t id = atomic_fetch_add(&counter, 1);
+    static uint64_t counter = 1;
+    uint64_t id = __atomic_fetch_add(&counter, 1, __ATOMIC_RELAXED);
     if (id == UINT64_MAX) { KARSIS_TRAP(); }
     return id;
 }
@@ -863,9 +863,15 @@ typedef struct KARSIS_WS_POOL {
 #endif
 } KARSIS_WS_POOL;
 
+#ifndef KARSIS_WS_DEFAULT_WORKERS
+#define KARSIS_WS_DEFAULT_WORKERS 8u
+#endif
+
 int karsis_ws_pool_start(KARSIS_WS_POOL *pool, uint32_t workers);
 int karsis_ws_pool_submit(KARSIS_WS_POOL *pool, void (*fn)(void *), void *arg);
 void karsis_ws_pool_drain_and_join(KARSIS_WS_POOL *pool);
+int karsis_ws_global_submit(void (*fn)(void *), void *arg);
+void karsis_ws_global_shutdown(void);
 #endif
 
 #ifdef __cplusplus

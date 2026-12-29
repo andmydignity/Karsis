@@ -785,5 +785,57 @@ void karsis_ws_pool_drain_and_join(KARSIS_WS_POOL *pool) {
     }
     pool->worker_count = 0u;
 }
+
+static KARSIS_WS_POOL g_karsis_ws_pool;
+static int g_karsis_ws_started = 0;
+#if defined(_WIN32)
+static SRWLOCK g_karsis_ws_lock = SRWLOCK_INIT;
+#else
+static pthread_mutex_t g_karsis_ws_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+static inline void karsis_ws_global_lock(void) {
+#if defined(_WIN32)
+    AcquireSRWLockExclusive(&g_karsis_ws_lock);
+#else
+    pthread_mutex_lock(&g_karsis_ws_lock);
+#endif
+}
+
+static inline void karsis_ws_global_unlock(void) {
+#if defined(_WIN32)
+    ReleaseSRWLockExclusive(&g_karsis_ws_lock);
+#else
+    pthread_mutex_unlock(&g_karsis_ws_lock);
+#endif
+}
+
+void karsis_ws_global_shutdown(void) {
+    karsis_ws_global_lock();
+    if (g_karsis_ws_started) {
+        g_karsis_ws_started = 0;
+        karsis_ws_pool_drain_and_join(&g_karsis_ws_pool);
+    }
+    karsis_ws_global_unlock();
+}
+
+int karsis_ws_global_submit(void (*fn)(void *), void *arg) {
+    if (!fn) return 0;
+    int ok = 0;
+    karsis_ws_global_lock();
+    if (!g_karsis_ws_started) {
+        uint32_t w = KARSIS_WS_DEFAULT_WORKERS;
+        if (w > KARSIS_WS_MAX_WORKERS) w = KARSIS_WS_MAX_WORKERS;
+        if (karsis_ws_pool_start(&g_karsis_ws_pool, w)) {
+            g_karsis_ws_started = 1;
+            atexit(karsis_ws_global_shutdown);
+        }
+    }
+    if (g_karsis_ws_started) {
+        ok = karsis_ws_pool_submit(&g_karsis_ws_pool, fn, arg);
+    }
+    karsis_ws_global_unlock();
+    return ok;
+}
 #endif /* !KARSIS_METAL */
 

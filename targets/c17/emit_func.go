@@ -520,9 +520,11 @@ func (g *generator) emitProducer(fi *sema.FuncInstance) {
 		g.line(&g.bodyBuf, "KARSIS_SCRUB_STACK_AND_RESET();")
 		g.line(&g.bodyBuf, "KARSIS_SCRUB_REGS();")
 	}
+	g.line(&g.bodyBuf, "%s_task_finish(%s);", chType, mangleVar(retName))
 	g.line(&g.bodyBuf, "return NULL;")
 	g.indent = 0
 	g.bodyBuf.WriteString("}\n")
+	fmt.Fprintf(&g.bodyBuf, "static void %s_TASK(void *p) { (void)%s_THREAD(p); }\n", fi.CName, fi.CName)
 
 	// Spawn wrapper
 	qual := "static "
@@ -552,7 +554,8 @@ func (g *generator) emitProducer(fi *sema.FuncInstance) {
 	for _, p := range fi.Params {
 		g.line(&g.bodyBuf, "args->%s = %s;", mangleVar(p.Name), mangleVar(p.Name))
 	}
-	g.line(&g.bodyBuf, "if (pthread_create(&ch->th, NULL, %s_THREAD, args) != 0) goto fail;", fi.CName)
+	g.line(&g.bodyBuf, "if (karsis_ws_global_submit(%s_TASK, args)) { ch->pooled = 1; }", fi.CName)
+	g.line(&g.bodyBuf, "else if (pthread_create(&ch->th, NULL, %s_THREAD, args) != 0) goto fail;", fi.CName)
 	g.line(&g.bodyBuf, "ch->started = 1;")
 	g.line(&g.bodyBuf, "return ch;")
 	g.indent = 0
@@ -612,7 +615,7 @@ func (g *generator) emitMainWrapper() {
 		scrub = "    KARSIS_SCRUB_STACK_AND_RESET();\n    KARSIS_SCRUB_REGS();\n"
 	}
 	retI32 := len(userMain.Returns) == 1 && userMain.Returns[0].Type.Kind == sema.I32
-	g.bodyBuf.WriteString("int main(int argc, char **argv) {\n    KARSIS_ARGC = argc; KARSIS_ARGV = argv;\n    KARSIS_SP_LOW_SET(KARSIS_GET_SP());\n#if !defined(KARSIS_METAL)\n    signal(SIGPIPE, SIG_IGN);\n#endif\n")
+	g.bodyBuf.WriteString("int main(int argc, char **argv) {\n#if !defined(KARSIS_METAL)\n    KARSIS_ARGC = argc; KARSIS_ARGV = argv;\n    signal(SIGPIPE, SIG_IGN);\n#else\n    (void)argc; (void)argv;\n#endif\n    KARSIS_SP_LOW_SET(KARSIS_GET_SP());\n")
 	if g.opts.SelfTest {
 		fmt.Fprintf(&g.bodyBuf, "    %s();\n", g.postRuntimeName())
 	}

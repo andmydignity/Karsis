@@ -2,6 +2,7 @@ package c17_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -348,6 +349,53 @@ int main() {
 		if !strings.Contains(mainC, needle) {
 			t.Fatalf("expected %q in metal main.c", needle)
 		}
+	}
+}
+
+func TestR2MetalFreestandingCompile(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping GCC freestanding compile in -short mode")
+	}
+	if _, err := exec.LookPath("gcc"); err != nil {
+		t.Skip("gcc not available")
+	}
+	src := `package main
+import metal
+
+int main() {
+    metal.fence(metal.BarrierKind.FULL)
+    bool saved = metal.irqSave()
+    metal.irqDisable()
+    metal.pause()
+    _ = metal.cpuId()
+    _ = metal.hwCpuId()
+    metal.tlbFlushAll()
+    metal.tlbFlushAsid(ui16(1))
+    metal.irqRestore(saved)
+    return 0
+}
+`
+	res := testkit.CheckOK(t, src, testkit.Metal())
+	dir := t.TempDir()
+	var cFiles []string
+	for _, f := range res.Artifacts.Files {
+		out := filepath.Join(dir, filepath.FromSlash(f.RelPath))
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(out, []byte(f.Content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(out, ".c") {
+			cFiles = append(cFiles, out)
+		}
+	}
+	args := []string{"-std=gnu17", "-DKARSIS_METAL", "-ffreestanding", "-mno-red-zone", "-Wall", "-Wextra", "-c", "-I" + dir}
+	args = append(args, cFiles...)
+	cmd := exec.Command("gcc", args...)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("gcc -ffreestanding failed: %v\n%s", err, string(out))
 	}
 }
 
