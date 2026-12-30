@@ -670,6 +670,9 @@ func (c *Checker) assignableExpr(e syntax.Expr, src, dst *Type) bool {
 		// reads through T* auto-dereference to T.
 		src = src.Elem
 	}
+	if src.Kind == Nullable && dst.Kind != Nullable {
+		src = c.narrowNotNil(e, src)
+	}
 	if src.Kind == UntypedInt {
 		if dst.IsInteger() {
 			if cv := c.evalConst(e, c.curScope, c.curTypeEnv); cv != nil && cv.IntVal != nil {

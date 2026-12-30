@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -18,30 +19,42 @@ func main() {
 		return
 	}
 
+	fs := flag.NewFlagSet("karsis", flag.ContinueOnError)
 	var (
-		libFlag     = flag.Bool("lib", false, "build as an exported library even if main is present")
-		backend     = flag.String("backend", "c17", "target backend ("+strings.Join(target.List(), "|")+")")
-		outDir      = flag.String("out-dir", "", "output directory for generated artifacts")
-		triple      = flag.String("target", "x86_64-linux-gnu", "target triple")
-		metal       = flag.Bool("metal", false, "enable bare-metal mode")
-		maxStreams  = flag.Int("max-streams", 64, "max simultaneously live stream producers")
-		maxCPUs     = flag.Int("max-cpus", 1, "static core count for <metal> (1..UINT32_MAX-1)")
-		maxFDs      = flag.Int("max-fds", 256, "static descriptor table size for <fs>/<net>")
-		maxStack    = flag.Int("max-stack", 0, "fail build if worst-case static stack exceeds N bytes (0 = disabled)")
-		hardened    = flag.Bool("hardened-checks", false, "enable hardened runtime checks")
-		selfTest    = flag.String("self-test", "off", "emit compile-time/runtime self-test: on|off")
-		pointerTags = flag.String("pointer-tags", "none", "pointer tag stripping mode: none|tbi|lam48|lam57|uai")
-		libName     = flag.String("lib-name", "", "library name prefix for --lib")
-		buildBin    = flag.String("o", "", "optional path to compile generated output via target toolchain")
-		emitOnly    = flag.Bool("emit-c", false, "only emit artifacts without invoking native toolchain")
+		libFlag     = fs.Bool("lib", false, "build as an exported library even if main is present")
+		backend     = fs.String("backend", "c17", "target backend ("+strings.Join(target.List(), "|")+")")
+		outDir      = fs.String("out-dir", "", "output directory for generated artifacts")
+		triple      = fs.String("target", "x86_64-linux-gnu", "target triple")
+		metal       = fs.Bool("metal", false, "enable bare-metal mode")
+		maxStreams  = fs.Int("max-streams", 64, "max simultaneously live stream producers")
+		maxCPUs     = fs.Int("max-cpus", 1, "static core count for <metal> (1..UINT32_MAX-1)")
+		maxFDs      = fs.Int("max-fds", 256, "static descriptor table size for <fs>/<net>")
+		maxStack    = fs.Int("max-stack", 0, "fail build if worst-case static stack exceeds N bytes (0 = disabled)")
+		hardened    = fs.Bool("hardened-checks", false, "enable hardened runtime checks")
+		selfTest    = fs.String("self-test", "off", "emit compile-time/runtime self-test: on|off")
+		pointerTags = fs.String("pointer-tags", "none", "pointer tag stripping mode: none|tbi|lam48|lam57|uai")
+		libName     = fs.String("lib-name", "", "library name prefix for --lib")
+		buildBin    = fs.String("o", "", "optional path to compile generated output via target toolchain")
+		emitOnly    = fs.Bool("emit-c", false, "only emit artifacts without invoking native toolchain")
 	)
-	flag.Parse()
+	fs.Usage = func() {
+		printUsage(fs)
+	}
+	args, err := parseArgs(fs, os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		os.Exit(2)
+	}
 
-	args := flag.Args()
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: karsis [flags] <file.krs|file.krx|dir>")
-		fmt.Fprintln(os.Stderr, "       karsis get <module>[@<version>]")
-		fmt.Fprintln(os.Stderr, "       karsis tidy")
+		printUsage(fs)
+		os.Exit(2)
+	}
+	if len(args) != 1 {
+		fmt.Fprintf(os.Stderr, "error: expected exactly 1 input file or directory, got %d\n", len(args))
+		printUsage(fs)
 		os.Exit(2)
 	}
 	if *selfTest != "on" && *selfTest != "off" {
@@ -89,6 +102,53 @@ func main() {
 	if *buildBin != "" && !*emitOnly {
 		fmt.Printf("built %s\n", *buildBin)
 	}
+}
+
+func printUsage(fs *flag.FlagSet) {
+	fmt.Fprintln(fs.Output(), "usage: karsis [flags] <file.krs|file.krx|dir>")
+	fmt.Fprintln(fs.Output(), "       karsis get <module>[@<version>]")
+	fmt.Fprintln(fs.Output(), "       karsis tidy")
+	fs.PrintDefaults()
+}
+
+func isBoolFlag(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(name)
+	if f == nil {
+		return false
+	}
+	bf, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && bf.IsBoolFlag()
+}
+
+func parseArgs(fs *flag.FlagSet, raw []string) ([]string, error) {
+	var pos []string
+	i := 0
+	for i < len(raw) {
+		arg := raw[i]
+		if arg == "--" {
+			pos = append(pos, raw[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			pos = append(pos, arg)
+			i++
+			continue
+		}
+		trimmed := strings.TrimPrefix(arg, "--")
+		if len(trimmed) == len(arg) {
+			trimmed = strings.TrimPrefix(arg, "-")
+		}
+		name, _, hasEq := strings.Cut(trimmed, "=")
+		n := 1
+		if !hasEq && fs.Lookup(name) != nil && !isBoolFlag(fs, name) && i+1 < len(raw) {
+			n = 2
+		}
+		if err := fs.Parse(raw[i : i+n]); err != nil {
+			return nil, err
+		}
+		i += n
+	}
+	return pos, nil
 }
 
 func runModCmd(sub string, args []string) {

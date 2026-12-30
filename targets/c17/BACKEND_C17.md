@@ -17,7 +17,7 @@ Abstract language semantics, syntax, type checking, Value Range Analysis (VRA), 
 - Exact C memory layouts and type lowering (Section 4)
 - Output layout, `--mode=lib` C/C++ ABI, and boundary validation (Section 5)
 - Constant-time `secret` lowering, TU isolation, and `karsis_ct_<arch>.S` (Section 6)
-- `--hardened-checks=on` runtime verification lowering (Section 7)
+- `--hardened-checks` runtime verification lowering (Section 7)
 - Fail-fast trap & producer-cancellation runtime (`KARSIS_FAULT_UNWIND`, Section 8)
 - `pthread`/`CreateThread` stream, channel, cancel-pipe, and FD-table mechanics (Section 9)
 - Compiler/backend power-on self-test (`--self-test=on`) (Section 10)
@@ -331,9 +331,9 @@ Higher-level `<ct>` and `<slice>` `secret` primitives in `<pkg>_secret*.c` use t
 
 ---
 
-## 7. `--hardened-checks=on` C Lowering
+## 7. `--hardened-checks` C Lowering
 
-Under `--hardened-checks=on` (`SPECIFICATION.md` Clauses 11.4, 15.5):
+Under `--hardened-checks` (`SPECIFICATION.md` Clauses 11.4, 15.5):
 
 - **Observation Emission (No Polymorphic Macro):** Emit a fresh local temporary with explicit unqualified type `T KARSIS_OBS_<id>` (portable without `typeof_unqual` or GNU statement expressions):
   - **Scalar integer/pointer (`sizeof(T) <= sizeof(uintptr_t)`):**
@@ -525,7 +525,7 @@ static void *KARSIS_PRODUCER_THUNK_<fn>(void *p) {
 }
 #endif
 
-// Hardened check (--hardened-checks=on): transpiler emits the observation directly
+// Hardened check (--hardened-checks): transpiler emits the observation directly
 // (never a polymorphic C macro):
 //   - Scalar integer/pointer with sizeof(T) <= sizeof(uintptr_t):
 int32_t KARSIS_OBS_1 = KARSIS_V_x;

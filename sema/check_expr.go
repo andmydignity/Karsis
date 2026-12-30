@@ -579,6 +579,9 @@ func (c *Checker) checkUnaryExpr(ex *syntax.UnaryExpr, sc *scope, hint *Type, ty
 		}
 	}
 	opT := c.checkExpr(ex.Operand, sc, hint, typeEnv)
+	if ex.Op != syntax.AMP {
+		opT = c.narrowNotNil(ex.Operand, opT)
+	}
 	switch ex.Op {
 	case syntax.AMP:
 		return c.checkAddressOf(ex, opT, sc)
@@ -706,6 +709,25 @@ func (c *Checker) checkBinaryExpr(ex *syntax.BinaryExpr, sc *scope, hint *Type, 
 		c.checkSiblingConflict(ex.Pos, ex.Left, ex.Right, sc)
 	}
 	// If left was untyped and right is typed, re-hint left after verifying range
+	lRaw, rRaw := lt, rt
+	_, lIsNil := ex.Left.(*syntax.NilExpr)
+	_, rIsNil := ex.Right.(*syntax.NilExpr)
+	isNilCmp := (ex.Op == syntax.EQ || ex.Op == syntax.NE) &&
+		((derefPtr(lRaw).Kind == Nullable && rIsNil) ||
+			(lIsNil && derefPtr(rRaw).Kind == Nullable) ||
+			(lIsNil && rIsNil))
+	if !isNilCmp {
+		if ex.Op == syntax.EQ || ex.Op == syntax.NE {
+			if lRaw.Kind == Nullable && rRaw.Kind != Nullable {
+				lt = c.narrowNotNil(ex.Left, lt)
+			} else if rRaw.Kind == Nullable && lRaw.Kind != Nullable {
+				rt = c.narrowNotNil(ex.Right, rt)
+			}
+		} else {
+			lt = c.narrowNotNil(ex.Left, lt)
+			rt = c.narrowNotNil(ex.Right, rt)
+		}
+	}
 	if lt.Kind == UntypedInt && rt.IsInteger() {
 		if !c.assignableExpr(ex.Left, lt, rt) {
 			c.err(ex.Left.GetPos(), "integer literal overflows type %s", rt)
@@ -737,11 +759,6 @@ func (c *Checker) checkBinaryExpr(ex *syntax.BinaryExpr, sc *scope, hint *Type, 
 	case syntax.EQ, syntax.NE:
 		lcmp := derefPtr(lt)
 		rcmp := derefPtr(rt)
-		_, lIsNil := ex.Left.(*syntax.NilExpr)
-		_, rIsNil := ex.Right.(*syntax.NilExpr)
-		isNilCmp := (lcmp.Kind == Nullable && rIsNil) ||
-			(lIsNil && rcmp.Kind == Nullable) ||
-			(lIsNil && rIsNil)
 		lOk := lcmp.Kind == Invalid || lcmp.Kind == UntypedInt || lcmp.IsComparableEq()
 		rOk := rcmp.Kind == Invalid || rcmp.Kind == UntypedInt || rcmp.IsComparableEq()
 		if !isNilCmp && (!lOk || !rOk) {
@@ -803,7 +820,7 @@ func (c *Checker) checkBinaryExpr(ex *syntax.BinaryExpr, sc *scope, hint *Type, 
 func (c *Checker) checkChainedCmpExpr(ex *syntax.ChainedCmpExpr, sc *scope, typeEnv map[string]GenArg) []*Type {
 	opTypes := make([]*Type, len(ex.Operands))
 	for i, op := range ex.Operands {
-		ot := c.checkExpr(op, sc, nil, typeEnv)
+		ot := c.narrowNotNil(op, c.checkExpr(op, sc, nil, typeEnv))
 		if isSecretOrPtrSecret(ot) {
 			c.err(op.GetPos(), "secret operand prohibited in chained comparison")
 		}
@@ -889,6 +906,10 @@ func (c *Checker) checkSliceExpr(ex *syntax.SliceExpr, sc *scope, typeEnv map[st
 	}
 	if c.isTiledElem(ex.Target) {
 		c.err(ex.Pos, "cannot slice element or field of tiled element")
+	}
+	if tt.Tiled || (tt.Kind == Pointer && tt.Elem != nil && tt.Elem.Tiled) {
+		c.err(ex.Pos, "cannot slice tiled container %s", tt)
+		return []*Type{TInvalid}
 	}
 	immut := tt.IsImmut || c.isPrivateInvField(ex.Target) || c.rootIsConstOrImmut(ex.Target, sc)
 	if tt.Kind == Array && !isLvalueExpr(ex.Target) && c.allowRvalueSlice != ex {

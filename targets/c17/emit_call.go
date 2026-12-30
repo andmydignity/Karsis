@@ -255,7 +255,8 @@ func (g *generator) emitUserFuncCall(b *strings.Builder, ex *ir.CallExpr, ct *se
 	}
 	if isVar && !isSpread {
 		for i := 0; i < varIdx && i < len(ex.Args); i++ {
-			args = append(args, g.emitExprC(b, ex.Args[i], fi.Params[i].Type))
+			ac := g.emitExprC(b, ex.Args[i], fi.Params[i].Type)
+			args = append(args, g.wrapNullableIfNeeded(ac, ex.Args[i].Type(), fi.Params[i].Type))
 		}
 		vt := fi.Params[varIdx].Type
 		elemT := vt.Elem
@@ -265,7 +266,8 @@ func (g *generator) emitUserFuncCall(b *strings.Builder, ex *ir.CallExpr, ct *se
 		} else {
 			var vals []string
 			for _, a := range vArgs {
-				vals = append(vals, g.emitExprC(b, a, elemT))
+				ac := g.emitExprC(b, a, elemT)
+				vals = append(vals, g.wrapNullableIfNeeded(ac, a.Type(), elemT))
 			}
 			arrTmp := g.nextTmp("VARGS")
 			g.line(b, "%s %s[%d] = { %s };", g.cType(elemT), arrTmp, len(vals), strings.Join(vals, ", "))
@@ -277,7 +279,8 @@ func (g *generator) emitUserFuncCall(b *strings.Builder, ex *ir.CallExpr, ct *se
 			if i < len(fi.Params) {
 				pHint = fi.Params[i].Type
 			}
-			args = append(args, g.emitExprC(b, a, pHint))
+			ac := g.emitExprC(b, a, pHint)
+			args = append(args, g.wrapNullableIfNeeded(ac, a.Type(), pHint))
 		}
 	}
 	disarm := !(g.curFn != nil && g.curFn.Name == "main" && fi.IsService)
@@ -317,7 +320,8 @@ func (g *generator) emitMethodCall(b *strings.Builder, ex *ir.CallExpr, ct *sema
 	}
 	args := []string{recv}
 	for i, a := range ex.Args {
-		args = append(args, g.emitExprC(b, a, mi.Params[i].Type))
+		ac := g.emitExprC(b, a, mi.Params[i].Type)
+		args = append(args, g.wrapNullableIfNeeded(ac, a.Type(), mi.Params[i].Type))
 	}
 	scrub := !g.callerIsSecret() && methodTouchesSecret(mi)
 	return g.emitCallWithSecretScrub(b, ex, mi.CName, args, mi.Returns, true, scrub)

@@ -118,15 +118,24 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 			return fmt.Sprintf("rt.karsisRef(%s)", e.emitExpr(x.Operand))
 		case syntax.PLUS:
 			operand := e.emitExpr(x.Operand)
-			if isBigIntType(x.Operand.Type()) || isBigIntType(x.Type()) {
+			ot := x.Operand.Type()
+			if ot != nil && ot.Kind == sema.Nullable {
+				operand, ot = "(("+operand+").value)", ot.Elem
+			}
+			if isBigIntType(ot) || isBigIntType(x.Type()) {
 				return "(" + operand + ")"
 			}
 			return "(+ (" + operand + "))"
 		}
-		inner := fmt.Sprintf("(%s(%s))", x.Op.String(), e.emitExpr(x.Operand))
+		operand := e.emitExpr(x.Operand)
+		ot := x.Operand.Type()
+		if ot != nil && ot.Kind == sema.Nullable {
+			operand, ot = "(("+operand+").value)", ot.Elem
+		}
+		inner := fmt.Sprintf("(%s(%s))", x.Op.String(), operand)
 		if x.Op == syntax.TILDE || x.Op == syntax.MINUS {
 			if t := x.Type(); t != nil && (t.IsInteger() || t.Kind == sema.Char || t.Kind == sema.Bitset) {
-				return maskInt(inner, t, isBigIntType(x.Operand.Type()))
+				return maskInt(inner, t, isBigIntType(ot))
 			}
 		}
 		return inner
@@ -150,7 +159,17 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 				return fmt.Sprintf("((%s).valid)", e.emitExpr(optExpr))
 			}
 		}
-		leftStr, rightStr, bigExpr := promoteBigInt(e.emitExpr(x.Left), e.emitExpr(x.Right), lt, rt)
+		lVal, rVal := e.emitExpr(x.Left), e.emitExpr(x.Right)
+		isEqNe := x.Op == syntax.EQ || x.Op == syntax.NE
+		lIsNull := lt != nil && lt.Kind == sema.Nullable
+		rIsNull := rt != nil && rt.Kind == sema.Nullable
+		if lIsNull && (!isEqNe || !rIsNull) {
+			lVal, lt = "(("+lVal+").value)", lt.Elem
+		}
+		if rIsNull && (!isEqNe || !lIsNull) {
+			rVal, rt = "(("+rVal+").value)", rt.Elem
+		}
+		leftStr, rightStr, bigExpr := promoteBigInt(lVal, rVal, lt, rt)
 		resT := x.Type()
 		if (x.Op == syntax.SLASH || x.Op == syntax.PERCENT) && ((lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger())) {
 			fn := "rt.karsisDiv"
@@ -313,6 +332,8 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		tgt := e.emitExpr(x.Base)
 		if x.AutoDeref {
 			tgt += ".value"
+		} else if tt != nil && tt.Kind == sema.Nullable {
+			tgt = "(" + tgt + ").value"
 		}
 		return tgt + "." + tsIdent(x.Name)
 	case *ir.CompositeLitExpr:
@@ -524,6 +545,9 @@ func (e *emitter) emitExprAs(ex ir.Expr, dst *sema.Type) string {
 	if src.Kind == sema.Pointer && dst.Kind != sema.Pointer && dst.Kind != sema.Void {
 		val, src = "("+val+".value)", src.Elem
 	}
+	if src.Kind == sema.Nullable && dst.Kind != sema.Nullable && dst.Kind != sema.Void {
+		val, src = "("+val+".value)", src.Elem
+	}
 	if (dst.Kind == sema.View && (src.Kind == sema.Array || src.Kind == sema.Vec)) ||
 		(dst.Kind == sema.Nullable && src.Kind != sema.Nullable && src.Kind != sema.UntypedNil) {
 		return emitConversion(val, src, dst)
@@ -664,6 +688,9 @@ func (e *emitter) emitCall(x *ir.CallExpr) string {
 							return fmt.Sprintf("%s(%s, %s)", fn, tgtExpr, argStr)
 						}
 						return fmt.Sprintf("%s(%s)", fn, tgtExpr)
+					}
+					if rt.Kind == sema.Vec || rt.Kind == sema.Slot {
+						return fmt.Sprintf("%s.%s(%s)", tgtExpr, me.Name, argStr)
 					}
 				}
 				return fmt.Sprintf("%s.%s(%s)", e.emitExpr(me.Base), tsIdent(me.Name), argStr)

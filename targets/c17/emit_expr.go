@@ -367,6 +367,9 @@ func (g *generator) wrapNullableIfNeeded(valC string, srcT, dstT *sema.Type) str
 	if dstT != nil && dstT.Kind == sema.Nullable && srcT != nil && srcT.Kind != sema.Nullable && srcT.Kind != sema.UntypedNil {
 		return fmt.Sprintf("((%s){ .value = %s, .valid = 1u })", g.cType(dstT), valC)
 	}
+	if srcT != nil && srcT.Kind == sema.Nullable && dstT != nil && dstT.Kind != sema.Nullable && dstT.Kind != sema.Void {
+		return fmt.Sprintf("((%s).value)", valC)
+	}
 	return valC
 }
 
@@ -806,6 +809,11 @@ func (g *generator) emitUnaryExprC(b *strings.Builder, ex *ir.UnaryExpr, hint *s
 		}
 		return "(&" + operand + ")"
 	}
+	if ot != nil && ot.Kind == sema.Nullable {
+		operand = g.emitOptCheck(b, operand, ot)
+		operand = "((" + operand + ").value)"
+		ot = ot.Elem
+	}
 	if ex.Op == syntax.TILDE {
 		if ot != nil && ot.Kind == sema.Bitset {
 			if ot.Len <= 32 {
@@ -970,10 +978,19 @@ func (g *generator) emitBinaryExprC(b *strings.Builder, ex *ir.BinaryExpr, hint 
 			return fmt.Sprintf("((%s).valid != 0)", r)
 		}
 	}
-	// Narrowed nullable compared against non-NIL value
-	if lt != nil && lt.Kind == sema.Nullable && (ex.Op == syntax.EQ || ex.Op == syntax.NE || ex.Op == syntax.LT || ex.Op == syntax.LE || ex.Op == syntax.GT || ex.Op == syntax.GE) {
+	// Narrowed nullable used in binary operations (non-NIL comparisons, arithmetic, bitwise, etc.)
+	isEqNe := ex.Op == syntax.EQ || ex.Op == syntax.NE
+	lIsNull := lt != nil && lt.Kind == sema.Nullable
+	rIsNull := rt != nil && rt.Kind == sema.Nullable
+	if lIsNull && (!isEqNe || !rIsNull) {
 		l = g.emitOptCheck(b, l, lt)
 		l = "((" + l + ").value)"
+		lt = lt.Elem
+	}
+	if rIsNull && (!isEqNe || !lIsNull) {
+		r = g.emitOptCheck(b, r, rt)
+		r = "((" + r + ").value)"
+		rt = rt.Elem
 	}
 	if ex.Op == syntax.SHL && lt != nil && lt.Kind == sema.Bitset {
 		if lt.Len > 64 || lt.IsSecret || lt.Len < 32 || (lt.Len > 32 && lt.Len < 64) || g.opts.Hardened {
@@ -1335,15 +1352,19 @@ func (g *generator) emitMemberExprC(b *strings.Builder, ex *ir.MemberExpr) strin
 			}
 		}
 	}
-	// Direct zero-overhead AoSoA / cold-array field access: tiledArr[i].field or tiledVec[i].field
+	// Direct zero-overhead AoSoA / cold-array / container field access:
+	// tiledArr[i].field, tiledVec[i].field, tiledSlot[h].field, vec[i].field, slot[h].field
 	if ie, ok := ex.Base.(*ir.IndexExpr); ok {
 		if btt := ie.Target.Type(); btt != nil {
 			bt := btt
 			if bt.Kind == sema.Pointer && bt.Elem != nil {
 				bt = bt.Elem
 			}
-			if bt.Tiled && (bt.Kind == sema.Array || bt.Kind == sema.Vec) {
+			if bt.Tiled && (bt.Kind == sema.Array || bt.Kind == sema.Vec || bt.Kind == sema.Slot) {
 				return g.emitTiledFieldAccess(b, ie, ex.Name)
+			}
+			if (bt.Kind == sema.Vec || bt.Kind == sema.Slot) && bt.Elem != nil && (bt.Elem.Kind == sema.Struct || bt.Elem.Kind == sema.Box) {
+				return g.emitContainerFieldAccess(b, ie, ex.Name)
 			}
 		}
 	}

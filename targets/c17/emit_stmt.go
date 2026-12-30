@@ -1161,8 +1161,8 @@ func (g *generator) emitForRange(b *strings.Builder, s *ir.ForRangeStmt) {
 		if iterT.Tiled {
 			prefix := "KARSIS_" + iterT.Canonical()
 			hTmp := g.nextTmp("SH")
-			g.line(b, "if (!%s.hot[%s >> 3].alive[%s & 7u]) continue;", iterC, idx, idx)
-			g.line(b, "KARSIS_SLOT_HANDLE %s = (KARSIS_SLOT_HANDLE){ (uint32_t)%s, %s.hot[%s >> 3].gen[%s & 7u], %s.instance_id };",
+			g.line(b, "if (!%s.hot[%s >> 3]._karsis_alive[%s & 7u]) continue;", iterC, idx, idx)
+			g.line(b, "KARSIS_SLOT_HANDLE %s = (KARSIS_SLOT_HANDLE){ (uint32_t)%s, %s.hot[%s >> 3]._karsis_gen[%s & 7u], %s.instance_id };",
 				hTmp, idx, iterC, idx, idx, iterC)
 			if s.KeyName != "" && s.KeyName != "_" {
 				g.line(b, "KARSIS_SLOT_HANDLE %s = %s;", mangleVar(s.KeyName), hTmp)
