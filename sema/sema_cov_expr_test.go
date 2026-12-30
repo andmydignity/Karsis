@@ -337,7 +337,7 @@ fn use(view[i32] vi) {
 	_ = view[i64](vi)
 }
 fn main() i32 { return 0 }`,
-			err: "view casts are only permitted between char and ui8",
+			err: "view casts are only permitted between char and u8",
 		},
 	}
 	for _, tc := range cases {
@@ -876,7 +876,7 @@ fn main() i32 {
 	_ = x[0]
 	return 0
 }`,
-			err: "cannot index type int",
+			err: "cannot index type i32",
 		},
 	}
 	for _, tc := range cases {

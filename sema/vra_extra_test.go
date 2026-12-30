@@ -897,7 +897,7 @@ fn main() i32 {
         p = 8
     }
     return 0
-}`, []testkit.Opt{testkit.Karex()}, "tryWith")
+}`, []testkit.Opt{testkit.Karex()}, "try with")
 	})
 
 	t.Run("slot_with_missing_handle_fail", func(t *testing.T) {

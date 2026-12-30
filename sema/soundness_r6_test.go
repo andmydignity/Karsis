@@ -245,7 +245,7 @@ fn main() i32 {
     i32 x = 1
     use(b, &x)
     return 0
-}`, opts, "interface Reader.read expects immut int*")
+}`, opts, "interface Reader.read expects immut i32*")
 
 	// Matching immut pointer method MUST satisfy interface expecting immut i32*.
 	expectR6OK(t, "immut_ptr_impl_accepted", `package main

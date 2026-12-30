@@ -281,7 +281,7 @@ fn main() i32 {
     b.leak()
     return 0
 }`,
-			err: "immut int*",
+			err: "immut i32*",
 		},
 	})
 }
@@ -317,7 +317,7 @@ fn main() i32 {
     _ = s
     return 0
 }`,
-			err: "slot of nullable type int? is prohibited",
+			err: "slot of nullable type i32? is prohibited",
 		},
 	})
 }
@@ -395,7 +395,7 @@ fn main() i32 {
 			src: `package main
 const f32 BIG = 1e40
 fn main() i32 { return 0 }`,
-			err: "float",
+			err: "f32",
 		},
 		{
 			name: "const_mixed_int_float_ok",

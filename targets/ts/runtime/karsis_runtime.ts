@@ -479,6 +479,16 @@ export function karsisCTWipe<T>(dst: KarsisView<T>): void {
   }
 }
 
+export function karsisSliceSplitAt<T>(buf: KarsisView<T>, mid: number): [KarsisView<T>, KarsisView<T>] {
+  if (mid < 0 || mid > buf.len) {
+    karsisFault("slice.splitAt out of bounds");
+  }
+  return [
+    { data: buf.data, offset: buf.offset, len: mid },
+    { data: buf.data, offset: buf.offset + mid, len: buf.len - mid },
+  ];
+}
+
 export function karsisSliceCopy<T>(dst: KarsisView<T>, src: KarsisView<T>): void {
   const n = Math.min(dst.len, src.len);
   if (dst.data === src.data && dst.offset > src.offset) {

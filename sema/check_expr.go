@@ -346,7 +346,7 @@ func (c *Checker) checkConversionExpr(ex *syntax.ConversionExpr, sc *scope, type
 		if se.IsSecret && !de.IsSecret {
 			c.err(ex.Pos, "cannot strip secret qualifier in view cast from %s to %s", src, dst)
 		} else if !sameElem && !charByte {
-			c.err(ex.Pos, "cannot cast %s to %s; view casts are only permitted between char and ui8", src, dst)
+			c.err(ex.Pos, "cannot cast %s to %s; view casts are only permitted between char and u8", src, dst)
 		}
 		dst = WithImmut(dst, src.IsImmut)
 	} else {
@@ -1371,7 +1371,7 @@ func (c *Checker) checkStrBufMethod(ex *syntax.CallExpr, me *syntax.MemberExpr, 
 			}
 			at1 := c.checkExpr(ex.Args[1].Expr, sc, TUI8, typeEnv)
 			if !c.assignableExpr(ex.Args[1].Expr, at1, TUI8) {
-				c.err(ex.Args[1].Expr.GetPos(), "cannot pass %s as ui8 to conv.StrBuf.fmtFloat", at1)
+				c.err(ex.Args[1].Expr.GetPos(), "cannot pass %s as u8 to conv.StrBuf.fmtFloat", at1)
 			}
 			ps := []ParamInfo{{Type: at}, {Type: TUI8}}
 			c.checkArgMoveAndIterLock(ex.Args[0].Expr, at, sc)
@@ -1394,7 +1394,7 @@ func (c *Checker) checkMetalMethod(ex *syntax.CallExpr, me *syntax.MemberExpr, b
 		switch me.Name {
 		case "switchTo":
 			if sc.isInWith() {
-				c.err(ex.Pos, "metal.ThreadPool.switchTo is prohibited inside .with/.tryWith block")
+				c.err(ex.Pos, "metal.ThreadPool.switchTo is prohibited inside .with/.try with block")
 			}
 			return c.checkBuiltinMethodCall(ex, "metal.ThreadPool.switchTo", me.Target, recvImmut, builtinMethodDesc{params: []*Type{TSizeT, TSizeT}, returns: []*Type{TVoid}}, sc, typeEnv), true
 		case "markRunning":
@@ -1643,7 +1643,7 @@ func (c *Checker) checkStdCall(ex *syntax.CallExpr, sf *StdFunc, sc *scope, type
 	c.widenMutableBorrows(stdParams, ex.Args, sc)
 
 	if sf.Pkg == "metal" && (sf.Name == "irqEnable" || sf.Name == "waitForInterrupt" || sf.Name == "switchContext") && sc.isInWith() {
-		c.err(ex.Pos, "metal.%s is prohibited inside .with/.tryWith block", sf.Name)
+		c.err(ex.Pos, "metal.%s is prohibited inside .with/.try with block", sf.Name)
 	}
 	if sf.Pkg == "metal" && (sf.Name == "tlbFlushPage" || sf.Name == "tlbFlushAsid" || sf.Name == "tlbFlushAll" || sf.Name == "pageRootGet" || sf.Name == "pageRootSet" || sf.Name == "pageRootSetAsid" || sf.Name == "mapPage" || sf.Name == "unmapPage") {
 		if mod := GetStdModule("metal"); mod != nil {
@@ -1674,7 +1674,7 @@ func (c *Checker) checkStdCall(ex *syntax.CallExpr, sf *StdFunc, sc *scope, type
 		switch valT.Kind {
 		case I8, I16, I32, I64, UI8, UI16, UI32, UI64, SizeT, Float, Double, Bool:
 		default:
-			c.err(ex.Pos, "io.parseStream[T, N] requires T to be a scalar type (int, i8..i64, ui8..ui64, size_t, float, double, bool), got %s", valT)
+			c.err(ex.Pos, "io.parseStream[T, N] requires T to be a scalar type (i8..i64, u8..u64, usize, f32, f64, bool), got %s", valT)
 			return []*Type{TInvalid}
 		}
 		n := uint64(0)
@@ -1797,6 +1797,14 @@ func init() {
 				}
 			}
 		},
+		"slice.splitAt": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, _ []*Type, _ *scope) {
+			if len(ex.Args) == 2 {
+				bIv, mIv := c.vraEvalSliceLen(ex.Args[0].Expr), c.vraEval(ex.Args[1].Expr).Iv
+				if mIv.Hi == nil || bIv.Lo == nil || mIv.Hi.Cmp(bIv.Lo) > 0 {
+					c.err(ex.Pos, "VRA: slice.splitAt precondition not proved: mid <= buf.len (mid=%s, buf.len=%s)", mIv, bIv)
+				}
+			}
+		},
 		"ct.declassifySlice": checkStdSliceRelReq(0, 1, false, "ct.declassifySlice", "dst", "src", ""),
 		"ct.xorSlice": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, _ []*Type, _ *scope) {
 			if len(ex.Args) >= 2 {
@@ -1887,7 +1895,7 @@ func init() {
 			maxVal := new(big.Int).Quo(new(big.Int).SetUint64(^uint64(0)), unit)
 			if cv := c.evalConst(ex.Args[0].Expr, sc, nil); cv != nil && cv.IntVal != nil {
 				if cv.IntVal.Cmp(maxVal) > 0 {
-					c.err(ex.Pos, "VRA: time.from[%s] value %s overflows ui64 duration (max %s)", unit, cv.IntVal, maxVal)
+					c.err(ex.Pos, "VRA: time.from[%s] value %s overflows u64 duration (max %s)", unit, cv.IntVal, maxVal)
 				}
 			} else if vIv := c.vraEval(ex.Args[0].Expr).Iv; vIv.Hi == nil || vIv.Hi.Cmp(maxVal) > 0 {
 				c.err(ex.Pos, "VRA: time.from[%s] precondition not proved: value <= %s (value=%s)", unit, maxVal, vIv)

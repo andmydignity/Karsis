@@ -999,6 +999,7 @@ var tsStdCalls = map[string]stdSpec{
 	"binary.toBytes": {kind: stdBytesConv, fn: "toBytes"}, "binary.fromBytes": {kind: stdBytesConv, fn: "fromBytes"},
 	// slice
 	"slice.copy": {fn: "rt.karsisSliceCopy"}, "slice.fill": {fn: "rt.karsisSliceFill"},
+	"slice.splitAt": {fn: "rt.karsisSliceSplitAt"},
 	"slice.eq": {fn: "rt.karsisSliceEq"}, "slice.shiftLeft": {fn: "rt.karsisSliceShiftLeft"},
 	"slice.cstrLen": {fn: "rt.karsisSliceCStrLen"}, "slice.find": {fn: "rt.karsisSliceFind"},
 	"slice.startsWith": {fn: "rt.karsisSliceStartsWith"}, "slice.endsWith": {fn: "rt.karsisSliceEndsWith"},

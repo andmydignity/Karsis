@@ -186,7 +186,10 @@ pub fn replayIntoPage(immut view[u8] logBuf, usize logLen, view[u8] pg, immut vi
             if i >= 0 && i < 284 {
                 usize ii = usize(i)
                 if ii < bodyLen && cursor + ii < logBuf.len {
-                    frameCopy[ii] = logBuf[cursor + ii]
+                    usize srcIdx = cursor + ii
+                    if srcIdx < logBuf.len {
+                        frameCopy[ii] = logBuf[srcIdx]
+                    }
                 }
             }
         }
@@ -194,7 +197,10 @@ pub fn replayIntoPage(immut view[u8] logBuf, usize logLen, view[u8] pg, immut vi
             if i >= 0 && i < 256 {
                 usize ii = usize(i)
                 if ii < valLen && cursor + 20 + ii < logBuf.len {
-                    valCopy[ii] = logBuf[cursor + 20 + ii]
+                    usize valIdx = cursor + 20 + ii
+                    if valIdx < logBuf.len {
+                        valCopy[ii] = logBuf[valIdx]
+                    }
                 }
             }
         }
@@ -218,7 +224,9 @@ pub fn replayIntoPage(immut view[u8] logBuf, usize logLen, view[u8] pg, immut vi
             return {appliedCount, goodSeq, WalErr.CORRUPT_OP}
         }
 
-        appliedCount = appliedCount + 1
+        if appliedCount < 512 {
+            appliedCount = appliedCount + 1
+        }
         goodSeq = seq
         if expectedSeq < 4294967295 {
             expectedSeq = expectedSeq + 1

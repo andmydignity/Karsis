@@ -1607,7 +1607,7 @@ func (c *Checker) checkContractPurityAt(pred syntax.Expr, isInvariant, isTopLeve
 		case *syntax.IdentExpr:
 			if !isInvariant {
 				if tt := c.prog.ExprTypes[ex]; tt != nil && tt.Kind == Pointer {
-					c.err(ex.Pos, "bare pointer %s is prohibited inside require:/ensure: contracts", tt)
+					c.err(ex.Pos, "bare pointer %s is prohibited inside require/ensure contracts", tt)
 					return false
 				}
 			}
@@ -1622,11 +1622,11 @@ func (c *Checker) checkContractPurityAt(pred syntax.Expr, isInvariant, isTopLeve
 			return false
 		case *syntax.MemberExpr:
 			if _, isThis := ex.Target.(*syntax.ThisExpr); isThis && !isInvariant {
-				c.err(ex.Pos, "this.%s is prohibited inside require:/ensure: contracts", ex.Name)
+				c.err(ex.Pos, "this.%s is prohibited inside require/ensure contracts", ex.Name)
 			}
 			tt := c.prog.ExprTypes[ex.Target]
 			if !isInvariant && tt != nil && tt.Kind == Pointer && (ex.Name != "len" || tt.Elem == nil || tt.Elem.Kind != Array) {
-				c.err(ex.Pos, "dereferencing pointer %s.%s is prohibited inside require:/ensure: contracts", tt, ex.Name)
+				c.err(ex.Pos, "dereferencing pointer %s.%s is prohibited inside require/ensure contracts", tt, ex.Name)
 				return false
 			}
 			if ex.Name == "len" && tt != nil && (tt.Kind == View || tt.Kind == Array || (tt.Kind == Pointer && tt.Elem != nil && tt.Elem.Kind == Array)) {

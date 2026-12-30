@@ -714,7 +714,7 @@ func formatContracts(constReqs []syntax.ConstRequireDecl, contracts []syntax.Con
 		for i, cl := range cr.Clauses {
 			parts[i] = formatExpr(cl)
 		}
-		lines = append(lines, "- **const require:** `"+strings.Join(parts, ", ")+"`")
+		lines = append(lines, "- **const require** `"+strings.Join(parts, ", ")+"`")
 	}
 	for _, cc := range contracts {
 		if len(cc.Clauses) == 0 {
@@ -824,7 +824,7 @@ func formatStdFuncSig(prefix, name string, sf *sema.StdFunc) sigInfo {
 		docLines = append(docLines, "- *Hosted (Level 2)*")
 	}
 	for _, r := range sf.Requires {
-		docLines = append(docLines, "- **require:** `"+r+"`")
+		docLines = append(docLines, "- **require** `"+r+"`")
 	}
 	fullName := name
 	if prefix != "" {
@@ -1555,18 +1555,18 @@ var builtinSizedBufMethods = map[string][]struct {
 	name, detail, doc string
 }{
 	"conv.StrBuf": {
-		{"len", "fn len() usize immut", "- **ensure:** `res <= N`"},
+		{"len", "fn len() usize immut", "- **ensure** `res <= N`"},
 		{"err", "fn err() conv.Err immut", ""},
 		{"raw", "fn raw() [N]char immut", "Backing buffer (no NUL terminator; slice to `b.len()`)"},
 		{"reset", "fn reset()", "Resets `len = 0` and `err = OK`"},
 		{"str", "fn str(immut view[char] s)", "Appends bytes; sticky `Err.BUFFER_TOO_SMALL` on overflow"},
 		{"ch", "fn ch(char c)", "Appends one character; sticky `Err.BUFFER_TOO_SMALL` on overflow"},
 		{"fmt", "fn fmt[type T](T v)", "Appends formatted integer or bool"},
-		{"fmtRadix", "fn fmtRadix(u64 v, u8 base)", "- **require:** `2 <= base <= 36`"},
-		{"fmtFloat", "fn fmtFloat[type T](T v, u8 precision)", "- *Hosted (Level 2)*\n- **require:** `precision <= 9` (f32) or `<= 17` (f64)"},
+		{"fmtRadix", "fn fmtRadix(u64 v, u8 base)", "- **require** `2 <= base <= 36`"},
+		{"fmtFloat", "fn fmtFloat[type T](T v, u8 precision)", "- *Hosted (Level 2)*\n- **require** `precision <= 9` (f32) or `<= 17` (f64)"},
 	},
 	"io.Chunk": {
-		{"len", "fn len() usize immut", "- **ensure:** `res <= N`"},
+		{"len", "fn len() usize immut", "- **ensure** `res <= N`"},
 		{"err", "fn err() io.Err immut", ""},
 		{"raw", "fn raw() [N]u8 immut", "Backing buffer; slice to `chunk.len()`"},
 	},
@@ -1761,7 +1761,7 @@ func formatInterval(iv *sema.Interval) string {
 		return ""
 	}
 	if iv.Lo != nil && iv.Hi != nil && iv.Lo.Cmp(iv.Hi) == 0 {
-		return fmt.Sprintf("ensure: == %s", iv.Lo.String())
+		return fmt.Sprintf("ensure == %s", iv.Lo.String())
 	}
 	loStr := "-∞"
 	if iv.Lo != nil {
@@ -1771,7 +1771,7 @@ func formatInterval(iv *sema.Interval) string {
 	if iv.Hi != nil {
 		hiStr = iv.Hi.String()
 	}
-	return fmt.Sprintf("ensure: [%s, %s]", loStr, hiStr)
+	return fmt.Sprintf("ensure [%s, %s]", loStr, hiStr)
 }
 
 func (s *server) handleInlayHints(uri string) []lspInlayHint {

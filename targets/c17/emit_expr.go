@@ -250,6 +250,20 @@ func (g *generator) emitMultiCall(b *strings.Builder, call *ir.CallExpr, outPtrs
 				tmp, xC, tmp, tmp, tmp, tmp, outPtrs[0], outPtrs[1], outPtrs[0], tmp, outPtrs[1])
 			return
 		}
+		if pkg == "slice" && name == "splitAt" {
+			bufC := g.emitExprC(b, call.Args[0], nil)
+			midC := g.emitExprC(b, call.Args[1], sema.TSizeT)
+			tb := g.nextTmp("SPB")
+			tm := g.nextTmp("SPM")
+			vType := g.cType(call.Args[0].Type())
+			g.line(b, "{ %s %s = %s; size_t %s = (size_t)(%s);", vType, tb, bufC, tm, midC)
+			if g.opts.Hardened {
+				g.line(b, "  if (KARSIS_UNLIKELY(%s > %s.len)) KARSIS_FAULT_UNWIND();", tm, tb)
+			}
+			g.line(b, "  (%s)->data = %s.data; (%s)->len = %s;", outPtrs[0], tb, outPtrs[0], tm)
+			g.line(b, "  (%s)->data = (%s.data != NULL && %s < %s.len) ? (%s.data + %s) : %s.data; (%s)->len = %s.len - %s; }", outPtrs[1], tb, tm, tb, tb, tm, tb, outPtrs[1], tb, tm)
+			return
+		}
 		if pkg == "math" && (name == "checkedAdd" || name == "checkedSub" || name == "checkedMul") {
 			op := "add"
 			if name == "checkedSub" {

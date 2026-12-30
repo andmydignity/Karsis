@@ -206,7 +206,7 @@ func TestFormattingHelpers(t *testing.T) {
 	if got := formatReturns([]sema.ReturnInfo{
 		{Name: "a", Type: &sema.Type{Kind: sema.I32, Name: "i32"}},
 		{Type: &sema.Type{Kind: sema.Bool, Name: "bool"}},
-	}); got != "(int a, bool)" {
+	}); got != "(i32 a, bool)" {
 		t.Fatalf("formatReturns multi = %q", got)
 	}
 
@@ -223,7 +223,7 @@ func TestFormattingHelpers(t *testing.T) {
 		},
 		nil,
 	)
-	if !strings.Contains(doc, "const require:") || !strings.Contains(doc, "require:") || !strings.Contains(doc, "ensure:") {
+	if !strings.Contains(doc, "const require") || !strings.Contains(doc, "require:") || !strings.Contains(doc, "ensure:") {
 		t.Fatalf("unexpected formatContracts: %q", doc)
 	}
 
@@ -266,7 +266,7 @@ func TestFormattingHelpers(t *testing.T) {
 		HostedOnly: true,
 		Requires:   []string{"x > 0"},
 	})
-	if !strings.Contains(stdSig.label, "(any, int) m.f(any) immut") || !strings.Contains(stdSig.doc, "Hosted") {
+	if !strings.Contains(stdSig.label, "(any, i32) m.f(any) immut") || !strings.Contains(stdSig.doc, "Hosted") {
 		t.Fatalf("unexpected formatStdFuncSig: %+v", stdSig)
 	}
 

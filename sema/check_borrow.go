@@ -615,7 +615,9 @@ func (c *Checker) checkBorrowFreeze(pos syntax.Pos, ref borrowRef, isMutAccess b
 			if active.holder == ref.root {
 				continue
 			}
-			if !c.borrowsOverlapWith(active, ref, false) {
+			// Whole-root + immut/mutable borrow-freeze (Clause 8.1):
+			// any live borrow of ref.root freezes the entire root regardless of field/sub-slice path.
+			if active.root != ref.root {
 				continue
 			}
 			if active.isMut && (isMutAccess || isRead) {

@@ -175,7 +175,9 @@ fn f(i32 a, i32 b) {
 }
 fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
 
-	expectR4OK(t, "mutate_index_after_borrow_disjoint_elem", `package main
+	// Karsis 0.6 uses whole-root + immut/mutable borrow-freeze (Clause 8.1):
+	// borrowing arr[i][0:4] mutably freezes all of arr until p exits scope.
+	expectR4Err(t, "mutate_index_after_borrow_disjoint_elem", `package main
 fn f() {
     [4][4]i32 arr = [4][4]i32{}
     i32 i = 0
@@ -184,7 +186,7 @@ fn f() {
     arr[i][0] = 99
     _ = p
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
 
 	// Direct check that extractBorrowRef snapshots index intervals and
 	// indexSegsDisjointWith ignores current c.vraState when useCurrentVRA=false.

@@ -583,8 +583,40 @@ func (c *Checker) checkVarDecl(pos syntax.Pos, names []string, explicitType synt
 					}
 				}
 			}
+			if t.Kind == Array {
+				lv := new(big.Int).SetUint64(t.Len)
+				c.vraState.SetVar(name+".len", VarState{Iv: ConstInterval(lv), Cong: ConstCong(lv)})
+			} else if t.Kind == View {
+				c.seedViewLen(name, init)
+			}
+			continue
 		} else {
 			c.vraState.SetVar(name, NewVarState(t))
+			if call, ok := init.(*syntax.CallExpr); ok && len(call.Args) >= 2 {
+				if ct := c.prog.CallTargets[call]; ct != nil && ct.Kind == CallStdFunc && ct.StdFunc != nil && ct.StdFunc.Pkg == "slice" && ct.StdFunc.Name == "splitAt" {
+					if ref, ok := c.extractBorrowRef(call.Args[0].Expr, sc); ok && ref.root != name && sc.lookup(ref.root) != nil {
+						ref.holder = name
+						ref.isMut = !isImmut && !t.IsImmut
+						ref.pos = pos
+						if i == 0 {
+							c.checkBorrowFreeze(pos, ref, ref.isMut, true, sc)
+						}
+						sc.borrows = append(sc.borrows, ref)
+					}
+					bufLenIv := c.vraEvalSliceLen(call.Args[0].Expr)
+					midIv := c.vraEval(call.Args[1].Expr).Iv
+					if i == 0 {
+						c.vraState.SetVar(name+".len", VarState{Iv: midIv, Cong: TopCong()})
+					} else if i == 1 && bufLenIv.Lo != nil && midIv.Hi != nil && bufLenIv.Hi != nil && midIv.Lo != nil {
+						rightIv := Interval{Lo: new(big.Int).Sub(bufLenIv.Lo, midIv.Hi), Hi: new(big.Int).Sub(bufLenIv.Hi, midIv.Lo)}
+						if rightIv.Lo.Sign() < 0 {
+							rightIv.Lo = big.NewInt(0)
+						}
+						c.vraState.SetVar(name+".len", VarState{Iv: rightIv, Cong: TopCong()})
+					}
+					continue
+				}
+			}
 		}
 		if t.Kind == Array {
 			lv := new(big.Int).SetUint64(t.Len)
@@ -665,7 +697,7 @@ func (c *Checker) checkAssignStmt(s *syntax.AssignStmt, sc *scope, typeEnv map[s
 							escapes = true
 						}
 						if escapes {
-							c.err(s.Pos, "with/tryWith element pointer %q cannot escape its guard scope", srcName)
+							c.err(s.Pos, "with/try with element pointer %q cannot escape its guard scope", srcName)
 						}
 					}
 				}
@@ -1466,7 +1498,7 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 				}
 				if containsPtrOrViewType(hint) || containsPtrOrViewType(t) {
 					if srcName, noEsc := isNoEscapePtrExpr(v, sc); noEsc {
-						c.err(v.GetPos(), "with/tryWith element pointer %q cannot escape its guard scope", srcName)
+						c.err(v.GetPos(), "with/try with element pointer %q cannot escape its guard scope", srcName)
 					}
 				}
 			}
@@ -1887,7 +1919,7 @@ func (c *Checker) checkWithLike(pos syntax.Pos, receiver, handle syntax.Expr, va
 	var elemT *Type
 	if rt.Kind == Slot {
 		if isTry {
-			c.err(pos, "tryWith is prohibited on slot[T]; use 'with' for slot handles")
+			c.err(pos, "try with is prohibited on slot[T]; use 'with' for slot handles")
 		} else if handle == nil {
 			c.err(pos, "with statement on slot[T] requires a slotHandle argument")
 		} else {

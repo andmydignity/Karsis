@@ -393,17 +393,6 @@ func (p *Parser) parseIfStmt() *IfStmt {
 	return &IfStmt{Pos: pos, Cond: cond, Then: thenBlk, Else: elseStmt}
 }
 
-func (p *Parser) parseCaseStmts() []Stmt {
-	var stmts []Stmt
-	for p.cur().Kind != CASE && p.cur().Kind != DEFAULT && p.cur().Kind != RBRACE && p.cur().Kind != EOF {
-		if s := p.parseStmt(); s != nil {
-			stmts = append(stmts, s)
-		}
-		p.skipSemis()
-	}
-	return stmts
-}
-
 func (p *Parser) parseSwitchStmt() *SwitchStmt {
 	pos := p.expect(SWITCH).Pos
 	tag := p.parseHeaderExpr(p.parseExpr)
@@ -613,7 +602,7 @@ func (p *Parser) parseDeferStmt() *DeferStmt {
 		body = p.parseSimpleExprOrAssign()
 		switch body.(type) {
 		case *WithStmt, *TryWithStmt:
-			p.err(pos, "defer statement cannot wrap .with or .tryWith")
+			p.err(pos, "defer statement cannot wrap .with or .try with")
 		}
 		p.expectSemi()
 	}

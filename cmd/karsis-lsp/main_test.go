@@ -43,7 +43,7 @@ fn main() i32 {
 	if h == nil {
 		t.Fatal("expected hover on clampAdd")
 	}
-	for _, want := range []string{"(int res) clampAdd(int a, int b)", "require:", "a >= 0", "ensure:", "res >= 0"} {
+	for _, want := range []string{"(i32 res) clampAdd(i32 a, i32 b)", "require:", "a >= 0", "ensure:", "res >= 0"} {
 		if !strings.Contains(h.Contents.Value, want) {
 			t.Fatalf("hover missing %q:\n%s", want, h.Contents.Value)
 		}
@@ -77,7 +77,7 @@ fn main() i32 {
 	for _, it := range items {
 		if it.Label == "clampAdd" {
 			found = true
-			if !strings.Contains(it.Detail, "(int res) clampAdd(int a, int b)") {
+			if !strings.Contains(it.Detail, "(i32 res) clampAdd(i32 a, i32 b)") {
 				t.Fatalf("unexpected completion detail: %q", it.Detail)
 			}
 			if it.Documentation == nil || !strings.Contains(it.Documentation.Value, "require:") {
@@ -595,7 +595,7 @@ fn main() i32 { return 0 }
 	}
 	foundAlwaysPos := false
 	for _, h := range hints {
-		if h.Position.Line == 2 && strings.Contains(h.Label, "ensure:") {
+		if h.Position.Line == 2 && strings.Contains(h.Label, "ensure ") {
 			foundAlwaysPos = true
 		}
 		if h.Position.Line == 7 {
