@@ -77,8 +77,8 @@ jobs:
           go build -o karsis ./cmd/karsis
           RES=$(clang -print-resource-dir)/include
           cat <<'EOF' > /tmp/metal_smoke.krs
-          import "metal"
-          int main() {
+          import std/metal
+          fn main() i32 {
               metal.fence(metal.BarrierKind.FULL)
               bool saved = metal.irqSave()
               metal.irqDisable()
@@ -86,7 +86,7 @@ jobs:
               _ = metal.cpuId()
               _ = metal.hwCpuId()
               metal.tlbFlushAll()
-              metal.tlbFlushAsid(ui16(1))
+              metal.tlbFlushAsid(u16(1))
               metal.irqRestore(saved)
               return 0
           }
