@@ -517,10 +517,10 @@ func TestFormatExprNewCases(t *testing.T) {
 			name: "ConversionExpr secret typed",
 			expr: &syntax.ConversionExpr{
 				IsSecret: true,
-				Type:     &syntax.NamedType{Name: "ui8"},
+				Type:     &syntax.NamedType{Name: "u8"},
 				Expr:     &syntax.IdentExpr{Name: "x"},
 			},
-			want: "secret ui8(x)",
+			want: "secret u8(x)",
 		},
 		{
 			name: "TryExpr",

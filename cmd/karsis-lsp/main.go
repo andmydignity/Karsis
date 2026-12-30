@@ -1644,7 +1644,7 @@ func isLikelyTypeName(cand string) bool {
 	switch cand {
 	case "if", "else", "for", "loop", "switch", "case", "default", "break", "continue",
 		"return", "defer", "with", "try", "require", "ensure", "const", "immut",
-		"var", "let", "import", "package", "struct", "box", "enum", "interface",
+		"fn", "import", "package", "struct", "box", "enum", "interface",
 		"type", "pub", "service", "producer", "declassify", "sizeof",
 		"alignof", "true", "false", "nil":
 		return false
@@ -1662,8 +1662,7 @@ func resolveVarType(text string, pos lspPosition, varName string, prog *sema.Che
 	if varName == "this" {
 		for i := limit; i >= 0; i-- {
 			line := strings.TrimSpace(lines[i])
-			line = strings.TrimPrefix(line, "public ")
-			line = strings.TrimPrefix(line, "private ")
+			line = strings.TrimPrefix(line, "pub ")
 			if strings.HasPrefix(line, "struct ") || strings.HasPrefix(line, "box ") {
 				fields := strings.Fields(line)
 				if len(fields) >= 2 {
