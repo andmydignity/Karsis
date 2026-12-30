@@ -58,7 +58,27 @@ func TestR5HashPackageSkipsStageAndBakDirs(t *testing.T) {
 		t.Fatalf("expected 1 lock entry, got %d", len(entries))
 	}
 
-	// Add .karsis-stage- and .karsis-bak- directories containing .krs files; hash must remain unchanged.
+	// Sibling .karsis-stage- and .karsis-bak- dirs in filepath.Dir(pkgDir) (where GetPackage creates them)
+	// must be ignored by VerifyLockfile.
+	sibStageDir := filepath.Join(filepath.Dir(pkgDir), ".karsis-stage-sib")
+	sibBakDir := filepath.Join(filepath.Dir(pkgDir), ".karsis-bak-sib")
+	if err := os.MkdirAll(sibStageDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(sibBakDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sibStageDir, "tmp.krs"), []byte("package mod\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sibBakDir, "old.krs"), []byte("package mod\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := compiler.VerifyLockfile(projDir, map[string]string{"example.com/mod": "v1.0.0"}); err != nil {
+		t.Fatalf("VerifyLockfile failed with sibling stage/bak dirs present: %v", err)
+	}
+
+	// .karsis-stage- and .karsis-bak- dirs INSIDE a locked module must NOT be skipped.
 	stageDir := filepath.Join(pkgDir, ".karsis-stage-123")
 	bakDir := filepath.Join(pkgDir, ".karsis-bak-456")
 	if err := os.MkdirAll(stageDir, 0o755); err != nil {
@@ -74,8 +94,8 @@ func TestR5HashPackageSkipsStageAndBakDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := compiler.VerifyLockfile(projDir, map[string]string{"example.com/mod": "v1.0.0"}); err != nil {
-		t.Fatalf("VerifyLockfile failed with stage/bak dirs present: %v", err)
+	if err := compiler.VerifyLockfile(projDir, map[string]string{"example.com/mod": "v1.0.0"}); err == nil {
+		t.Fatalf("expected VerifyLockfile to fail when stage/bak dirs with .krs files are added inside locked module")
 	}
 }
 
@@ -134,17 +154,21 @@ func TestR5GetPackageDropsStaleLockVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := compiler.GetPackage(projDir, "example.com/pkg@v1.0.0", compiler.GetOptions{
+	_, err := compiler.GetPackage(projDir, "example.com/pkg@v1.0.0", compiler.GetOptions{
 		RepoURL: "file://" + srcDir,
-	}); err != nil {
-		t.Fatalf("GetPackage failed: %v", err)
+	})
+	if err == nil {
+		t.Fatalf("expected GetPackage to reject drifted karsis.mod vs karsis.lock entry")
+	}
+	if !strings.Contains(err.Error(), "does not match karsis.mod require") {
+		t.Fatalf("expected version mismatch error, got: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(projDir, "karsis.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "stale.example/pkg") {
-		t.Fatalf("expected mismatched lock entry stale.example/pkg to be dropped, got:\n%s", string(data))
+	if !strings.Contains(string(data), "stale.example/pkg v1.0.0") {
+		t.Fatalf("expected karsis.lock to be preserved on error, got:\n%s", string(data))
 	}
 }
 

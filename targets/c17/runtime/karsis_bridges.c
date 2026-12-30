@@ -57,7 +57,11 @@ int32_t karsis_errno_to_io(int e) {
     case ECONNRESET: return 12; /* CONN_RESET */
     case EPIPE: return 13;   /* BROKEN_PIPE */
     case ETIMEDOUT:
-    case EAGAIN: return 14;  /* TIMED_OUT */
+    case EAGAIN:
+#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
+    case EWOULDBLOCK:
+#endif
+        return 14;  /* TIMED_OUT */
     case EINVAL: return 20;  /* INVALID_ARG */
     default: return 21;      /* IO_FAIL */
     }
@@ -234,6 +238,7 @@ void karsis_fd_release_stream(uint64_t handle, uint64_t orig_epoch, int close_fd
         KARSIS_FD_SLOT *s = &KARSIS_FD_TABLE[idx];
         if (s->alive && s->gen == gen) {
             if (close_fd) {
+                s->busy = 1;
                 while (s->in_flight > 0) {
                     pthread_cond_wait(&KARSIS_FD_COND, &KARSIS_FD_MTX);
                     if (!s->alive || s->gen != gen) {
@@ -241,6 +246,7 @@ void karsis_fd_release_stream(uint64_t handle, uint64_t orig_epoch, int close_fd
                         return;
                     }
                 }
+                s->busy = 0;
                 s->read_busy = 0;
                 fd_to_close = s->fd;
                 s->alive = 0;
@@ -428,17 +434,22 @@ int32_t KARSIS_STD_fs_file_flush(KARSIS_FS_FILE *f) {
 int32_t KARSIS_STD_fs_file_close(KARSIS_FS_FILE *f) {
     int32_t err = 0;
     uint64_t h = f->handle;
+    uint32_t idx = karsis_handle_idx(h);
+    uint32_t gen = karsis_handle_gen(h);
     pthread_mutex_lock(&KARSIS_FD_MTX);
     KARSIS_FD_SLOT *s = karsis_fd_get(h, &err);
     if (!s) { pthread_mutex_unlock(&KARSIS_FD_MTX); return err; }
     if (s->is_dir) { pthread_mutex_unlock(&KARSIS_FD_MTX); return KARSIS_IO_ERR_IS_DIR; }
+    s->busy = 1;
     while (s->in_flight > 0) {
         pthread_cond_wait(&KARSIS_FD_COND, &KARSIS_FD_MTX);
-        s = karsis_fd_get(h, &err);
-        if (!s) { pthread_mutex_unlock(&KARSIS_FD_MTX); return err; }
+        s = &KARSIS_FD_TABLE[idx];
+        if (!s->alive || s->gen != gen) { pthread_mutex_unlock(&KARSIS_FD_MTX); return 15; } /* CLOSED */
     }
     int fd = s->fd;
+    s->busy = 0;
     s->alive = 0; s->fd = -1; if (s->gen < UINT32_MAX) s->gen++;
+    pthread_cond_broadcast(&KARSIS_FD_COND);
     pthread_mutex_unlock(&KARSIS_FD_MTX);
     if (fd >= 0) close(fd);
     return KARSIS_IO_ERR_OK;
@@ -690,10 +701,9 @@ void KARSIS_STD_net_tcpConnect(KARSIS_OPT_TCP_CONN *out_c, int32_t *out_err, KAR
     if (has_timeout || in_prod) {
         int fl = fcntl(fd, F_GETFL, 0);
         if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
-        int rc;
-        do { rc = connect(fd, (struct sockaddr *)&ss, sl); } while (rc != 0 && errno == EINTR);
+        int rc = connect(fd, (struct sockaddr *)&ss, sl);
         if (rc != 0) {
-            if (errno != EINPROGRESS) {
+            if (errno != EINPROGRESS && errno != EINTR) {
                 int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
             }
             int to_ms = INT_MAX;
@@ -707,16 +717,71 @@ void KARSIS_STD_net_tcpConnect(KARSIS_OPT_TCP_CONN *out_c, int32_t *out_err, KAR
                 pfds[0].fd = fd; pfds[0].events = POLLOUT; pfds[0].revents = 0;
                 pfds[1].fd = KARSIS_ACTIVE_ENV->cancel_fd; pfds[1].events = POLLIN; pfds[1].revents = 0;
                 int remaining = to_ms;
+                struct timespec deadline;
+                int use_deadline = (has_timeout && to_ms >= 0 && clock_gettime(CLOCK_MONOTONIC, &deadline) == 0);
+                if (use_deadline) {
+                    deadline.tv_sec += (time_t)(to_ms / 1000);
+                    deadline.tv_nsec += (long)(to_ms % 1000) * 1000000L;
+                    if (deadline.tv_nsec >= 1000000000L) {
+                        deadline.tv_sec++;
+                        deadline.tv_nsec -= 1000000000L;
+                    }
+                }
                 for (;;) {
                     int slice = (has_timeout && remaining < 50) ? remaining : 50;
                     int pr = poll(pfds, 2, slice);
                     if (pr < 0) {
-                        if (errno == EINTR) continue;
+                        if (errno == EINTR) {
+                            if (use_deadline) {
+                                struct timespec now;
+                                if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+                                    int64_t sec = (int64_t)deadline.tv_sec - (int64_t)now.tv_sec;
+                                    int64_t nsec = (int64_t)deadline.tv_nsec - (int64_t)now.tv_nsec;
+                                    if (nsec < 0) {
+                                        sec--;
+                                        nsec += 1000000000LL;
+                                    }
+                                    if (sec < 0 || (sec == 0 && nsec <= 0)) {
+                                        close(fd); *out_err = 14; return; /* TIMED_OUT */
+                                    }
+                                    if (sec >= (int64_t)INT_MAX / 1000 + 1) {
+                                        remaining = INT_MAX;
+                                    } else {
+                                        int64_t diff_ms = sec * 1000LL + (nsec + 999999LL) / 1000000LL;
+                                        remaining = (diff_ms > (int64_t)INT_MAX) ? INT_MAX : (int)diff_ms;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
                         int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
                     }
                     if (pr == 0) {
                         if (has_timeout) {
-                            remaining -= slice;
+                            if (use_deadline) {
+                                struct timespec now;
+                                if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+                                    int64_t sec = (int64_t)deadline.tv_sec - (int64_t)now.tv_sec;
+                                    int64_t nsec = (int64_t)deadline.tv_nsec - (int64_t)now.tv_nsec;
+                                    if (nsec < 0) {
+                                        sec--;
+                                        nsec += 1000000000LL;
+                                    }
+                                    if (sec < 0 || (sec == 0 && nsec <= 0)) {
+                                        close(fd); *out_err = 14; return; /* TIMED_OUT */
+                                    }
+                                    if (sec >= (int64_t)INT_MAX / 1000 + 1) {
+                                        remaining = INT_MAX;
+                                    } else {
+                                        int64_t diff_ms = sec * 1000LL + (nsec + 999999LL) / 1000000LL;
+                                        remaining = (diff_ms > (int64_t)INT_MAX) ? INT_MAX : (int)diff_ms;
+                                    }
+                                } else {
+                                    remaining -= slice;
+                                }
+                            } else {
+                                remaining -= slice;
+                            }
                             if (remaining <= 0) { close(fd); *out_err = 14; return; } /* TIMED_OUT */
                         }
                         continue;
@@ -729,10 +794,43 @@ void KARSIS_STD_net_tcpConnect(KARSIS_OPT_TCP_CONN *out_c, int32_t *out_err, KAR
                 pfd.fd = fd;
                 pfd.events = POLLOUT;
                 pfd.revents = 0;
+                int rem_ms = to_ms;
+                struct timespec deadline;
+                int use_deadline = (to_ms >= 0 && clock_gettime(CLOCK_MONOTONIC, &deadline) == 0);
+                if (use_deadline) {
+                    deadline.tv_sec += (time_t)(to_ms / 1000);
+                    deadline.tv_nsec += (long)(to_ms % 1000) * 1000000L;
+                    if (deadline.tv_nsec >= 1000000000L) {
+                        deadline.tv_sec++;
+                        deadline.tv_nsec -= 1000000000L;
+                    }
+                }
                 int pr;
-                do {
-                    pr = poll(&pfd, 1, to_ms);
-                } while (pr < 0 && errno == EINTR);
+                for (;;) {
+                    pr = poll(&pfd, 1, rem_ms);
+                    if (pr >= 0 || errno != EINTR) break;
+                    if (use_deadline) {
+                        struct timespec now;
+                        if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+                            int64_t sec = (int64_t)deadline.tv_sec - (int64_t)now.tv_sec;
+                            int64_t nsec = (int64_t)deadline.tv_nsec - (int64_t)now.tv_nsec;
+                            if (nsec < 0) {
+                                sec--;
+                                nsec += 1000000000LL;
+                            }
+                            if (sec < 0 || (sec == 0 && nsec <= 0)) {
+                                pr = 0;
+                                break;
+                            }
+                            if (sec >= (int64_t)INT_MAX / 1000 + 1) {
+                                rem_ms = INT_MAX;
+                            } else {
+                                int64_t diff_ms = sec * 1000LL + (nsec + 999999LL) / 1000000LL;
+                                rem_ms = (diff_ms > (int64_t)INT_MAX) ? INT_MAX : (int)diff_ms;
+                            }
+                        }
+                    }
+                }
                 if (pr == 0) { close(fd); *out_err = 14; return; } /* TIMED_OUT */
                 if (pr < 0) { int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return; }
             }
@@ -745,10 +843,30 @@ void KARSIS_STD_net_tcpConnect(KARSIS_OPT_TCP_CONN *out_c, int32_t *out_err, KAR
         }
         if (fl >= 0) fcntl(fd, F_SETFL, fl);
     } else {
-        int rc;
-        do { rc = connect(fd, (struct sockaddr *)&ss, sl); } while (rc != 0 && errno == EINTR);
+        int rc = connect(fd, (struct sockaddr *)&ss, sl);
         if (rc != 0) {
-            int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
+            if (errno != EINTR) {
+                int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
+            }
+            struct pollfd pfd;
+            pfd.fd = fd;
+            pfd.events = POLLOUT;
+            pfd.revents = 0;
+            int pr;
+            do {
+                pr = poll(&pfd, 1, -1);
+            } while (pr < 0 && errno == EINTR);
+            if (pr < 0) {
+                int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
+            }
+            int so_err = 0;
+            socklen_t so_len = sizeof(so_err);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &so_len) != 0) {
+                int e = errno; close(fd); *out_err = karsis_errno_to_io(e); return;
+            }
+            if (so_err != 0) {
+                close(fd); *out_err = karsis_errno_to_io(so_err); return;
+            }
         }
     }
     uint64_t h = 0;
@@ -777,7 +895,11 @@ void KARSIS_STD_net_ln_accept(KARSIS_OPT_TCP_CONN *out_c, KARSIS_NET_SOCKADDR *o
         }
         for (;;) {
             sl = sizeof(ss);
+#if defined(__linux__) && defined(SOCK_CLOEXEC) && defined(_GNU_SOURCE)
+            cfd = accept4(fd, (struct sockaddr *)&ss, &sl, SOCK_CLOEXEC);
+#else
             cfd = accept(fd, (struct sockaddr *)&ss, &sl);
+#endif
             if (cfd >= 0) break;
             if (errno == EINTR) continue;
             if (errno != EAGAIN && errno != EWOULDBLOCK) break;
@@ -793,7 +915,11 @@ void KARSIS_STD_net_ln_accept(KARSIS_OPT_TCP_CONN *out_c, KARSIS_NET_SOCKADDR *o
     } else {
         for (;;) {
             sl = sizeof(ss);
+#if defined(__linux__) && defined(SOCK_CLOEXEC) && defined(_GNU_SOURCE)
+            cfd = accept4(fd, (struct sockaddr *)&ss, &sl, SOCK_CLOEXEC);
+#else
             cfd = accept(fd, (struct sockaddr *)&ss, &sl);
+#endif
             if (cfd >= 0) break;
             if (errno == EINTR) continue;
             if (errno != EAGAIN && errno != EWOULDBLOCK) break;
@@ -811,7 +937,9 @@ void KARSIS_STD_net_ln_accept(KARSIS_OPT_TCP_CONN *out_c, KARSIS_NET_SOCKADDR *o
     }
     karsis_fd_release(lh);
     if (cfd < 0) { *out_err = karsis_errno_to_io(e); return; }
+#if !(defined(__linux__) && defined(SOCK_CLOEXEC))
     fcntl(cfd, F_SETFD, FD_CLOEXEC);
+#endif
 #if defined(SO_NOSIGPIPE)
     { int karsis_nosig = 1; setsockopt(cfd, SOL_SOCKET, SO_NOSIGPIPE, &karsis_nosig, sizeof(karsis_nosig)); }
 #endif
@@ -950,24 +1078,53 @@ void KARSIS_STD_net_udp_recvFrom(size_t *out_n, KARSIS_NET_SOCKADDR *out_peer, i
     }
     uint8_t karsis_empty = 0;
     void *karsis_buf = (buf.len > 0) ? (void *)buf.data : (void *)&karsis_empty;
+#if defined(__linux__) && defined(MSG_TRUNC)
     ssize_t r;
     do {
-#if defined(__linux__) && defined(MSG_TRUNC)
         r = recvfrom(fd, karsis_buf, buf.len, MSG_TRUNC, (struct sockaddr *)&ss, &slen);
-#else
-        r = recvfrom(fd, karsis_buf, buf.len, 0, (struct sockaddr *)&ss, &slen);
-#endif
     } while (r < 0 && errno == EINTR);
     int e = errno;
     karsis_fd_release(h);
     if (r < 0) { *out_err = karsis_errno_to_io(e); return; }
-#if defined(__linux__) && defined(MSG_TRUNC)
     if ((size_t)r > buf.len) {
         *out_n = buf.len;
         *out_peer = karsis_read_sockaddr(&ss);
         *out_err = KARSIS_IO_ERR_BUFFER_TOO_SMALL;
         return;
     }
+#elif defined(MSG_TRUNC)
+    struct iovec iov;
+    iov.iov_base = karsis_buf;
+    iov.iov_len = buf.len;
+    struct msghdr msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.msg_name = &ss;
+    msg.msg_namelen = slen;
+    msg.msg_iov = &iov;
+    msg.msg_iovlen = 1;
+    ssize_t r;
+    do {
+        msg.msg_namelen = sizeof(ss);
+        msg.msg_flags = 0;
+        r = recvmsg(fd, &msg, 0);
+    } while (r < 0 && errno == EINTR);
+    int e = errno;
+    karsis_fd_release(h);
+    if (r < 0) { *out_err = karsis_errno_to_io(e); return; }
+    if (msg.msg_flags & MSG_TRUNC) {
+        *out_n = buf.len;
+        *out_peer = karsis_read_sockaddr(&ss);
+        *out_err = KARSIS_IO_ERR_BUFFER_TOO_SMALL;
+        return;
+    }
+#else
+    ssize_t r;
+    do {
+        r = recvfrom(fd, karsis_buf, buf.len, 0, (struct sockaddr *)&ss, &slen);
+    } while (r < 0 && errno == EINTR);
+    int e = errno;
+    karsis_fd_release(h);
+    if (r < 0) { *out_err = karsis_errno_to_io(e); return; }
 #endif
     *out_n = (size_t)r;
     *out_peer = karsis_read_sockaddr(&ss);

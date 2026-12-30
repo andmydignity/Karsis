@@ -74,7 +74,7 @@ func validateAndEmit(backend target.Backend, res *Result, prog *sema.CheckedProg
 	if prog.HasSecret {
 		res.HasSecret = true
 	}
-	irProg := ir.Lower(prog)
+	irProg := ir.Lower(prog, res.IRPrograms...)
 	res.IRPrograms = append(res.IRPrograms, irProg)
 	for _, d := range backend.Validate(irProg, emitOpts) {
 		res.DiagBag.Add(d)
@@ -211,8 +211,9 @@ func Run(opts Options) (*Result, error) {
 			loader.LocalRoot = rootPkgDir
 		}
 		loader.DiagBag = &res.DiagBag
+		absRoot, _ := filepath.Abs(projectRoot)
 		absPkg, _ := filepath.Abs(rootPkgDir)
-		rel, rErr := filepath.Rel(projectRoot, absPkg)
+		rel, rErr := filepath.Rel(absRoot, absPkg)
 		rootImpKey := "main"
 		rootPkgName := "main"
 		if rErr == nil && rel != "." && !strings.HasPrefix(rel, "..") {
@@ -276,7 +277,11 @@ func Run(opts Options) (*Result, error) {
 	prog, cerrs := sema.Check(astFiles, chkOpts)
 	if len(cerrs) > 0 {
 		for _, ce := range cerrs {
-			reportErr(&res.DiagBag, "type", ce.Pos, ce.Msg)
+			cat := "type"
+			if strings.HasPrefix(ce.Msg, "VRA:") {
+				cat = "vra"
+			}
+			reportErr(&res.DiagBag, cat, ce.Pos, ce.Msg)
 		}
 		return res, fmt.Errorf("semantic checking failed")
 	}

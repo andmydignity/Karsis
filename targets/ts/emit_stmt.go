@@ -103,10 +103,16 @@ func (e *emitter) emitBindLHS(lhsExpr ir.Expr) string {
 		tgtTmp, idxTmp := e.nextTmp("tgt"), e.nextTmp("idx")
 		e.line("const %s = %s;", tgtTmp, e.emitExpr(lx.Target))
 		e.line("const %s = %s;", idxTmp, e.emitExpr(lx.Index))
-		if tt := lx.Target.Type(); tt != nil && tt.Kind == sema.View {
-			return deref(tgtTmp + ".data[" + tgtTmp + ".offset + (" + idxTmp + ")]")
+		tt := lx.Target.Type()
+		tgtRef := tgtTmp
+		if tt != nil && tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Array || tt.Elem.Kind == sema.View) {
+			tgtRef = tgtTmp + ".value"
+			tt = tt.Elem
 		}
-		return deref(tgtTmp + "[" + idxTmp + "]")
+		if tt != nil && tt.Kind == sema.View {
+			return deref(tgtRef + ".data[" + tgtRef + ".offset + (" + idxTmp + ")]")
+		}
+		return deref(tgtRef + "[" + idxTmp + "]")
 	case *ir.MemberExpr:
 		tgtTmp := e.nextTmp("tgt")
 		e.line("const %s = %s;", tgtTmp, e.emitExpr(lx.Base))
@@ -353,8 +359,8 @@ func (e *emitter) emitStmt(st ir.Stmt) {
 			e.Indent--
 			e.line("} finally {")
 			e.Indent++
-			e.line("%s.set(%s, %s.value);", recvTmp, hTmp, tsIdent(s.VarName))
 			e.flushDefers()
+			e.line("%s.set(%s, %s.value);", recvTmp, hTmp, tsIdent(s.VarName))
 			e.Indent--
 			e.line("}")
 			delete(e.deferFlags, depth)
@@ -449,12 +455,27 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 				continue
 			}
 			if idx, ok := l.(*ir.IndexExpr); ok {
-				if tt := idx.Target.Type(); tt != nil && (tt.Kind == sema.Vec || tt.Kind == sema.Slot) {
-					e.line("%s.set(%s, %s[%d]);", e.emitExpr(idx.Target), e.emitExpr(idx.Index), tmp, i)
-					continue
+				if tt := idx.Target.Type(); tt != nil {
+					isPtr := false
+					if tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Vec || tt.Elem.Kind == sema.Slot) {
+						tt = tt.Elem
+						isPtr = true
+					}
+					if tt.Kind == sema.Vec || tt.Kind == sema.Slot {
+						tgt := e.emitExpr(idx.Target)
+						if isPtr {
+							tgt += ".value"
+						}
+						e.line("%s.set(%s, %s[%d]);", tgt, e.emitExpr(idx.Index), tmp, i)
+						continue
+					}
 				}
 			}
-			e.line("%s = %s[%d];", e.emitExpr(l), tmp, i)
+			lhs := e.emitExpr(l)
+			if lt := l.Type(); lt != nil && lt.Kind == sema.Pointer {
+				lhs += ".value"
+			}
+			e.line("%s = %s[%d];", lhs, tmp, i)
 		}
 		return
 	}
@@ -465,6 +486,10 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 	if idx, ok := s.LHS[0].(*ir.IndexExpr); ok {
 		tt := idx.Target.Type()
 		if idx.IsBitset && s.Op == syntax.ASSIGN {
+			if tt != nil && tt.Kind == sema.Pointer && tt.Elem != nil && tt.Elem.Kind == sema.Bitset {
+				tt = tt.Elem
+			}
+			tgt := e.emitBindLHS(idx.Target)
 			idxExpr, rhs := e.emitExpr(idx.Index), e.emitExpr(s.RHS)
 			mask, wrap := "(1 << ("+idxExpr+"))", func(ex string) string {
 				if tt != nil && tt.Len > 0 && tt.Len < 32 {
@@ -475,7 +500,6 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 			if tt != nil && tt.Len > 32 {
 				mask, wrap = "(1n << BigInt("+idxExpr+"))", func(ex string) string { return fmt.Sprintf("BigInt.asUintN(%d, %s)", tt.Len, ex) }
 			}
-			tgt := e.emitBindLHS(idx.Target)
 			if bl, ok := s.RHS.(*ir.LitExpr); ok && bl.Kind == ir.LitBool {
 				op := "& ~"
 				if bl.BoolVal {
@@ -489,17 +513,27 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 			}
 			return
 		}
-		if tt != nil && (tt.Kind == sema.Vec || tt.Kind == sema.Slot) {
-			tgt, idxExpr := e.emitExpr(idx.Target), e.emitExpr(idx.Index)
-			if s.Op == syntax.ASSIGN {
-				e.line("%s.set(%s, %s);", tgt, idxExpr, e.emitExprAs(s.RHS, tt.Elem))
+		if tt != nil {
+			isPtr := false
+			if tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Vec || tt.Elem.Kind == sema.Slot) {
+				tt = tt.Elem
+				isPtr = true
+			}
+			if tt.Kind == sema.Vec || tt.Kind == sema.Slot {
+				tgt, idxExpr := e.emitExpr(idx.Target), e.emitExpr(idx.Index)
+				if isPtr {
+					tgt += ".value"
+				}
+				if s.Op == syntax.ASSIGN {
+					e.line("%s.set(%s, %s);", tgt, idxExpr, e.emitExprAs(s.RHS, tt.Elem))
+					return
+				}
+				tgtTmp, idxTmp := e.nextTmp("tgt"), e.nextTmp("idx")
+				e.line("const %s = %s;", tgtTmp, tgt)
+				e.line("const %s = %s;", idxTmp, idxExpr)
+				e.line("%s.set(%s, %s);", tgtTmp, idxTmp, e.emitCompoundRHS(tgtTmp+".get("+idxTmp+")", s.Op, e.emitExpr(s.RHS), tt.Elem, s.RHS.Type()))
 				return
 			}
-			tgtTmp, idxTmp := e.nextTmp("tgt"), e.nextTmp("idx")
-			e.line("const %s = %s;", tgtTmp, tgt)
-			e.line("const %s = %s;", idxTmp, idxExpr)
-			e.line("%s.set(%s, %s);", tgtTmp, idxTmp, e.emitCompoundRHS(tgtTmp+".get("+idxTmp+")", s.Op, e.emitExpr(s.RHS), tt.Elem, s.RHS.Type()))
-			return
 		}
 	}
 	lt, rt := s.LHS[0].Type(), s.RHS.Type()
@@ -514,12 +548,13 @@ func (e *emitter) emitAssignStmt(s *ir.AssignStmt) {
 	if lt != nil && lt.Kind == sema.Pointer {
 		lt = lt.Elem
 	}
-	rhs := e.emitExpr(s.RHS)
 	if (lt != nil && (lt.IsInteger() || lt.Kind == sema.Char || lt.Kind == sema.Float || lt.Kind == sema.Bitset)) || isBigIntType(lt) != isBigIntType(rt) {
 		acc := e.emitBindLHS(s.LHS[0])
+		rhs := e.emitExpr(s.RHS)
 		e.line("%s = %s;", acc, e.emitCompoundRHS(acc, s.Op, rhs, lt, rt))
 		return
 	}
+	rhs := e.emitExpr(s.RHS)
 	lhs := e.emitExpr(s.LHS[0])
 	if pt := s.LHS[0].Type(); pt != nil && pt.Kind == sema.Pointer {
 		lhs += ".value"

@@ -99,9 +99,9 @@ KARSIS_SCRUB_STACK:
 .type KARSIS_SCRUB_AND_TRAP, @function
 KARSIS_SCRUB_AND_TRAP:
 #if !defined(KARSIS_METAL)
-    lui t0, %tprel_hi(KARSIS_SP_LOW)
-    add t0, t0, tp, %tprel_add(KARSIS_SP_LOW)
-    ld a0, %tprel_lo(KARSIS_SP_LOW)(t0)
+    la.tls.ie t0, KARSIS_SP_LOW
+    add t0, t0, tp
+    ld a0, 0(t0)
 #else
     la t0, KARSIS_SP_LOW
     ld a0, 0(t0)

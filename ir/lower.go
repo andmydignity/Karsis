@@ -10,7 +10,9 @@ import (
 )
 
 // Lower constructs a lowered IR Program from a semantically checked package.
-func Lower(prog *sema.CheckedProgram) *Program {
+// Optional deps supply already-lowered imported packages so cross-package
+// async propagation marks callers of imported async functions/methods/ctors.
+func Lower(prog *sema.CheckedProgram, deps ...*Program) *Program {
 	if prog == nil {
 		return nil
 	}
@@ -25,6 +27,27 @@ func Lower(prog *sema.CheckedProgram) *Program {
 		},
 		fnMap:     make(map[*sema.FuncInstance]*Func, len(prog.Funcs)),
 		methodMap: make(map[*sema.MethodInstance]*Func),
+		ctorMap:   make(map[*sema.StructInstance]*Func),
+	}
+	for _, dep := range deps {
+		if dep == nil {
+			continue
+		}
+		for _, fn := range dep.Funcs {
+			if fn != nil && fn.Raw != nil {
+				l.fnMap[fn.Raw] = fn
+			}
+		}
+		for _, fn := range dep.Methods {
+			if fn != nil && fn.RawMethod != nil {
+				l.methodMap[fn.RawMethod] = fn
+			}
+		}
+		for _, fn := range dep.Ctors {
+			if fn != nil && fn.Owner != nil {
+				l.ctorMap[fn.Owner] = fn
+			}
+		}
 	}
 
 	for _, fi := range prog.Funcs {
@@ -71,6 +94,7 @@ func Lower(prog *sema.CheckedProgram) *Program {
 			})
 			ctor.HasDefer = hasDeferStmt(ctor.Body)
 			l.out.Ctors = append(l.out.Ctors, ctor)
+			l.ctorMap[si] = ctor
 		}
 		for _, mi := range si.Methods {
 			if mi == nil {
@@ -111,6 +135,7 @@ type lowerer struct {
 	out       *Program
 	fnMap     map[*sema.FuncInstance]*Func
 	methodMap map[*sema.MethodInstance]*Func
+	ctorMap   map[*sema.StructInstance]*Func
 	typeEnv   map[string]sema.GenArg
 	varTypes  map[string]*sema.Type
 	tmpID     int
@@ -634,7 +659,13 @@ func (l *lowerer) lowerExpr(e syntax.Expr) Expr {
 	case *syntax.CallExpr:
 		return l.lowerCallExpr(ex, t)
 	case *syntax.MemberExpr:
-		bt := l.exprType(ex.Target)
+		var bt *sema.Type
+		if id, ok := ex.Target.(*syntax.IdentExpr); ok && l.varTypes != nil {
+			bt = l.varTypes[id.Name]
+		}
+		if bt == nil {
+			bt = l.exprType(ex.Target)
+		}
 		return &MemberExpr{
 			baseExpr:  baseExpr{SrcPos: pos, Typ: t},
 			Base:      l.lowerExpr(ex.Target),
@@ -990,7 +1021,7 @@ func returnInfoTypes(rets []sema.ReturnInfo) []*sema.Type {
 }
 
 func isBigEndianArg(arg sema.GenArg) bool {
-	return arg.EnumM == "BE" || (arg.HasInt && arg.IntVal != nil && arg.IntVal.Uint64() == 1)
+	return arg.EnumM == "BE" || (arg.HasInt && arg.IntVal != nil && arg.IntVal.IsUint64() && arg.IntVal.Uint64() == 1)
 }
 
 func timeUnitNanos(ex *syntax.CallExpr) (int64, bool) {
@@ -1076,7 +1107,7 @@ func (l *lowerer) propagateAsync() {
 			if fn.IsProducer || fn.IsAsync {
 				continue
 			}
-			if callsAsync(fn.Body, l.fnMap, l.methodMap) {
+			if callsAsync(fn.Body, l.fnMap, l.methodMap, l.ctorMap) {
 				fn.IsAsync = true
 				changed = true
 			}
@@ -1098,7 +1129,7 @@ func hasStreamRange(stmts []Stmt) bool {
 	})
 }
 
-func callsAsync(stmts []Stmt, fnMap map[*sema.FuncInstance]*Func, methodMap map[*sema.MethodInstance]*Func) bool {
+func callsAsync(stmts []Stmt, fnMap map[*sema.FuncInstance]*Func, methodMap map[*sema.MethodInstance]*Func, ctorMap map[*sema.StructInstance]*Func) bool {
 	return walkStmtsExprs(stmts, func(e Expr) bool {
 		ce, ok := e.(*CallExpr)
 		if !ok || ce.Target == nil {
@@ -1111,6 +1142,11 @@ func callsAsync(stmts []Stmt, fnMap map[*sema.FuncInstance]*Func, methodMap map[
 		}
 		if ce.Target.Kind == sema.CallMethod && ce.Target.MethodInst != nil {
 			if target := methodMap[ce.Target.MethodInst]; target != nil && target.IsAsync {
+				return true
+			}
+		}
+		if ce.Target.Kind == sema.CallCtor && ce.Target.StructInst != nil {
+			if target := ctorMap[ce.Target.StructInst]; target != nil && target.IsAsync {
 				return true
 			}
 		}

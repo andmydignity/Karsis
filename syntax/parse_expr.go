@@ -453,7 +453,14 @@ func (p *Parser) parsePrimary() Expr {
 		return &DeclassifyExpr{Pos: tok.Pos, Expr: e}
 	case TILED:
 		ty := p.parseUnqualType()
-		return p.parseCompositeLitBody(tok.Pos, ty)
+		if p.cur().Kind == LBRACE {
+			if p.inHeader {
+				p.err(p.cur().Pos, "unparenthesized composite literal in control-flow header")
+			}
+			return p.parseCompositeLitBody(tok.Pos, ty)
+		}
+		p.err(p.cur().Pos, "expected '{' for composite literal")
+		return &CompositeLitExpr{Pos: tok.Pos, Type: ty}
 	case SECRET:
 		sPos := p.advance().Pos
 		if p.match(LPAREN) {

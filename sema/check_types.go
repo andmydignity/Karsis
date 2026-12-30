@@ -750,6 +750,12 @@ func (c *Checker) isImmutLValue(e syntax.Expr, sc *scope) (bool, string) {
 			return true, fmt.Sprintf("element of immut %s", tt)
 		}
 		return c.isImmutLValue(ex.Target, sc)
+	case *syntax.UnaryExpr:
+		if ex.Op == syntax.STAR {
+			if pt := c.prog.ExprTypes[ex.Operand]; pt != nil && pt.Kind == Pointer && pt.IsImmut {
+				return true, fmt.Sprintf("dereference of immut pointer %s", pt)
+			}
+		}
 	}
 	return false, ""
 }

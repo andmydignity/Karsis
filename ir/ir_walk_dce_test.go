@@ -230,7 +230,7 @@ func TestCallsAsyncAndPropagateAsync(t *testing.T) {
 	}
 
 	// Producer call alone must not count as async.
-	if callsAsync([]Stmt{&ExprStmt{Expr: &CallExpr{Target: &sema.CallTarget{Kind: sema.CallUserFunc, FuncInst: prodInst}}}}, l.fnMap, l.methodMap) {
+	if callsAsync([]Stmt{&ExprStmt{Expr: &CallExpr{Target: &sema.CallTarget{Kind: sema.CallUserFunc, FuncInst: prodInst}}}}, l.fnMap, l.methodMap, nil) {
 		t.Fatal("expected callsAsync to ignore producer func")
 	}
 }

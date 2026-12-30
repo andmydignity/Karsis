@@ -271,6 +271,9 @@ func (g *generator) emitUserFuncCall(b *strings.Builder, ex *ir.CallExpr, ct *se
 			}
 			arrTmp := g.nextTmp("VARGS")
 			g.line(b, "%s %s[%d] = { %s };", g.cType(elemT), arrTmp, len(vals), strings.Join(vals, ", "))
+			if elemT != nil && elemT.ContainsSecret() {
+				g.registerCleanup(b, sema.MakeArray(elemT, uint64(len(vals))), arrTmp)
+			}
 			args = append(args, fmt.Sprintf("((%s){ .data = %s, .len = %du })", g.cType(vt), arrTmp, len(vals)))
 		}
 	} else {
@@ -288,6 +291,18 @@ func (g *generator) emitUserFuncCall(b *strings.Builder, ex *ir.CallExpr, ct *se
 	return g.emitCallWithSecretScrub(b, ex, fi.CName, args, fi.Returns, disarm, scrub)
 }
 
+func (g *generator) emitHardenedOptRecv(b *strings.Builder, base ir.Expr, recvT *sema.Type, recv, pfx string) string {
+	tmp := g.nextTmp(pfx)
+	if isExprLvalue(base) {
+		g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
+		g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
+		return tmp + "->value"
+	}
+	g.line(b, "%s %s = %s;", g.cType(recvT), tmp, recv)
+	g.line(b, "if (KARSIS_UNLIKELY(%s.valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
+	return tmp + ".value"
+}
+
 func (g *generator) emitMethodCall(b *strings.Builder, ex *ir.CallExpr, ct *sema.CallTarget) string {
 	mi := ct.MethodInst
 	me := ex.Callee.(*ir.MemberExpr)
@@ -300,10 +315,7 @@ func (g *generator) emitMethodCall(b *strings.Builder, ex *ir.CallExpr, ct *sema
 	}
 	if recvT.Kind == sema.Nullable {
 		if g.opts.Hardened {
-			tmp := g.nextTmp("OPT")
-			g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
-			g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
-			recv = "&" + tmp + "->value"
+			recv = "&" + g.emitHardenedOptRecv(b, me.Base, recvT, recv, "OPT")
 		} else {
 			recv = "&" + recv + ".value"
 		}
@@ -331,6 +343,10 @@ func (g *generator) emitBuiltinMethodCall(b *strings.Builder, ex *ir.CallExpr, c
 	me := ex.Callee.(*ir.MemberExpr)
 	recv := g.emitExprC(b, me.Base, nil)
 	recvT := me.Base.Type()
+	if recvT != nil && recvT.Kind == sema.Pointer && recvT.Elem != nil && (recvT.Elem.Kind == sema.Vec || recvT.Elem.Kind == sema.Slot) {
+		recv = "(*(" + recv + "))"
+		recvT = recvT.Elem
+	}
 	prefix := "KARSIS_" + recvT.Canonical()
 	if f, ok := builtinRecvFmt[ct.MethodName]; ok {
 		return fmt.Sprintf(f, recv)
@@ -392,10 +408,7 @@ func (g *generator) emitBuiltinMethodCall(b *strings.Builder, ex *ir.CallExpr, c
 	case "net.TcpConn.setTimeout":
 		if recvT != nil && recvT.Kind == sema.Nullable {
 			if g.opts.Hardened {
-				tmp := g.nextTmp("NR")
-				g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
-				g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
-				recv = tmp + "->value"
+				recv = g.emitHardenedOptRecv(b, me.Base, recvT, recv, "NR")
 			} else {
 				recv += ".value"
 			}
@@ -405,36 +418,38 @@ func (g *generator) emitBuiltinMethodCall(b *strings.Builder, ex *ir.CallExpr, c
 		"fs.File.flush", "fs.File.close", "fs.Dir.close":
 		if recvT != nil && recvT.Kind == sema.Nullable {
 			if g.opts.Hardened {
-				tmp := g.nextTmp("NR")
-				g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
-				g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
-				recv = tmp + "->value"
+				recv = g.emitHardenedOptRecv(b, me.Base, recvT, recv, "NR")
 			} else {
 				recv += ".value"
 			}
 		}
 		return fmt.Sprintf("%s(&%s)", nullableRecvMethods[ct.MethodName], recv)
-	case "conv.StrBuf.reset":
-		return fmt.Sprintf("karsis_strbuf_reset(&%s.count, &%s.code)", recv, recv)
-	case "conv.StrBuf.str":
-		return fmt.Sprintf("karsis_strbuf_str(%s.data.data, %du, &%s.count, &%s.code, %s)", recv, recvT.Len, recv, recv, g.emitExprC(b, ex.Args[0], sema.MakeView(sema.TChar, true)))
-	case "conv.StrBuf.ch":
-		return fmt.Sprintf("karsis_strbuf_ch(%s.data.data, %du, &%s.count, &%s.code, (uint8_t)(%s))", recv, recvT.Len, recv, recv, g.emitExprC(b, ex.Args[0], sema.TChar))
-	case "conv.StrBuf.fmt":
-		vt := ct.TypeArgs[0].Type
-		vC := g.emitExprC(b, ex.Args[0], vt)
-		if vt.Kind == sema.Bool {
-			return fmt.Sprintf("karsis_strbuf_fmt_bool(%s.data.data, %du, &%s.count, &%s.code, (uint8_t)(%s))", recv, recvT.Len, recv, recv, vC)
-		} else if vt.IsUnsignedInt() {
-			return fmt.Sprintf("karsis_strbuf_fmt_u64(%s.data.data, %du, &%s.count, &%s.code, (uint64_t)(%s))", recv, recvT.Len, recv, recv, vC)
+	case "conv.StrBuf.reset", "conv.StrBuf.str", "conv.StrBuf.ch", "conv.StrBuf.fmt", "conv.StrBuf.fmtRadix", "conv.StrBuf.fmtFloat":
+		sbTmp := g.nextTmp("SB")
+		g.line(b, "%s *%s = &(%s);", g.cType(recvT), sbTmp, recv)
+		switch ct.MethodName {
+		case "conv.StrBuf.reset":
+			return fmt.Sprintf("karsis_strbuf_reset(&%s->count, &%s->code)", sbTmp, sbTmp)
+		case "conv.StrBuf.str":
+			return fmt.Sprintf("karsis_strbuf_str(%s->data.data, %du, &%s->count, &%s->code, %s)", sbTmp, recvT.Len, sbTmp, sbTmp, g.emitExprC(b, ex.Args[0], sema.MakeView(sema.TChar, true)))
+		case "conv.StrBuf.ch":
+			return fmt.Sprintf("karsis_strbuf_ch(%s->data.data, %du, &%s->count, &%s->code, (uint8_t)(%s))", sbTmp, recvT.Len, sbTmp, sbTmp, g.emitExprC(b, ex.Args[0], sema.TChar))
+		case "conv.StrBuf.fmt":
+			vt := ct.TypeArgs[0].Type
+			vC := g.emitExprC(b, ex.Args[0], vt)
+			if vt.Kind == sema.Bool {
+				return fmt.Sprintf("karsis_strbuf_fmt_bool(%s->data.data, %du, &%s->count, &%s->code, (uint8_t)(%s))", sbTmp, recvT.Len, sbTmp, sbTmp, vC)
+			} else if vt.IsUnsignedInt() {
+				return fmt.Sprintf("karsis_strbuf_fmt_u64(%s->data.data, %du, &%s->count, &%s->code, (uint64_t)(%s))", sbTmp, recvT.Len, sbTmp, sbTmp, vC)
+			}
+			return fmt.Sprintf("karsis_strbuf_fmt_i64(%s->data.data, %du, &%s->count, &%s->code, (int64_t)(%s))", sbTmp, recvT.Len, sbTmp, sbTmp, vC)
+		case "conv.StrBuf.fmtRadix":
+			return fmt.Sprintf("karsis_strbuf_fmtRadix(%s->data.data, %du, &%s->count, &%s->code, (uint64_t)(%s), (uint8_t)(%s))", sbTmp, recvT.Len, sbTmp, sbTmp,
+				g.emitExprC(b, ex.Args[0], sema.TUI64), g.emitExprC(b, ex.Args[1], sema.TUI8))
+		case "conv.StrBuf.fmtFloat":
+			return fmt.Sprintf("karsis_strbuf_fmtFloat(%s->data.data, %du, &%s->count, &%s->code, (double)(%s), (uint8_t)(%s))", sbTmp, recvT.Len, sbTmp, sbTmp,
+				g.emitExprC(b, ex.Args[0], nil), g.emitExprC(b, ex.Args[1], sema.TUI8))
 		}
-		return fmt.Sprintf("karsis_strbuf_fmt_i64(%s.data.data, %du, &%s.count, &%s.code, (int64_t)(%s))", recv, recvT.Len, recv, recv, vC)
-	case "conv.StrBuf.fmtRadix":
-		return fmt.Sprintf("karsis_strbuf_fmtRadix(%s.data.data, %du, &%s.count, &%s.code, (uint64_t)(%s), (uint8_t)(%s))", recv, recvT.Len, recv, recv,
-			g.emitExprC(b, ex.Args[0], sema.TUI64), g.emitExprC(b, ex.Args[1], sema.TUI8))
-	case "conv.StrBuf.fmtFloat":
-		return fmt.Sprintf("karsis_strbuf_fmtFloat(%s.data.data, %du, &%s.count, &%s.code, (double)(%s), (uint8_t)(%s))", recv, recvT.Len, recv, recv,
-			g.emitExprC(b, ex.Args[0], nil), g.emitExprC(b, ex.Args[1], sema.TUI8))
 	case "metal.PhysAddr.toPageFrame":
 		optC := g.cType(ex.Type())
 		return fmt.Sprintf("((((%s).raw %% KARSIS_METAL_PAGE_SIZE) == 0) ? (%s){ %s, 1 } : (%s){ {0}, 0 })", recv, optC, recv, optC)
@@ -879,7 +894,10 @@ func (g *generator) emitStdCtCall(b *strings.Builder, ex *ir.CallExpr, ct *sema.
 		resC := g.cType(resT)
 		if n > 64 {
 			tmp := g.nextTmp("MBS")
-			g.line(b, "%s %s = KARSIS_ZERO_DECL; { uint64_t %s_v = KARSIS_SECRET_BARRIER_U64((uint64_t)(%s)); memcpy(%s.bytes, &%s_v, sizeof(%s_v)); }", resC, tmp, tmp, aC, tmp, tmp, tmp)
+			g.line(b, "%s %s = KARSIS_ZERO_DECL; { uint64_t %s_v = KARSIS_SECRET_BARRIER_U64((uint64_t)(%s)); memcpy(%s.bytes, &%s_v, sizeof(%s_v)); KARSIS_WIPE_BYTES(&%s_v, sizeof(%s_v)); }", resC, tmp, tmp, aC, tmp, tmp, tmp, tmp, tmp)
+			if resT != nil && resT.IsSecret {
+				g.registerCleanup(b, resT, tmp)
+			}
 			return tmp
 		}
 		maskExpr := "UINT64_MAX"
@@ -904,8 +922,12 @@ func (g *generator) emitStdCtCall(b *strings.Builder, ex *ir.CallExpr, ct *sema.
 		}
 		aC := g.emitExprC(b, ex.Args[0], dstT)
 		kC := g.emitExprC(b, ex.Args[1], sema.TUI8)
-		return fmt.Sprintf("((%s)KARSIS_SECRET_BARRIER_U64(%s(KARSIS_SECRET_BARRIER_U64((uint64_t)(%s)), (uint8_t)(KARSIS_SECRET_BARRIER_U64((uint64_t)(%s)) & %du))))",
-			g.cType(dstT), fn, aC, kC, bw-1)
+		aCast := fmt.Sprintf("(uint64_t)(%s)", aC)
+		if name == "shr" && dstT != nil && dstT.IsSignedInt() && bw < 64 {
+			aCast = fmt.Sprintf("(uint64_t)(uint%d_t)(%s)", bw, aC)
+		}
+		return fmt.Sprintf("((%s)KARSIS_SECRET_BARRIER_U64(%s(KARSIS_SECRET_BARRIER_U64(%s), (uint8_t)(KARSIS_SECRET_BARRIER_U64((uint64_t)(%s)) & %du))))",
+			g.cType(dstT), fn, aCast, kC, bw-1)
 	case "rotl", "rotr":
 		dstT := ct.TypeArgs[0].Type
 		bw := ctBitWidth(dstT)

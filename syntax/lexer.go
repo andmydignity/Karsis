@@ -260,11 +260,12 @@ func IsValidIdent(s string) bool {
 	if checkIdentRules(s) != "" {
 		return false
 	}
-	for i, r := range s {
-		if i == 0 && !unicode.IsLetter(r) {
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if i == 0 && !isIdentStart(ch) {
 			return false
 		}
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+		if !isIdentCont(ch) {
 			return false
 		}
 	}

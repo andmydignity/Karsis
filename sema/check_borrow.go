@@ -170,8 +170,14 @@ func (c *Checker) checkCtorStmts(stmts []syntax.Stmt, required, inAssigned map[s
 				intersectAssigned(assigned, required, sets...)
 			}
 		case *syntax.ForStmt:
+			if s.Init != nil {
+				assigned = c.checkCtorStmts([]syntax.Stmt{s.Init}, required, assigned)
+			}
 			checkExpr(s.Cond)
 			c.checkCtorStmts([]syntax.Stmt{s.Body}, required, assigned)
+			if s.Post != nil {
+				c.checkCtorStmts([]syntax.Stmt{s.Post}, required, assigned)
+			}
 		case *syntax.ForRangeStmt:
 			checkExpr(s.Iter)
 			c.checkCtorStmts([]syntax.Stmt{s.Body}, required, assigned)
@@ -214,23 +220,54 @@ func (c *Checker) extractBorrowRef(e syntax.Expr, sc *scope) (borrowRef, bool) {
 	}
 	var hasSpan bool
 	var lo, hi *big.Int
-	if sl, ok := cur.(*syntax.SliceExpr); ok {
+	var outerSpans []struct{ lo, hi *big.Int }
+	for {
+		cur = unwrapConv(cur)
+		sl, ok := cur.(*syntax.SliceExpr)
+		if !ok {
+			break
+		}
 		hasSpan = true
+		var sLo, sHi *big.Int
 		if sl.Low != nil {
 			if cv := c.evalConst(sl.Low, sc, c.curTypeEnv); cv != nil && cv.IntVal != nil {
-				lo = cv.IntVal
+				sLo = new(big.Int).Set(cv.IntVal)
 			}
 		} else {
-			lo = big.NewInt(0)
+			sLo = big.NewInt(0)
 		}
 		if sl.High != nil {
 			if cv := c.evalConst(sl.High, sc, c.curTypeEnv); cv != nil && cv.IntVal != nil {
-				hi = cv.IntVal
+				sHi = new(big.Int).Set(cv.IntVal)
 			}
 		} else if tt := c.prog.ExprTypes[sl.Target]; tt != nil && tt.Kind == Array {
-			hi = new(big.Int).SetUint64(tt.Len)
+			sHi = new(big.Int).SetUint64(tt.Len)
 		}
+		outerSpans = append(outerSpans, struct{ lo, hi *big.Int }{lo: sLo, hi: sHi})
 		cur = sl.Target
+	}
+	if len(outerSpans) > 0 {
+		// Compose from innermost slice outward so offsets are relative to base container.
+		last := outerSpans[len(outerSpans)-1]
+		lo, hi = last.lo, last.hi
+		for i := len(outerSpans) - 2; i >= 0; i-- {
+			o := outerSpans[i]
+			var newLo, newHi *big.Int
+			if lo != nil && o.lo != nil {
+				newLo = new(big.Int).Add(lo, o.lo)
+			}
+			if o.hi != nil {
+				if lo != nil {
+					newHi = new(big.Int).Add(lo, o.hi)
+				}
+			} else {
+				newHi = hi
+			}
+			if newHi != nil && hi != nil && newHi.Cmp(hi) > 0 {
+				newHi = hi
+			}
+			lo, hi = newLo, newHi
+		}
 	}
 	var revSegs []borrowPathSeg
 	var revIvs []*Interval
@@ -269,6 +306,15 @@ func (c *Checker) extractBorrowRef(e syntax.Expr, sc *scope) (borrowRef, bool) {
 			}
 			revSegs = append(revSegs, borrowPathSeg{isIndex: true, text: text})
 			revIvs = append(revIvs, snap)
+			cur = x.Target
+		case *syntax.SliceExpr:
+			// Indexing or selecting through a slice obscures offsets relative to
+			// the base container; conservatively track the base container itself.
+			revSegs = nil
+			revIvs = nil
+			hasSpan = false
+			lo = nil
+			hi = nil
 			cur = x.Target
 		case *syntax.UnaryExpr:
 			if x.Op == syntax.STAR {
@@ -508,7 +554,7 @@ func (c *Checker) recordBorrow(holder string, init syntax.Expr, t *Type, isImmut
 		sc.borrows = append(sc.borrows, ref)
 		return
 	}
-	// For local box initialized with a composite literal, record borrow-freeze entries for each borrowed field (including nested box literals).
+	// For local box initialized with a composite literal or constructor call, record borrow-freeze entries for each borrowed field/arg.
 	if t.Kind == Box && t.StructInfo != nil {
 		if cl, ok := init.(*syntax.CompositeLitExpr); ok {
 			walkBoxLitBorrows(cl, t, isImmut, func(expr syntax.Expr, _ *Type, isMut bool) {
@@ -521,6 +567,30 @@ func (c *Checker) recordBorrow(holder string, init syntax.Expr, t *Type, isImmut
 				}
 			})
 			return
+		}
+		if call, ok := init.(*syntax.CallExpr); ok {
+			if ct := c.prog.CallTargets[call]; ct != nil && ct.Kind == CallCtor && ct.StructInst != nil {
+				ctorParams, _ := c.ctorSig(ct.StructInst)
+				for i, arg := range call.Args {
+					if i >= len(ctorParams) {
+						break
+					}
+					pt := ctorParams[i].Type
+					if pt == nil || !isBoxBorrowField(pt) {
+						continue
+					}
+					walkBoxLitBorrows(arg.Expr, pt, isImmut, func(expr syntax.Expr, _ *Type, isMut bool) {
+						if ref, ok := c.extractBorrowRef(expr, sc); ok && ref.root != holder && sc.lookup(ref.root) != nil {
+							ref.holder = holder
+							ref.isMut = isMut
+							ref.pos = expr.GetPos()
+							c.checkBorrowFreeze(expr.GetPos(), ref, ref.isMut, true, sc)
+							sc.borrows = append(sc.borrows, ref)
+						}
+					})
+				}
+				return
+			}
 		}
 	}
 	ref, ok := c.extractBorrowRef(init, sc)

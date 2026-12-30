@@ -479,16 +479,33 @@ func (c *Checker) checkForBodyContradiction(body syntax.Stmt, loopVar, boundVar 
 						if s.Op == syntax.ASSIGN {
 							c.err(s.Pos, "VRA: loop body resets loop variable %q)", loopVar)
 						} else if s.Op == syntax.PLUS_EQ || s.Op == syntax.MINUS_EQ {
-							deltaSign := 1
+							dir := 1
 							if s.Op == syntax.MINUS_EQ {
-								deltaSign = -1
+								dir = -1
 							}
 							if cv := c.evalConst(s.RHS, nil, nil); cv != nil && cv.IntVal != nil {
-								deltaSign *= cv.IntVal.Sign()
+								deltaSign := dir * cv.IntVal.Sign()
+								if stepGoesWrongWay(effOp, deltaSign) {
+									c.err(s.Pos, "VRA: loop body reverses loop variable %q)", loopVar)
+								}
+							} else {
+								bad := true
+								if c.vraState != nil && !c.vraState.Bot {
+									iv := c.vraEval(s.RHS).Iv
+									if !iv.Empty {
+										if iv.Lo != nil && iv.Lo.Sign() > 0 {
+											bad = stepGoesWrongWay(effOp, dir)
+										} else if iv.Hi != nil && iv.Hi.Sign() < 0 {
+											bad = stepGoesWrongWay(effOp, -dir)
+										}
+									}
+								}
+								if bad {
+									c.err(s.Pos, "VRA: loop body may reverse or stall loop variable %q with non-constant delta", loopVar)
+								}
 							}
-							if stepGoesWrongWay(effOp, deltaSign) {
-								c.err(s.Pos, "VRA: loop body reverses loop variable %q)", loopVar)
-							}
+						} else {
+							c.err(s.Pos, "VRA: loop body modifies loop variable %q with non-additive operator %s", loopVar, s.Op)
 						}
 					} else if boundVar != "" && id.Name == boundVar {
 						c.err(s.Pos, "VRA: loop body mutates loop bound variable %q)", boundVar)
@@ -737,48 +754,65 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 		}
 		return good
 	}
-	var stmtProgresses func(syntax.Stmt, bool) bool
-	anyProgresses := func(stmts []syntax.Stmt, inSwitch bool) bool {
+	var stmtProgresses func(syntax.Stmt, bool) (bool, bool)
+	anyProgresses := func(stmts []syntax.Stmt, inSwitch bool) (bool, bool) {
 		progressed := false
+		badCont := false
 		for _, sub := range stmts {
-			if stmtProgresses(sub, inSwitch) {
+			p, bc := stmtProgresses(sub, inSwitch)
+			if bc && !progressed {
+				badCont = true
+			}
+			if p {
 				progressed = true
 			}
 		}
-		return progressed
+		return progressed, badCont
 	}
-	stmtProgresses = func(n syntax.Stmt, inSwitch bool) bool {
+	stmtProgresses = func(n syntax.Stmt, inSwitch bool) (bool, bool) {
 		if n == nil {
-			return false
+			return false, false
 		}
 		switch s := n.(type) {
 		case *syntax.ReturnStmt:
-			return true
+			return true, false
 		case *syntax.BreakStmt:
-			return !inSwitch
+			return !inSwitch, false
+		case *syntax.ContinueStmt:
+			return false, true
 		case *syntax.BlockStmt:
 			return anyProgresses(s.Stmts, inSwitch)
 		case *syntax.IfStmt:
 			if s.Else == nil {
-				// Record any updates inside then-branch so wrong-direction updates are still seen.
-				_ = stmtProgresses(s.Then, inSwitch)
-				return false
+				// Record any updates/continues inside then-branch so wrong-direction updates
+				// and unprogressed continues are still seen.
+				_, tBC := stmtProgresses(s.Then, inSwitch)
+				return false, tBC
 			}
-			t := stmtProgresses(s.Then, inSwitch)
-			e := stmtProgresses(s.Else, inSwitch)
-			return t && e
+			t, tBC := stmtProgresses(s.Then, inSwitch)
+			e, eBC := stmtProgresses(s.Else, inSwitch)
+			return t && e, tBC || eBC
 		case *syntax.SwitchStmt:
-			if s.Default == nil {
-				return false
+			all := false
+			badCont := false
+			if s.Default != nil {
+				dp, dbc := anyProgresses(s.Default.Stmts, true)
+				all = dp
+				if dbc {
+					badCont = true
+				}
 			}
-			all := anyProgresses(s.Default.Stmts, true)
 			for _, cc := range s.Cases {
-				all = all && anyProgresses(cc.Stmts, true)
+				ok, cbc := anyProgresses(cc.Stmts, true)
+				all = all && ok
+				if cbc {
+					badCont = true
+				}
 			}
-			return all
+			return all, badCont
 		case *syntax.ForStmt, *syntax.ForRangeStmt, *syntax.LoopStmt:
 			// Nested loops may execute 0 times and do not guarantee outer-loop progress.
-			return false
+			return false, false
 		case *syntax.IncDecStmt:
 			if id, ok := s.Target.(*syntax.IdentExpr); ok && id.Name == loopVar {
 				hasUpdate = true
@@ -788,16 +822,16 @@ func bodyHasValidProgressWithMid(st syntax.Stmt, loopVar, boundVar string, effOp
 				}
 				if stepGoesWrongWay(effOp, sign) || !recordNEStepDir(sign) {
 					hasBadUpdate = true
-					return false
+					return false, false
 				}
-				return true
+				return true, false
 			}
-			return false
+			return false, false
 		case *syntax.AssignStmt:
-			return isGoodAssign(s)
+			return isGoodAssign(s), false
 		}
-		return false
+		return false, false
 	}
-	good := stmtProgresses(st, false)
-	return hasUpdate && good && !hasBadUpdate
+	good, badCont := stmtProgresses(st, false)
+	return hasUpdate && good && !badCont && !hasBadUpdate
 }

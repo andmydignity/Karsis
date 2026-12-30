@@ -699,7 +699,7 @@ func (c *Checker) checkBinaryExpr(ex *syntax.BinaryExpr, sc *scope, hint *Type, 
 			c.vraRefineCond(refined, ex.Left, ex.Op == syntax.LOR)
 			c.vraState = refined
 			rt = c.checkExpr(ex.Right, sc, lt, typeEnv)
-			c.vraState = saved
+			c.vraState = saved.Join(c.vraState)
 		} else {
 			rt = c.checkExpr(ex.Right, sc, lt, typeEnv)
 		}
@@ -1006,7 +1006,7 @@ func (c *Checker) checkMember(ex *syntax.MemberExpr, sc *scope, typeEnv map[stri
 					c.err(ex.Pos, "field %q of %s is private", ex.Name, base)
 				}
 				ft := f.Type
-				if base.Kind == Box && (base.IsImmut || (tt.Kind == Pointer && tt.IsImmut)) && ft != nil {
+				if (base.Kind == Box || base.Kind == Struct) && (base.IsImmut || (tt.Kind == Pointer && tt.IsImmut)) && ft != nil {
 					switch ft.Kind {
 					case Pointer, View, Vec, Slot, Box:
 						ft = WithImmut(ft, true)
@@ -1235,16 +1235,22 @@ func (c *Checker) checkPkgQualifiedCall(ex *syntax.CallExpr, me *syntax.MemberEx
 
 func (c *Checker) checkMethodCall(ex *syntax.CallExpr, me *syntax.MemberExpr, sc *scope, typeEnv map[string]GenArg) []*Type {
 	recvT := c.checkExpr(me.Target, sc, nil, typeEnv)
+	recvImmut := recvT.IsImmut
+	if !recvImmut {
+		if isImm, _ := c.isImmutLValue(me.Target, sc); isImm {
+			recvImmut = true
+		}
+	}
 	base := c.narrowNotNil(me.Target, derefPtr(recvT))
 	// Built-in stream/vec/slot methods
 	if base.Kind == Stream {
 		return c.checkStreamMethod(ex, me.Name, sc, typeEnv)
 	}
 	if base.Kind == Vec {
-		return c.checkVecMethod(ex, base, recvT.IsImmut, me.Name, sc, typeEnv)
+		return c.checkVecMethod(ex, base, recvImmut, me.Name, sc, typeEnv)
 	}
 	if base.Kind == Slot {
-		return c.checkSlotMethod(ex, base, recvT.IsImmut, me.Name, sc, typeEnv)
+		return c.checkSlotMethod(ex, base, recvImmut, me.Name, sc, typeEnv)
 	}
 	// Built-in stdlib methods declared in StdModule.Methods (<net>, <fs>, <time>, <atomic>)
 	if base.Kind == Struct && (base.PkgName == "net" || base.PkgName == "fs" || base.PkgName == "time" || base.PkgName == "atomic") &&
@@ -1267,13 +1273,13 @@ func (c *Checker) checkMethodCall(ex *syntax.CallExpr, me *syntax.MemberExpr, sc
 					mutRecv:    !sf.IsImmut,
 					checkAlias: (base.PkgName == "net" || base.PkgName == "fs") && len(sf.Params) > 0,
 				}
-				return c.checkBuiltinMethodCall(ex, base.PkgName+"."+key, me.Target, recvT.IsImmut, desc, sc, typeEnv)
+				return c.checkBuiltinMethodCall(ex, base.PkgName+"."+key, me.Target, recvImmut, desc, sc, typeEnv)
 			}
 		}
 	}
 	// Built-in <conv> StrBuf[N] methods
 	if base.Kind == Struct && base.PkgPath == EncodePkgPath("std/conv") && base.Name == "StrBuf" {
-		if rets, ok := c.checkStrBufMethod(ex, me, base, recvT.IsImmut, sc, typeEnv); ok {
+		if rets, ok := c.checkStrBufMethod(ex, me, base, recvImmut, sc, typeEnv); ok {
 			return rets
 		}
 	}
@@ -1292,7 +1298,7 @@ func (c *Checker) checkMethodCall(ex *syntax.CallExpr, me *syntax.MemberExpr, sc
 	}
 	// Built-in <metal> address and ThreadPool methods
 	if (base.Kind == Struct || base.Kind == Box) && base.PkgPath == EncodePkgPath("std/metal") {
-		if rets, ok := c.checkMetalMethod(ex, me, base, recvT.IsImmut, sc, typeEnv); ok {
+		if rets, ok := c.checkMetalMethod(ex, me, base, recvImmut, sc, typeEnv); ok {
 			return rets
 		}
 	}
@@ -1433,7 +1439,7 @@ func (c *Checker) checkStructMethodCall(ex *syntax.CallExpr, me *syntax.MemberEx
 		if !isPub && base.PkgPath != c.prog.PkgPath {
 			c.err(ex.Pos, "method %q of %s is private", name, base)
 		}
-		if !isImmut && recvT.IsImmut {
+		if !isImmut && (recvT.IsImmut || func() bool { imm, _ := c.isImmutLValue(me.Target, sc); return imm }()) {
 			c.err(ex.Pos, "cannot call mutating method %q on immut receiver of type %s", name, recvT)
 		}
 		if !isImmut && c.isVecOrSlotElem(me.Target) {

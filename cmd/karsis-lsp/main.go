@@ -264,12 +264,39 @@ func (s *server) checkAndPublish(uri string) {
 			pkgKey = "__root__"
 		}
 
-		// If the user has unsaved edits for this URI, run fast in-memory parse+check
-		// using the cached package dependencies so diagnostics update while typing.
+		// If the user has unsaved edits for this URI or any sibling file in the
+		// same package directory, run fast in-memory parse+check using the cached
+		// package dependencies so diagnostics update while typing.
 		text, hasBuf := s.docs[uri]
-		diskData, rErr := os.ReadFile(absPath)
-		if hasBuf && (rErr != nil || string(diskData) != text) {
-			prog, astFiles, allDiags = s.checkInMemory(absPath, text, pkgKey, pkgDefault)
+		hasUnsaved := false
+		if hasBuf {
+			if diskData, rErr := os.ReadFile(absPath); rErr != nil || string(diskData) != text {
+				hasUnsaved = true
+			}
+		}
+		if !hasUnsaved {
+			for docURI, docText := range s.docs {
+				dp, _ := filepath.Abs(uriToPath(docURI))
+				if dp == absPath || filepath.Dir(dp) != pkgDir {
+					continue
+				}
+				ext := filepath.Ext(dp)
+				if ext != ".krs" && ext != ".krx" {
+					continue
+				}
+				if diskData, rErr := os.ReadFile(dp); rErr != nil || string(diskData) != docText {
+					hasUnsaved = true
+					break
+				}
+			}
+		}
+		if hasUnsaved {
+			if !hasBuf {
+				if diskData, rErr := os.ReadFile(absPath); rErr == nil {
+					text = string(diskData)
+				}
+			}
+			prog, astFiles, allDiags = s.checkInMemory(absPath, text, pkgKey, pkgDefault, "app")
 		} else if res, err := compiler.CheckPath(absPath, false); res != nil {
 			prog = res.Pkg
 			astFiles = res.Files
@@ -291,7 +318,7 @@ func (s *server) checkAndPublish(uri string) {
 			})
 		}
 	} else if text, ok := s.docs[uri]; ok {
-		prog, astFiles, allDiags = s.checkInMemory(absPath, text, "main", "main")
+		prog, astFiles, allDiags = s.checkInMemory(absPath, text, "main", "main", "single")
 	}
 
 	if len(astFiles) > 0 {
@@ -361,18 +388,52 @@ func (s *server) checkAndPublish(uri string) {
 	})
 }
 
-func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string) (*sema.CheckedProgram, []*syntax.File, []diag.Diagnostic) {
-	var diags []diag.Diagnostic
-	lx := syntax.NewLexer(filePath, text)
-	toks, lerrs := lx.Tokenize()
-	for _, le := range lerrs {
-		diags = append(diags, diag.Diagnostic{
-			Category: "lexer",
-			Severity: diag.Error,
-			Pos:      diag.Pos{File: le.Pos.File, Line: le.Pos.Line, Column: le.Pos.Column, Offset: le.Pos.Offset},
-			Message:  le.Msg,
-		})
+func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string, modes ...string) (*sema.CheckedProgram, []*syntax.File, []diag.Diagnostic) {
+	mode := "app"
+	if len(modes) > 0 && modes[0] != "" {
+		mode = modes[0]
 	}
+	absTarget, _ := filepath.Abs(filePath)
+	curDir := filepath.Dir(absTarget)
+	type srcEntry struct {
+		path string
+		text string
+	}
+	sources := []srcEntry{{path: filePath, text: text}}
+	if mode != "single" {
+		openByPath := make(map[string]string, len(s.docs))
+		for k, v := range s.docs {
+			kp, _ := filepath.Abs(uriToPath(k))
+			openByPath[kp] = v
+		}
+		if entries, err := os.ReadDir(curDir); err == nil {
+			var sibPaths []string
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				ext := filepath.Ext(e.Name())
+				if ext != ".krs" && ext != ".krx" {
+					continue
+				}
+				sp, _ := filepath.Abs(filepath.Join(curDir, e.Name()))
+				if sp == absTarget {
+					continue
+				}
+				sibPaths = append(sibPaths, sp)
+			}
+			sort.Strings(sibPaths)
+			for _, sp := range sibPaths {
+				if buf, ok := openByPath[sp]; ok {
+					sources = append(sources, srcEntry{path: sp, text: buf})
+				} else if data, err := os.ReadFile(sp); err == nil {
+					sources = append(sources, srcEntry{path: sp, text: string(data)})
+				}
+			}
+		}
+	}
+
+	var diags []diag.Diagnostic
 	// Gather known type names from cached package if available so parser handles structs cleanly.
 	var extraTypes []string
 	var deps map[string]*sema.CheckedProgram
@@ -382,9 +443,9 @@ func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string) (*sema
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	curDir := filepath.Dir(filePath)
 	for _, k := range keys {
-		if filepath.Dir(uriToPath(k)) != curDir {
+		kp, _ := filepath.Abs(uriToPath(k))
+		if filepath.Dir(kp) != curDir {
 			continue
 		}
 		cp := s.last[k]
@@ -406,36 +467,90 @@ func (s *server) checkInMemory(filePath, text, pkgKey, pkgDefault string) (*sema
 			}
 		}
 	}
-	p := syntax.NewParser(filePath, toks, extraTypes...)
-	af, perrs := p.ParseFile()
-	for _, pe := range perrs {
+
+	var astFiles []*syntax.File
+	hasKrs, hasKrx := false, false
+	for _, src := range sources {
+		switch filepath.Ext(src.path) {
+		case ".krs":
+			hasKrs = true
+		case ".krx":
+			hasKrx = true
+		}
+	}
+	if hasKrs && hasKrx {
 		diags = append(diags, diag.Diagnostic{
 			Category: "syntax",
 			Severity: diag.Error,
-			Pos:      diag.Pos{File: pe.Pos.File, Line: pe.Pos.Line, Column: pe.Pos.Column, Offset: pe.Pos.Offset},
-			Message:  pe.Msg,
+			Pos:      diag.Pos{File: filePath, Line: 1, Column: 1},
+			Message:  fmt.Sprintf("error: cannot mix .krs and .krx files in the same package %s", curDir),
 		})
-	}
-	if af == nil || len(perrs) > 0 {
 		return nil, nil, diags
 	}
-	prog, cerrs := sema.Check([]*syntax.File{af}, sema.Options{
-		Mode:         "app",
+	isKarex := hasKrx
+	hasParseErr := false
+	type lexedSrc struct {
+		path string
+		toks []syntax.Token
+	}
+	lexed := make([]lexedSrc, 0, len(sources))
+	pkgTypeNames := append([]string(nil), extraTypes...)
+	for _, src := range sources {
+		lx := syntax.NewLexer(src.path, src.text)
+		toks, lerrs := lx.Tokenize()
+		for _, le := range lerrs {
+			diags = append(diags, diag.Diagnostic{
+				Category: "lexer",
+				Severity: diag.Error,
+				Pos:      diag.Pos{File: le.Pos.File, Line: le.Pos.Line, Column: le.Pos.Column, Offset: le.Pos.Offset},
+				Message:  le.Msg,
+			})
+		}
+		ts, _ := syntax.PrescanFile(toks)
+		pkgTypeNames = append(pkgTypeNames, ts...)
+		lexed = append(lexed, lexedSrc{path: src.path, toks: toks})
+	}
+	for _, ls := range lexed {
+		p := syntax.NewParser(ls.path, ls.toks, pkgTypeNames...)
+		af, perrs := p.ParseFile()
+		for _, pe := range perrs {
+			diags = append(diags, diag.Diagnostic{
+				Category: "syntax",
+				Severity: diag.Error,
+				Pos:      diag.Pos{File: pe.Pos.File, Line: pe.Pos.Line, Column: pe.Pos.Column, Offset: pe.Pos.Offset},
+				Message:  pe.Msg,
+			})
+		}
+		if af == nil || len(perrs) > 0 {
+			hasParseErr = true
+			continue
+		}
+		astFiles = append(astFiles, af)
+	}
+	if hasParseErr || len(astFiles) == 0 {
+		return nil, nil, diags
+	}
+	prog, cerrs := sema.Check(astFiles, sema.Options{
+		Mode:         mode,
 		PkgName:      pkgDefault,
 		PkgImport:    pkgKey,
-		IsKarex:      filepath.Ext(filePath) == ".krx",
+		IsKarex:      isKarex,
 		VRACheck:     true,
 		ImportedPkgs: deps,
 	})
 	for _, ce := range cerrs {
+		cat := "type"
+		if strings.HasPrefix(ce.Msg, "VRA:") {
+			cat = "vra"
+		}
 		diags = append(diags, diag.Diagnostic{
-			Category: "type",
+			Category: cat,
 			Severity: diag.Error,
 			Pos:      diag.Pos{File: ce.Pos.File, Line: ce.Pos.Line, Column: ce.Pos.Column, Offset: ce.Pos.Offset},
 			Message:  ce.Msg,
 		})
 	}
-	return prog, []*syntax.File{af}, diags
+	return prog, astFiles, diags
 }
 
 // ============================================================================
@@ -901,9 +1016,15 @@ func callContextAtPos(text string, pos lspPosition) (qualifier, name string, act
 	inStr := false
 	for i := offset - 1; i >= 0; i-- {
 		c := text[i]
-		if c == '"' && (i == 0 || text[i-1] != '\\') {
-			inStr = !inStr
-			continue
+		if c == '"' {
+			bsCount := 0
+			for j := i - 1; j >= 0 && text[j] == '\\'; j-- {
+				bsCount++
+			}
+			if bsCount%2 == 0 {
+				inStr = !inStr
+				continue
+			}
 		}
 		if inStr {
 			continue

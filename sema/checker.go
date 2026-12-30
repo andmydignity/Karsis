@@ -1159,7 +1159,8 @@ func (c *Checker) checkStructImplementsInterface(st *Type, ifaceName string, pos
 		case *syntax.SecretType:
 			return MakeSecret(resolveIfaceType(tt.Elem, env))
 		case *syntax.PointerType:
-			return MakePointer(resolveIfaceType(tt.Elem, env), false)
+			elem := resolveIfaceType(tt.Elem, env)
+			return MakePointer(elem, elem.IsImmut)
 		case *syntax.ViewType:
 			return MakeView(resolveIfaceType(tt.Elem, env), false)
 		case *syntax.NullableType:

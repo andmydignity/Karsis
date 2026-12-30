@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -247,14 +248,36 @@ func checkStackBudget(outDir, outBin string, cFiles []string, maxStack int) erro
 		}
 	}
 	cg := ExtractCCallGraph(allC.String(), frames)
+	var total int64
+	var path []string
+	var hasDyn bool
 	entry := "main"
 	if _, ok := frames[entry]; !ok {
 		entry = "karsis_user_main"
 	}
-	if _, ok := frames[entry]; !ok {
-		return fmt.Errorf("stack usage verification failed: no .su frame info found for entry %q (found %d frames)", entry, len(frames))
+	if _, ok := frames[entry]; ok {
+		total, path, hasDyn = ComputeMaxStack(entry, frames, cg)
+	} else {
+		if len(frames) == 0 {
+			return fmt.Errorf("stack usage verification failed: no .su frame info found for entry %q (found 0 frames)", entry)
+		}
+		names := make([]string, 0, len(frames))
+		for k := range frames {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, fn := range names {
+			fnTotal, fnPath, fnDyn := ComputeMaxStack(fn, frames, cg)
+			if fnDyn && !hasDyn {
+				hasDyn = true
+				total = fnTotal
+				path = fnPath
+			} else if fnDyn == hasDyn && fnTotal > total {
+				total = fnTotal
+				path = fnPath
+			}
+		}
 	}
-	total, path, hasDyn := ComputeMaxStack(entry, frames, cg)
 	fmt.Fprintf(os.Stderr, "max stack: %d bytes (%s)\n", total, strings.Join(path, " -> "))
 	if hasDyn {
 		return fmt.Errorf("stack usage verification failed: dynamic/unbounded frame detected along %s", strings.Join(path, " -> "))

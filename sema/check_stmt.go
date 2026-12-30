@@ -1134,14 +1134,18 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 		})
 		// Restore diagnostics and run authoritative pass at converged header state
 		var breakStates []*State
+		contStates := []*State{}
 		lScope.breakStates = &breakStates
-		lScope.continueStates = nil
+		lScope.continueStates = &contStates
 		c.vraState = header.Clone()
 		checkForCond()
 		if s.Cond != nil {
 			c.vraRefineCond(c.vraState, s.Cond, false)
 		}
 		c.checkStmt(s.Body, lScope, rets, typeEnv)
+		for _, cs := range contStates {
+			c.vraState = c.vraState.Join(cs)
+		}
 		if s.Post != nil {
 			c.checkStmt(s.Post, lScope, rets, typeEnv)
 		}
@@ -1488,8 +1492,10 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 				c.propagateCallEnsure(s.Values[0], retNames)
 			} else if len(s.Values) > 0 {
 				vals := make([]VarState, len(s.Values))
+				written := make(map[string]bool, len(s.Values))
 				for i, v := range s.Values {
 					if i < len(rets) && rets[i].Name != "" {
+						written[rets[i].Name] = true
 						vs := c.vraEval(v)
 						if vs.Iv.Empty {
 							base := NewVarState(rets[i].Type)
@@ -1502,10 +1508,23 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 						vals[i] = vs
 					}
 				}
-				for i, v := range s.Values {
+				for i := range s.Values {
 					if i < len(rets) && rets[i].Name != "" {
 						c.vraState.SetVar(rets[i].Name, vals[i])
-						c.recordAdditiveDiff(rets[i].Name, v)
+					}
+				}
+				for i, v := range s.Values {
+					if i < len(rets) && rets[i].Name != "" {
+						refsWritten := false
+						for id := range collectExprIdents(v) {
+							if written[id] {
+								refsWritten = true
+								break
+							}
+						}
+						if !refsWritten {
+							c.recordAdditiveDiff(rets[i].Name, v)
+						}
 					}
 				}
 			}
@@ -2027,8 +2046,48 @@ func hasDisjunctionInCondNeg(e syntax.Expr, negated bool) bool {
 			}
 			return hasDisjunctionInCondNeg(x.Left, false) || hasDisjunctionInCondNeg(x.Right, false)
 		}
+	case *syntax.ChainedCmpExpr:
+		if negated && len(x.Ops) > 1 {
+			return true
+		}
 	}
 	return false
+}
+
+func flattenConjunctCmps(e syntax.Expr, negated bool) []*syntax.BinaryExpr {
+	var out []*syntax.BinaryExpr
+	var walk func(syntax.Expr, bool)
+	walk = func(cur syntax.Expr, neg bool) {
+		switch x := cur.(type) {
+		case *syntax.UnaryExpr:
+			if x.Op == syntax.BANG {
+				walk(x.Operand, !neg)
+			}
+		case *syntax.BinaryExpr:
+			if (!neg && x.Op == syntax.LAND) || (neg && x.Op == syntax.LOR) {
+				walk(x.Left, neg)
+				walk(x.Right, neg)
+				return
+			}
+			if x.Op == syntax.LT || x.Op == syntax.LE || x.Op == syntax.GT || x.Op == syntax.GE || x.Op == syntax.EQ || x.Op == syntax.NE {
+				op := x.Op
+				if neg {
+					op = negateCmpOp(op)
+				}
+				out = append(out, &syntax.BinaryExpr{Op: op, Left: x.Left, Right: x.Right, Pos: x.Pos})
+			}
+		case *syntax.ChainedCmpExpr:
+			if !neg {
+				for i := range x.Ops {
+					out = append(out, &syntax.BinaryExpr{Op: x.Ops[i], Left: x.Operands[i], Right: x.Operands[i+1], Pos: x.Pos})
+				}
+			} else if len(x.Ops) == 1 {
+				out = append(out, &syntax.BinaryExpr{Op: negateCmpOp(x.Ops[0]), Left: x.Operands[0], Right: x.Operands[1], Pos: x.Pos})
+			}
+		}
+	}
+	walk(e, negated)
+	return out
 }
 
 func negateCmpOp(op syntax.Kind) syntax.Kind {
@@ -2106,27 +2165,15 @@ func (c *Checker) checkForTermination(s *syntax.ForStmt, lScope *scope, typeEnv 
 		c.err(s.Pos, "VRA: cannot prove loop termination (disjunction || in loop condition)")
 		return
 	}
+	atoms := flattenConjunctCmps(s.Cond, false)
 	if s.Post == nil {
 		// Reject bodies that only assign constant values or step wrong-way/zero on condition variables.
 		if !bodyProgressesCondVar(s.Body, condVars) {
 			c.err(s.Pos, "VRA: cannot prove loop termination (condition variable is only assigned constants in loop body)")
 			return
 		}
-		condExpr := s.Cond
-		negated := false
-		for {
-			if un, ok := condExpr.(*syntax.UnaryExpr); ok && un.Op == syntax.BANG {
-				negated = !negated
-				condExpr = un.Operand
-				continue
-			}
-			break
-		}
-		if be, ok := condExpr.(*syntax.BinaryExpr); ok {
-			cmpBE := be
-			if negated {
-				cmpBE = &syntax.BinaryExpr{Op: negateCmpOp(be.Op), Left: be.Left, Right: be.Right, Pos: be.Pos}
-			}
+		if len(atoms) == 1 {
+			cmpBE := atoms[0]
 			loopVar, boundVar, effOp := extractLoopVarAndOp(cmpBE, modVars)
 			allowMidBoundAssign := false
 			if effOp == syntax.LT && loopVar != "" && boundVar != "" {
@@ -2141,147 +2188,169 @@ func (c *Checker) checkForTermination(s *syntax.ForStmt, lScope *scope, typeEnv 
 			if loopVar != "" && !bodyHasValidProgressWithMid(s.Body, loopVar, boundVar, effOp, allowMidBoundAssign) {
 				c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q has no progressing update for %s condition)", loopVar, cmpBE.Op)
 			}
-		}
-		return
-	}
-	condExpr := s.Cond
-	for {
-		if cbe, ok := condExpr.(*syntax.BinaryExpr); ok {
-			if cbe.Op == syntax.LAND {
-				condExpr = cbe.Left
-				continue
-			}
-			if cbe.Op == syntax.LOR {
-				c.err(s.Pos, "VRA: cannot prove loop termination (disjunction %s in loop condition)", cbe.Op)
-				return
-			}
-		}
-		break
-	}
-	be, ok := condExpr.(*syntax.BinaryExpr)
-	if !ok {
-		return
-	}
-	loopVar, boundVar, effOp := extractLoopVarAndOp(be, modVars)
-	if loopVar == "" {
-		return
-	}
-	c.checkForBodyContradiction(s.Body, loopVar, boundVar, effOp, s.Pos)
-	if inc, ok := s.Post.(*syntax.IncDecStmt); ok {
-		if pid, ok := inc.Target.(*syntax.IdentExpr); ok {
-			if pid.Name == loopVar {
-				if (effOp == syntax.LT || effOp == syntax.LE) && inc.Op == syntax.DEC {
-					c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q decrements with %s condition)", loopVar, be.Op)
-				} else if (effOp == syntax.GT || effOp == syntax.GE) && inc.Op == syntax.INC {
-					c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q increments with %s condition)", loopVar, be.Op)
+		} else if len(atoms) > 1 {
+			anyProgress := false
+			for _, cmpBE := range atoms {
+				loopVar, boundVar, effOp := extractLoopVarAndOp(cmpBE, modVars)
+				if loopVar == "" {
+					continue
 				}
-			} else if boundVar != "" && pid.Name == boundVar {
-				if (effOp == syntax.LT || effOp == syntax.LE) && inc.Op == syntax.INC {
-					c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q increments with %s condition)", boundVar, be.Op)
-				} else if (effOp == syntax.GT || effOp == syntax.GE) && inc.Op == syntax.DEC {
-					c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q decrements with %s condition)", boundVar, be.Op)
-				} else if effOp == syntax.NE {
-					c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q is modified in post statement with %s condition)", boundVar, be.Op)
-				}
-			}
-		}
-	} else if asgn, ok := s.Post.(*syntax.AssignStmt); ok {
-		if len(asgn.LHS) != 1 {
-			for _, lhs := range asgn.LHS {
-				if pid, ok := lhs.(*syntax.IdentExpr); ok && (pid.Name == loopVar || (boundVar != "" && pid.Name == boundVar)) {
-					c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q is modified in multi-assign post statement)", pid.Name)
-					break
-				}
-			}
-		} else if pid, ok := asgn.LHS[0].(*syntax.IdentExpr); ok && pid.Name == loopVar {
-			if asgn.Op == syntax.PLUS_EQ || asgn.Op == syntax.MINUS_EQ {
-				if cv := c.evalConst(asgn.RHS, lScope, typeEnv); cv != nil && cv.IntVal != nil {
-					step := new(big.Int).Set(cv.IntVal)
-					if asgn.Op == syntax.MINUS_EQ {
-						step.Neg(step)
-					}
-					c.checkStepDirection(s.Pos, loopVar, be.Op, effOp, step, true)
-				} else {
-					stepIv := c.vraEval(asgn.RHS).Iv
-					if asgn.Op == syntax.MINUS_EQ {
-						stepIv = stepIv.Neg()
-					}
-					if (effOp == syntax.LT || effOp == syntax.LE) && (stepIv.Lo == nil || stepIv.Lo.Sign() <= 0) {
-						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q step is not proved > 0 for %s condition)", loopVar, be.Op)
-					} else if (effOp == syntax.GT || effOp == syntax.GE) && (stepIv.Hi == nil || stepIv.Hi.Sign() >= 0) {
-						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q step is not proved < 0 for %s condition)", loopVar, be.Op)
-					} else if effOp == syntax.NE {
-						if stepIv.Lo != nil && stepIv.Hi != nil && stepIv.Lo.Cmp(stepIv.Hi) == 0 && stepIv.Lo.Sign() == 0 {
-							c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q step is 0 for %s condition)", loopVar, be.Op)
-						} else if stepIv.Lo == nil || stepIv.Hi == nil || stepIv.Lo.Cmp(stepIv.Hi) != 0 || (stepIv.Lo.Cmp(One) != 0 && stepIv.Lo.Cmp(Neg1) != 0) {
-							c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q with %s condition may overshoot with non-unit step)", loopVar, be.Op)
+				allowMidBoundAssign := false
+				if effOp == syntax.LT && boundVar != "" {
+					if b := lScope.lookup(loopVar); b != nil && b.Type != nil && b.Type.IsUnsignedInt() {
+						allowMidBoundAssign = true
+					} else if c.vraState != nil && !c.vraState.Bot {
+						if vs, ok := c.vraState.Vars[loopVar]; ok && !vs.Iv.Empty && vs.Iv.Lo != nil && vs.Iv.Lo.Sign() >= 0 {
+							allowMidBoundAssign = true
 						}
 					}
 				}
-			} else if asgn.Op == syntax.ASSIGN {
-				if isConstExprSyntax(asgn.RHS) {
-					c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q is assigned a constant in post statement)", loopVar)
-				} else if rbe, ok := asgn.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
-					if rid, ok := rbe.Left.(*syntax.IdentExpr); ok && rid.Name == loopVar {
-						if cv := c.evalConst(rbe.Right, lScope, typeEnv); cv != nil && cv.IntVal != nil {
-							step := new(big.Int).Set(cv.IntVal)
-							if rbe.Op == syntax.MINUS {
-								step.Neg(step)
+				if bodyHasValidProgressWithMid(s.Body, loopVar, boundVar, effOp, allowMidBoundAssign) {
+					anyProgress = true
+					break
+				}
+			}
+			if !anyProgress {
+				c.err(s.Pos, "VRA: cannot prove loop termination (no conjunct has a progressing update)")
+			}
+		}
+		return
+	}
+	postVars := collectStmtModifiedVars(s.Post)
+	for _, be := range atoms {
+		if len(postVars) > 0 {
+			refsPost := false
+			for id := range collectExprIdents(be) {
+				if postVars[id] {
+					refsPost = true
+					break
+				}
+			}
+			if !refsPost {
+				continue
+			}
+		}
+		loopVar, boundVar, effOp := extractLoopVarAndOp(be, modVars)
+		if loopVar == "" {
+			continue
+		}
+		c.checkForBodyContradiction(s.Body, loopVar, boundVar, effOp, s.Pos)
+		if inc, ok := s.Post.(*syntax.IncDecStmt); ok {
+			if pid, ok := inc.Target.(*syntax.IdentExpr); ok {
+				if pid.Name == loopVar {
+					if (effOp == syntax.LT || effOp == syntax.LE) && inc.Op == syntax.DEC {
+						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q decrements with %s condition)", loopVar, be.Op)
+					} else if (effOp == syntax.GT || effOp == syntax.GE) && inc.Op == syntax.INC {
+						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q increments with %s condition)", loopVar, be.Op)
+					}
+				} else if boundVar != "" && pid.Name == boundVar {
+					if (effOp == syntax.LT || effOp == syntax.LE) && inc.Op == syntax.INC {
+						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q increments with %s condition)", boundVar, be.Op)
+					} else if (effOp == syntax.GT || effOp == syntax.GE) && inc.Op == syntax.DEC {
+						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q decrements with %s condition)", boundVar, be.Op)
+					} else if effOp == syntax.NE {
+						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q is modified in post statement with %s condition)", boundVar, be.Op)
+					}
+				}
+			}
+		} else if asgn, ok := s.Post.(*syntax.AssignStmt); ok {
+			if len(asgn.LHS) != 1 {
+				for _, lhs := range asgn.LHS {
+					if pid, ok := lhs.(*syntax.IdentExpr); ok && (pid.Name == loopVar || (boundVar != "" && pid.Name == boundVar)) {
+						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q is modified in multi-assign post statement)", pid.Name)
+						break
+					}
+				}
+			} else if pid, ok := asgn.LHS[0].(*syntax.IdentExpr); ok && pid.Name == loopVar {
+				if asgn.Op == syntax.PLUS_EQ || asgn.Op == syntax.MINUS_EQ {
+					if cv := c.evalConst(asgn.RHS, lScope, typeEnv); cv != nil && cv.IntVal != nil {
+						step := new(big.Int).Set(cv.IntVal)
+						if asgn.Op == syntax.MINUS_EQ {
+							step.Neg(step)
+						}
+						c.checkStepDirection(s.Pos, loopVar, be.Op, effOp, step, true)
+					} else {
+						stepIv := c.vraEval(asgn.RHS).Iv
+						if asgn.Op == syntax.MINUS_EQ {
+							stepIv = stepIv.Neg()
+						}
+						if (effOp == syntax.LT || effOp == syntax.LE) && (stepIv.Lo == nil || stepIv.Lo.Sign() <= 0) {
+							c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q step is not proved > 0 for %s condition)", loopVar, be.Op)
+						} else if (effOp == syntax.GT || effOp == syntax.GE) && (stepIv.Hi == nil || stepIv.Hi.Sign() >= 0) {
+							c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q step is not proved < 0 for %s condition)", loopVar, be.Op)
+						} else if effOp == syntax.NE {
+							if stepIv.Lo != nil && stepIv.Hi != nil && stepIv.Lo.Cmp(stepIv.Hi) == 0 && stepIv.Lo.Sign() == 0 {
+								c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q step is 0 for %s condition)", loopVar, be.Op)
+							} else if stepIv.Lo == nil || stepIv.Hi == nil || stepIv.Lo.Cmp(stepIv.Hi) != 0 || (stepIv.Lo.Cmp(One) != 0 && stepIv.Lo.Cmp(Neg1) != 0) {
+								c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q with %s condition may overshoot with non-unit step)", loopVar, be.Op)
 							}
-							c.checkStepDirection(s.Pos, loopVar, be.Op, effOp, step, true)
+						}
+					}
+				} else if asgn.Op == syntax.ASSIGN {
+					if isConstExprSyntax(asgn.RHS) {
+						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q is assigned a constant in post statement)", loopVar)
+					} else if rbe, ok := asgn.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
+						if rid, ok := rbe.Left.(*syntax.IdentExpr); ok && rid.Name == loopVar {
+							if cv := c.evalConst(rbe.Right, lScope, typeEnv); cv != nil && cv.IntVal != nil {
+								step := new(big.Int).Set(cv.IntVal)
+								if rbe.Op == syntax.MINUS {
+									step.Neg(step)
+								}
+								c.checkStepDirection(s.Pos, loopVar, be.Op, effOp, step, true)
+							} else {
+								c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q post assignment has non-constant step)", loopVar)
+							}
 						} else {
-							c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q post assignment has non-constant step)", loopVar)
+							c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q post assignment is not monotonic)", loopVar)
 						}
 					} else {
 						c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q post assignment is not monotonic)", loopVar)
 					}
 				} else {
-					c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q post assignment is not monotonic)", loopVar)
+					c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q uses unsupported compound post assignment %s)", loopVar, asgn.Op)
 				}
-			} else {
-				c.err(s.Pos, "VRA: cannot prove loop termination (loop variable %q uses unsupported compound post assignment %s)", loopVar, asgn.Op)
-			}
-		} else if pid, ok := asgn.LHS[0].(*syntax.IdentExpr); ok && boundVar != "" && pid.Name == boundVar {
-			if asgn.Op == syntax.PLUS_EQ || asgn.Op == syntax.MINUS_EQ {
-				if cv := c.evalConst(asgn.RHS, lScope, typeEnv); cv != nil && cv.IntVal != nil {
-					step := new(big.Int).Set(cv.IntVal)
-					if asgn.Op == syntax.MINUS_EQ {
-						step.Neg(step)
+			} else if pid, ok := asgn.LHS[0].(*syntax.IdentExpr); ok && boundVar != "" && pid.Name == boundVar {
+				if asgn.Op == syntax.PLUS_EQ || asgn.Op == syntax.MINUS_EQ {
+					if cv := c.evalConst(asgn.RHS, lScope, typeEnv); cv != nil && cv.IntVal != nil {
+						step := new(big.Int).Set(cv.IntVal)
+						if asgn.Op == syntax.MINUS_EQ {
+							step.Neg(step)
+						}
+						if effOp == syntax.NE {
+							c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q is modified in post statement with %s condition)", boundVar, be.Op)
+						} else if ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() >= 0) ||
+							((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() <= 0) {
+							c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q advances away from loop variable for %s condition)", boundVar, be.Op)
+						}
+					} else {
+						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment has non-constant step)", boundVar)
 					}
-					if effOp == syntax.NE {
-						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q is modified in post statement with %s condition)", boundVar, be.Op)
-					} else if ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() >= 0) ||
-						((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() <= 0) {
-						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q advances away from loop variable for %s condition)", boundVar, be.Op)
-					}
-				} else {
-					c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment has non-constant step)", boundVar)
-				}
-			} else if asgn.Op == syntax.ASSIGN {
-				if rbe, ok := asgn.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
-					if rid, ok := rbe.Left.(*syntax.IdentExpr); ok && rid.Name == boundVar {
-						if cv := c.evalConst(rbe.Right, lScope, typeEnv); cv != nil && cv.IntVal != nil {
-							step := new(big.Int).Set(cv.IntVal)
-							if rbe.Op == syntax.MINUS {
-								step.Neg(step)
-							}
-							if effOp == syntax.NE {
-								c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q is modified in post statement with %s condition)", boundVar, be.Op)
-							} else if ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() >= 0) ||
-								((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() <= 0) {
-								c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q advances away from loop variable for %s condition)", boundVar, be.Op)
+				} else if asgn.Op == syntax.ASSIGN {
+					if rbe, ok := asgn.RHS.(*syntax.BinaryExpr); ok && (rbe.Op == syntax.PLUS || rbe.Op == syntax.MINUS) {
+						if rid, ok := rbe.Left.(*syntax.IdentExpr); ok && rid.Name == boundVar {
+							if cv := c.evalConst(rbe.Right, lScope, typeEnv); cv != nil && cv.IntVal != nil {
+								step := new(big.Int).Set(cv.IntVal)
+								if rbe.Op == syntax.MINUS {
+									step.Neg(step)
+								}
+								if effOp == syntax.NE {
+									c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q is modified in post statement with %s condition)", boundVar, be.Op)
+								} else if ((effOp == syntax.LT || effOp == syntax.LE) && step.Sign() >= 0) ||
+									((effOp == syntax.GT || effOp == syntax.GE) && step.Sign() <= 0) {
+									c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q advances away from loop variable for %s condition)", boundVar, be.Op)
+								}
+							} else {
+								c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment has non-constant step)", boundVar)
 							}
 						} else {
-							c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment has non-constant step)", boundVar)
+							c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment is not monotonic)", boundVar)
 						}
 					} else {
 						c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment is not monotonic)", boundVar)
 					}
 				} else {
-					c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q post assignment is not monotonic)", boundVar)
+					c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q uses unsupported compound post assignment %s)", boundVar, asgn.Op)
 				}
-			} else {
-				c.err(s.Pos, "VRA: cannot prove loop termination (bound variable %q uses unsupported compound post assignment %s)", boundVar, asgn.Op)
 			}
 		}
 	}

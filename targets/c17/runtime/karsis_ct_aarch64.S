@@ -109,13 +109,18 @@ K_SYM(KARSIS_SCRUB_AND_TRAP):
     ldr x0, [x0]
 #else
     mrs x1, tpidr_el0
-    add x1, x1, :tprel_hi12:KARSIS_SP_LOW
-    add x1, x1, :tprel_lo12_nc:KARSIS_SP_LOW
-    ldr x0, [x1]
+    adrp x2, :gottprel:KARSIS_SP_LOW
+    ldr x2, [x2, #:gottprel_lo12:KARSIS_SP_LOW]
+    ldr x0, [x1, x2]
 #endif
+#else
+#if defined(__APPLE__)
+    adrp x1, K_SYM(KARSIS_SP_LOW)@PAGE
+    ldr x0, [x1, K_SYM(KARSIS_SP_LOW)@PAGEOFF]
 #else
     adrp x1, KARSIS_SP_LOW
     ldr x0, [x1, :lo12:KARSIS_SP_LOW]
+#endif
 #endif
     cmn x0, #1
     b.eq 2f
@@ -209,11 +214,6 @@ K_SYM(KARSIS_CT_SHR_U64):
     ret
 K_SIZE(KARSIS_CT_SHR_U64)
 
-#if defined(__APPLE__)
-#define K_SYM(sym) _##sym
-#else
-#define K_SYM(sym) sym
-#endif
 #if defined(__ELF__)
 .section .note.GNU-stack,"",@progbits
 #endif

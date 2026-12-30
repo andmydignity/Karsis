@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE) && !defined(KARSIS_METAL)
+#define _GNU_SOURCE
+#endif
 #include "karsis_runtime.h"
 
 #if defined(KARSIS_METAL)
@@ -30,9 +33,11 @@ void *memcpy(void *dst, const void *src, size_t n) {
 void *memmove(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
     const unsigned char *s = (const unsigned char *)src;
-    if (d < s) {
+    uintptr_t du = (uintptr_t)d;
+    uintptr_t su = (uintptr_t)s;
+    if (du < su) {
         for (size_t i = 0; i < n; i++) d[i] = s[i];
-    } else if (d > s) {
+    } else if (du > su) {
         for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
     }
     return dst;
@@ -376,12 +381,18 @@ KARSIS_TIME_SYSTEMTIME KARSIS_STD_time_unixNow(void) {
 }
 
 void KARSIS_STD_time_sleep(uint64_t ns) {
+    if (ns == 0) return;
     uint64_t remaining = ns;
     const uint64_t chunk = 10000000ULL;
+    uint64_t now = KARSIS_STD_time_now();
+    uint64_t deadline = (UINT64_MAX - now < ns) ? UINT64_MAX : (now + ns);
     while (remaining > 0) {
         int in_prod = (KARSIS_ACTIVE_ENV != NULL && KARSIS_ACTIVE_ENV->is_producer && KARSIS_ACTIVE_ENV->cancel_fd >= 0);
-        uint64_t step = (in_prod && remaining > chunk) ? chunk : remaining;
         if (in_prod) {
+            uint64_t cur = KARSIS_STD_time_now();
+            if (cur >= deadline) break;
+            remaining = deadline - cur;
+            uint64_t step = (remaining > chunk) ? chunk : remaining;
             struct pollfd pfd = { KARSIS_ACTIVE_ENV->cancel_fd, POLLIN, 0 };
             int ms = (int)(step / 1000000ULL);
             if (ms == 0 && step > 0) ms = 1;
@@ -391,14 +402,15 @@ void KARSIS_STD_time_sleep(uint64_t ns) {
             }
             if (pr < 0 && errno == EINTR) continue;
         } else {
+            uint64_t step = remaining;
             struct timespec req, rem;
             req.tv_sec = (time_t)(step / 1000000000ULL);
             req.tv_nsec = (long)(step % 1000000000ULL);
             while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
                 req = rem;
             }
+            remaining -= step;
         }
-        remaining -= step;
     }
 }
 #endif /* !KARSIS_METAL */
@@ -582,17 +594,55 @@ void KARSIS_STD_conv_fmtFloat(size_t *out_n, int32_t *out_err, double v, uint8_t
         *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
         return;
     }
-    size_t cap = buf.len < 639u ? buf.len + 1u : 640u;
-    char tmp[640];
-    int written = snprintf(tmp, cap, "%.*f", (int)prec, v);
-    if (written < 0 || (size_t)written >= cap || (size_t)written > buf.len) {
-        *out_n = 0;
-        *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
-        return;
+    if (buf.len < 640u) {
+        char tmp[640];
+        size_t cap = buf.len + 1u;
+        int written = snprintf(tmp, cap, "%.*f", (int)prec, v);
+        if (written < 0 || (size_t)written > buf.len) {
+            *out_n = 0;
+            *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
+            return;
+        }
+        memcpy(buf.data, tmp, (size_t)written);
+        *out_n = (size_t)written;
+        *out_err = KARSIS_CONV_ERR_OK;
+    } else {
+        int needed = snprintf(NULL, 0, "%.*f", (int)prec, v);
+        if (needed < 0 || (size_t)needed > buf.len) {
+            *out_n = 0;
+            *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
+            return;
+        }
+        if ((size_t)needed < buf.len) {
+            int written = snprintf((char *)buf.data, buf.len, "%.*f", (int)prec, v);
+            if (written < 0 || (size_t)written > buf.len) {
+                *out_n = 0;
+                *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
+                return;
+            }
+            *out_n = (size_t)written;
+            *out_err = KARSIS_CONV_ERR_OK;
+        } else {
+            size_t tcap = (size_t)needed + 1u;
+            char *tmp = (char *)malloc(tcap);
+            if (!tmp) {
+                *out_n = 0;
+                *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
+                return;
+            }
+            int written = snprintf(tmp, tcap, "%.*f", (int)prec, v);
+            if (written < 0 || (size_t)written != buf.len) {
+                free(tmp);
+                *out_n = 0;
+                *out_err = KARSIS_CONV_ERR_BUFFER_TOO_SMALL;
+                return;
+            }
+            memcpy(buf.data, tmp, (size_t)written);
+            free(tmp);
+            *out_n = (size_t)written;
+            *out_err = KARSIS_CONV_ERR_OK;
+        }
     }
-    memcpy(buf.data, tmp, (size_t)written);
-    *out_n = (size_t)written;
-    *out_err = KARSIS_CONV_ERR_OK;
 #endif
 }
 
@@ -732,7 +782,10 @@ int32_t karsis_os_chdir(KARSIS_IMVIEW_char path) {
     return KARSIS_IO_ERR_OK;
 }
 
+static _Thread_local int g_karsis_ws_in_worker = 0;
+
 static void karsis_ws_pool_run(KARSIS_WS_POOL *pool) {
+    g_karsis_ws_in_worker = 1;
     KARSIS_WS_TASK task;
     while (!__atomic_load_n(&pool->done, __ATOMIC_ACQUIRE)) {
         if (karsis_ws_steal(&pool->dq, &task)) {
@@ -748,6 +801,7 @@ static void karsis_ws_pool_run(KARSIS_WS_POOL *pool) {
     while (karsis_ws_steal(&pool->dq, &task)) {
         task.fn(task.arg);
     }
+    g_karsis_ws_in_worker = 0;
 }
 
 #if defined(_WIN32)
@@ -814,9 +868,11 @@ static int g_karsis_ws_started = 0;
 static int g_karsis_ws_shutting_down = 0;
 static int g_karsis_ws_atexit_registered = 0;
 #if defined(_WIN32)
+static DWORD g_karsis_ws_shutdown_tid = 0;
 static SRWLOCK g_karsis_ws_lock = SRWLOCK_INIT;
 static CONDITION_VARIABLE g_karsis_ws_shutdown_cond = CONDITION_VARIABLE_INIT;
 #else
+static pthread_t g_karsis_ws_shutdown_tid;
 static pthread_mutex_t g_karsis_ws_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_karsis_ws_shutdown_cond = PTHREAD_COND_INITIALIZER;
 #endif
@@ -841,8 +897,16 @@ void karsis_ws_global_shutdown(void) {
     karsis_ws_global_lock();
     while (g_karsis_ws_shutting_down) {
 #if defined(_WIN32)
+        if (g_karsis_ws_shutdown_tid == GetCurrentThreadId() || g_karsis_ws_in_worker) {
+            karsis_ws_global_unlock();
+            return;
+        }
         SleepConditionVariableSRW(&g_karsis_ws_shutdown_cond, &g_karsis_ws_lock, INFINITE, 0);
 #else
+        if (pthread_equal(g_karsis_ws_shutdown_tid, pthread_self()) || g_karsis_ws_in_worker) {
+            karsis_ws_global_unlock();
+            return;
+        }
         pthread_cond_wait(&g_karsis_ws_shutdown_cond, &g_karsis_ws_lock);
 #endif
     }
@@ -851,12 +915,18 @@ void karsis_ws_global_shutdown(void) {
         return;
     }
     g_karsis_ws_shutting_down = 1;
+#if defined(_WIN32)
+    g_karsis_ws_shutdown_tid = GetCurrentThreadId();
+#else
+    g_karsis_ws_shutdown_tid = pthread_self();
+#endif
     g_karsis_ws_started = 0;
     karsis_ws_global_unlock();
     karsis_ws_pool_drain_and_join(&g_karsis_ws_pool);
     karsis_ws_global_lock();
     g_karsis_ws_shutting_down = 0;
 #if defined(_WIN32)
+    g_karsis_ws_shutdown_tid = 0;
     WakeAllConditionVariable(&g_karsis_ws_shutdown_cond);
 #else
     pthread_cond_broadcast(&g_karsis_ws_shutdown_cond);

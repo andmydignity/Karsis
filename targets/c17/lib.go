@@ -481,7 +481,13 @@ func (g *generator) emitBoundaryValueCheckSeen(t *sema.Type, expr string, seen m
 			idx := g.nextTmp("AI")
 			g.line(&g.bodyBuf, "for (size_t %s = 0; %s < %d; %s++) {", idx, idx, t.Len, idx)
 			g.indent++
-			g.emitBoundaryValueCheckSeen(t.Elem, fmt.Sprintf("(%s).data[%s]", expr, idx), seen)
+			if t.Tiled {
+				elemTmp := g.nextTmp("AE")
+				g.line(&g.bodyBuf, "%s %s = KARSIS_%s_get(&(%s), %s);", g.cType(t.Elem), elemTmp, t.Canonical(), expr, idx)
+				g.emitBoundaryValueCheckSeen(t.Elem, elemTmp, seen)
+			} else {
+				g.emitBoundaryValueCheckSeen(t.Elem, fmt.Sprintf("(%s).data[%s]", expr, idx), seen)
+			}
 			g.indent--
 			g.line(&g.bodyBuf, "}")
 		}

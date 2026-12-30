@@ -48,6 +48,17 @@ func GetPackage(projectRoot, spec string, opts ...GetOptions) (LockEntry, error)
 	if m.Requires == nil {
 		m.Requires = make(map[string]string)
 	}
+	for other := range m.Requires {
+		if other == modPath {
+			continue
+		}
+		if strings.HasPrefix(other, modPath+"/") {
+			return LockEntry{}, fmt.Errorf("error: module path %q overlaps existing required nested module %q", modPath, other)
+		}
+		if strings.HasPrefix(modPath, other+"/") {
+			return LockEntry{}, fmt.Errorf("error: module path %q is nested inside existing required module %q", modPath, other)
+		}
+	}
 
 	repoURL := "https://" + modPath + ".git"
 	if len(opts) > 0 && opts[0].RepoURL != "" {
@@ -105,7 +116,7 @@ func GetPackage(projectRoot, spec string, opts ...GetOptions) (LockEntry, error)
 	defer func() {
 		if !finalized && modWritten {
 			if hadPrevMod {
-				_ = os.WriteFile(modFile, prevMod, 0o644)
+				_ = writeFileAtomic(modFile, prevMod, 0o644)
 			} else {
 				_ = os.Remove(modFile)
 			}
@@ -186,11 +197,22 @@ func GetPackage(projectRoot, spec string, opts ...GetOptions) (LockEntry, error)
 	lockMap[modPath] = entry
 
 	// Rebuild lock entries matching karsis.mod requires.
+	reqMods := make([]string, 0, len(m.Requires))
+	for mod := range m.Requires {
+		reqMods = append(reqMods, mod)
+	}
+	sort.Strings(reqMods)
 	var next []LockEntry
-	for mod, reqVer := range m.Requires {
-		if e, ok := lockMap[mod]; ok && e.Version == reqVer {
-			next = append(next, e)
+	for _, mod := range reqMods {
+		reqVer := m.Requires[mod]
+		e, ok := lockMap[mod]
+		if !ok {
+			return LockEntry{}, fmt.Errorf("error: required module %q (%s) is missing from karsis.lock (run: karsis tidy)", mod, reqVer)
 		}
+		if e.Version != reqVer {
+			return LockEntry{}, fmt.Errorf("error: karsis.lock entry %q version %q does not match karsis.mod require %q", mod, e.Version, reqVer)
+		}
+		next = append(next, e)
 	}
 	if err := WriteLockfile(projectRoot, next); err != nil {
 		return LockEntry{}, err
@@ -331,6 +353,7 @@ func readLockEntries(projectRoot string) ([]LockEntry, error) {
 		return nil, err
 	}
 	var out []LockEntry
+	seen := make(map[string]bool)
 	for idx, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -340,6 +363,16 @@ func readLockEntries(projectRoot string) ([]LockEntry, error) {
 		if len(parts) != 3 || !strings.HasPrefix(parts[2], "sha256:") {
 			return nil, fmt.Errorf("error: malformed line %d in karsis.lock: %q", idx+1, line)
 		}
+		if !isValidModulePath(parts[0]) {
+			return nil, fmt.Errorf("error: karsis.lock line %d: invalid module path %q", idx+1, parts[0])
+		}
+		if !isValidVersionRef(parts[1]) {
+			return nil, fmt.Errorf("error: karsis.lock line %d: invalid version ref %q", idx+1, parts[1])
+		}
+		if seen[parts[0]] {
+			return nil, fmt.Errorf("error: karsis.lock line %d: duplicate entry for %q", idx+1, parts[0])
+		}
+		seen[parts[0]] = true
 		out = append(out, LockEntry{
 			Module:  parts[0],
 			Version: parts[1],
@@ -360,6 +393,9 @@ func copyDirNoSymlinks(src, dst, modPath string) error {
 		rel, err := filepath.Rel(src, p)
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && rel != "." && d.Name() == ".git" {
+			return filepath.SkipDir
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {

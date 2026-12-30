@@ -3,6 +3,8 @@ package ts
 import (
 	"fmt"
 	"math"
+	"math/big"
+	"strconv"
 	"strings"
 
 	"karsis/sema"
@@ -169,10 +171,11 @@ func (e *emitter) constVal(cv *sema.ConstVal) string {
 		case math.IsNaN(cv.FloatVal):
 			return "NaN"
 		default:
+			fs := strconv.FormatFloat(cv.FloatVal, 'g', -1, 64)
 			if cv.Type.Kind == sema.Float {
-				return fmt.Sprintf("Math.fround(%g)", cv.FloatVal)
+				return fmt.Sprintf("Math.fround(%s)", fs)
 			}
-			return fmt.Sprintf("%g", cv.FloatVal)
+			return fs
 		}
 	}
 	if (cv.Type != nil && cv.Type.Kind == sema.UntypedString) || cv.StrVal != "" {
@@ -182,6 +185,23 @@ func (e *emitter) constVal(cv *sema.ConstVal) string {
 		elems := make([]string, len(cv.Elems))
 		for i, el := range cv.Elems {
 			elems[i] = e.constVal(el)
+		}
+		if cv.Type != nil {
+			switch cv.Type.Kind {
+			case sema.Struct:
+				return fmt.Sprintf("new %s(%s)", tsTypeName(cv.Type), strings.Join(elems, ", "))
+			case sema.Bitset:
+				var bits big.Int
+				for i, el := range cv.Elems {
+					if el != nil && (el.BoolVal || (el.IntVal != nil && el.IntVal.Sign() != 0)) {
+						bits.SetBit(&bits, i, 1)
+					}
+				}
+				if cv.Type.Len > 32 {
+					return bits.String() + "n"
+				}
+				return bits.String()
+			}
 		}
 		return "[" + strings.Join(elems, ", ") + "]"
 	}

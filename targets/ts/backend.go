@@ -355,13 +355,13 @@ func (e *emitter) emitCallable(fn *ir.Func, prefix string, retType string, trail
 		e.withDeferScope(func() {
 			e.emitContracts(fn.Contracts, ir.ContractRequire)
 			e.emitStmts(fn.Body)
-			e.emitContracts(fn.Contracts, ir.ContractEnsure)
 		})
 		lastIsRet := len(fn.Body) > 0
 		if lastIsRet {
 			_, lastIsRet = fn.Body[len(fn.Body)-1].(*ir.ReturnStmt)
 		}
 		if !lastIsRet {
+			e.emitContracts(fn.Contracts, ir.ContractEnsure)
 			e.emitNamedReturnTail(false)
 		}
 	}

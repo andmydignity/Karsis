@@ -194,7 +194,9 @@ int main() {
 		"rt.karsisCTSelectSlice(",
 		"rt.karsisCTXorSlice(",
 		"rt.karsisCTWipe(",
-		"((iz) ? ([x, y] = [y, x]) : undefined)",
+		"x = _swpC_",
+		"y = _swpC_",
+		")(iz);",
 		"rt.karsisCTDeclassifySlice(",
 	)
 }

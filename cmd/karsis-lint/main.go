@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -72,15 +73,60 @@ func emitDiags(diags []diag.Diagnostic, asJSON, failOnWarning bool) int {
 	return exitCode
 }
 
-func main() {
-	backendName := flag.String("backend", "c17", "target backend for target-aware lints ("+strings.Join(target.List(), ", ")+")")
-	triple := flag.String("target", "x86_64-linux-gnu", "target triple for backend validation")
-	metal := flag.Bool("metal", false, "enable bare-metal mode")
-	asJSON := flag.Bool("json", false, "emit diagnostics as a JSON array (for editors/Neovim)")
-	failOnWarning := flag.Bool("fail-on-warning", false, "exit non-zero if any warnings are emitted")
-	flag.Parse()
+func isBoolFlag(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(name)
+	if f == nil {
+		return false
+	}
+	bf, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && bf.IsBoolFlag()
+}
 
-	args := flag.Args()
+func parseArgs(fs *flag.FlagSet, raw []string) ([]string, error) {
+	var pos []string
+	i := 0
+	for i < len(raw) {
+		arg := raw[i]
+		if arg == "--" {
+			pos = append(pos, raw[i+1:]...)
+			break
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			pos = append(pos, arg)
+			i++
+			continue
+		}
+		trimmed := strings.TrimPrefix(arg, "--")
+		if len(trimmed) == len(arg) {
+			trimmed = strings.TrimPrefix(arg, "-")
+		}
+		name, _, hasEq := strings.Cut(trimmed, "=")
+		n := 1
+		if !hasEq && fs.Lookup(name) != nil && !isBoolFlag(fs, name) && i+1 < len(raw) {
+			n = 2
+		}
+		if err := fs.Parse(raw[i : i+n]); err != nil {
+			return nil, err
+		}
+		i += n
+	}
+	return pos, nil
+}
+
+func main() {
+	fs := flag.NewFlagSet("karsis-lint", flag.ContinueOnError)
+	backendName := fs.String("backend", "c17", "target backend for target-aware lints ("+strings.Join(target.List(), ", ")+")")
+	triple := fs.String("target", "x86_64-linux-gnu", "target triple for backend validation")
+	metal := fs.Bool("metal", false, "enable bare-metal mode")
+	asJSON := fs.Bool("json", false, "emit diagnostics as a JSON array (for editors/Neovim)")
+	failOnWarning := fs.Bool("fail-on-warning", false, "exit non-zero if any warnings are emitted")
+	args, err := parseArgs(fs, os.Args[1:])
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			os.Exit(0)
+		}
+		os.Exit(2)
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "usage: karsis-lint [flags] <file.krs|file.krx|dir> [...]")
 		os.Exit(2)

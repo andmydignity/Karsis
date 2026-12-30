@@ -119,13 +119,16 @@ func (g *generator) emitTiledVecWrapper(dst *strings.Builder, t *sema.Type) {
 	// reserve (rounds up to multiple of 8 lanes)
 	fmt.Fprintf(&sb, "static inline void %s_reserve(%s *v, size_t n) {\n", name, name)
 	sb.WriteString("    if (n <= v->cap) return;\n")
+	sb.WriteString("    if (n > SIZE_MAX - 7u) KARSIS_FAULT_UNWIND();\n")
 	sb.WriteString("    size_t chunks = (n + 7u) >> 3;\n")
 	sb.WriteString("    size_t nc = chunks << 3;\n")
 	if hasHot {
+		fmt.Fprintf(&sb, "    if (chunks > SIZE_MAX / sizeof(%s_CHUNK)) KARSIS_FAULT_UNWIND();\n", name)
 		fmt.Fprintf(&sb, "    %s_CHUNK *nh = (%s_CHUNK *)realloc(v->hot, chunks * sizeof(%s_CHUNK));\n", name, name, name)
 		sb.WriteString("    if (!nh) KARSIS_FAULT_UNWIND();\n    v->hot = nh;\n")
 	}
 	if hasCold {
+		fmt.Fprintf(&sb, "    if (nc > SIZE_MAX / sizeof(%s_COLD)) KARSIS_FAULT_UNWIND();\n", name)
 		fmt.Fprintf(&sb, "    %s_COLD *ncold = (%s_COLD *)realloc(v->cold, nc * sizeof(%s_COLD));\n", name, name, name)
 		sb.WriteString("    if (!ncold) KARSIS_FAULT_UNWIND();\n    v->cold = ncold;\n")
 	}
@@ -134,7 +137,7 @@ func (g *generator) emitTiledVecWrapper(dst *strings.Builder, t *sema.Type) {
 	// get / set / push / pop / tryGet
 	fmt.Fprintf(&sb, "static inline %s %s_get(const %s *a, size_t idx) {\n    if (idx >= a->len) KARSIS_FAULT_UNWIND();\n    %s\n}\n", elemC, name, name, gather)
 	fmt.Fprintf(&sb, "static inline void %s_set(%s *a, size_t idx, %s val) {\n    if (idx >= a->len) KARSIS_FAULT_UNWIND();\n%s}\n", name, name, elemC, scatter)
-	fmt.Fprintf(&sb, "static inline size_t %s_push(%s *v, %s val) {\n    if (v->len == v->cap) { %s_reserve(v, v->cap ? v->cap * 2u : 8u); }\n    size_t idx = v->len++;\n    %s_set(v, idx, val);\n    return idx;\n}\n", name, name, elemC, name, name)
+	fmt.Fprintf(&sb, "static inline size_t %s_push(%s *v, %s val) {\n    if (v->len == v->cap) { if (v->cap > SIZE_MAX / 2u) KARSIS_FAULT_UNWIND(); %s_reserve(v, v->cap ? v->cap * 2u : 8u); }\n    size_t idx = v->len++;\n    %s_set(v, idx, val);\n    return idx;\n}\n", name, name, elemC, name, name)
 	fmt.Fprintf(&sb, "static inline %s %s_pop(%s *v) {\n    if (v->len == 0) return (%s)KARSIS_ZERO_DECL;\n    size_t idx = --v->len;\n    %s val = {0};\n    {\n        const %s *a = v;\n        %s out = {0};\n", optC, name, name, optC, elemC, name, elemC)
 	if t.Elem.StructInfo != nil {
 		for _, f := range t.Elem.StructInfo.Fields {
@@ -207,11 +210,15 @@ func (g *generator) emitTiledSlotWrapper(dst *strings.Builder, t *sema.Type) {
 	sb.WriteString(scatter.String())
 	sb.WriteString("            a->hot[i >> 3]._karsis_alive[i & 7u] = 1u; a->live++;\n")
 	sb.WriteString("            return (KARSIS_SLOT_HANDLE){(uint32_t)i, a->hot[i >> 3]._karsis_gen[i & 7u], a->instance_id};\n        }\n    }\n")
+	sb.WriteString("    if (a->cap > SIZE_MAX / 2u) KARSIS_FAULT_UNWIND();\n")
 	sb.WriteString("    size_t nc = a->cap ? a->cap * 2u : 8u;\n")
+	sb.WriteString("    if (nc > SIZE_MAX - 7u) KARSIS_FAULT_UNWIND();\n")
 	sb.WriteString("    size_t chunks = (nc + 7u) >> 3; nc = chunks << 3;\n")
+	fmt.Fprintf(&sb, "    if (chunks > SIZE_MAX / sizeof(%s_CHUNK)) KARSIS_FAULT_UNWIND();\n", name)
 	fmt.Fprintf(&sb, "    %s_CHUNK *nh = (%s_CHUNK *)realloc(a->hot, chunks * sizeof(%s_CHUNK));\n", name, name, name)
 	sb.WriteString("    if (!nh) KARSIS_FAULT_UNWIND();\n    a->hot = nh;\n")
 	if hasCold {
+		fmt.Fprintf(&sb, "    if (nc > SIZE_MAX / sizeof(%s_COLD)) KARSIS_FAULT_UNWIND();\n", name)
 		fmt.Fprintf(&sb, "    %s_COLD *ncold = (%s_COLD *)realloc(a->cold, nc * sizeof(%s_COLD));\n", name, name, name)
 		sb.WriteString("    if (!ncold) KARSIS_FAULT_UNWIND();\n    a->cold = ncold;\n")
 	}
@@ -253,9 +260,17 @@ func (g *generator) emitTiledFieldAccess(b *strings.Builder, ie *ir.IndexExpr, f
 	if _, isIdent := ie.Target.(*ir.IdentExpr); !isIdent {
 		tTmp := g.nextTmp("TOBJ")
 		if isPtr {
-			g.line(b, "%s *%s = (%s);", g.cType(baseT), tTmp, tC)
+			constQual := ""
+			if tt.IsImmut {
+				constQual = "const "
+			}
+			g.line(b, "%s%s *%s = (%s);", constQual, g.cType(baseT), tTmp, tC)
 		} else if isExprLvalue(ie.Target) {
-			g.line(b, "%s *%s = &(%s);", g.cType(baseT), tTmp, tC)
+			constQual := ""
+			if g.isImmutLvalue(ie.Target) {
+				constQual = "const "
+			}
+			g.line(b, "%s%s *%s = &(%s);", constQual, g.cType(baseT), tTmp, tC)
 			isPtr = true
 		} else {
 			vTmp := g.nextTmp("TVAL")

@@ -151,7 +151,7 @@ func hashPackage(pkgRoot, pkg string) (string, error) {
 		if werr != nil {
 			return werr
 		}
-		if d.IsDir() && (d.Name() == ".git" || strings.HasPrefix(d.Name(), ".karsis-stage-") || strings.HasPrefix(d.Name(), ".karsis-bak-")) {
+		if d.IsDir() && filepath.Dir(p) == pkgRoot && d.Name() == ".git" {
 			return filepath.SkipDir
 		}
 		if d.Type()&os.ModeSymlink != 0 {
@@ -197,6 +197,27 @@ func VerifyLockfile(projectRoot string, requires map[string]string) error {
 		return err
 	}
 
+	lockPath := filepath.Join(projectRoot, "karsis.lock")
+	data, lockErr := os.ReadFile(lockPath)
+	if lockErr != nil && !os.IsNotExist(lockErr) {
+		return fmt.Errorf("error: reading karsis.lock: %w", lockErr)
+	}
+	var locked map[string]string
+	knownMods := make(map[string]bool, len(requires))
+	for pkg := range requires {
+		knownMods[pkg] = true
+	}
+	if lockErr == nil {
+		var perr error
+		locked, perr = parseLockfile(data, requires)
+		if perr != nil {
+			return perr
+		}
+		for pkg := range locked {
+			knownMods[pkg] = true
+		}
+	}
+
 	// Scan deps/ for symlinks and any directories containing .krs/.krx files.
 	srcPkgDirs := make(map[string]bool)
 	if depsExists {
@@ -207,14 +228,29 @@ func VerifyLockfile(projectRoot string, requires map[string]string) error {
 			if p == libsDir {
 				return nil
 			}
-			if d.IsDir() && (d.Name() == ".git" || strings.HasPrefix(d.Name(), ".karsis-stage-") || strings.HasPrefix(d.Name(), ".karsis-bak-")) {
-				return filepath.SkipDir
-			}
 			rel, err := filepath.Rel(libsDir, p)
 			if err != nil {
 				return err
 			}
 			relSlash := filepath.ToSlash(rel)
+			if d.IsDir() {
+				if d.Name() == ".git" && filepath.Dir(p) == libsDir {
+					return filepath.SkipDir
+				}
+				if strings.HasPrefix(d.Name(), ".karsis-stage-") || strings.HasPrefix(d.Name(), ".karsis-bak-") {
+					parentRel := filepath.ToSlash(filepath.Dir(rel))
+					insideKnownMod := false
+					for mod := range knownMods {
+						if parentRel == mod || strings.HasPrefix(parentRel, mod+"/") {
+							insideKnownMod = true
+							break
+						}
+					}
+					if !insideKnownMod {
+						return filepath.SkipDir
+					}
+				}
+			}
 			if d.Type()&os.ModeSymlink != 0 {
 				return fmt.Errorf("error: symlink prohibited at deps/%s", relSlash)
 			}
@@ -234,17 +270,11 @@ func VerifyLockfile(projectRoot string, requires map[string]string) error {
 		}
 	}
 
-	lockPath := filepath.Join(projectRoot, "karsis.lock")
-	data, lockErr := os.ReadFile(lockPath)
 	if !hasAnyDir && lockErr != nil && len(requires) == 0 {
 		return nil
 	}
 	if lockErr != nil {
 		return fmt.Errorf("error: deps/ is non-empty or karsis.mod has requires, but karsis.lock is missing")
-	}
-	locked, err := parseLockfile(data, requires)
-	if err != nil {
-		return err
 	}
 
 	// Collect all expected module paths (union of locked and requires).

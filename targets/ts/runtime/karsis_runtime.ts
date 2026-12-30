@@ -480,9 +480,15 @@ export function karsisCTWipe<T>(dst: KarsisView<T>): void {
 }
 
 export function karsisSliceCopy<T>(dst: KarsisView<T>, src: KarsisView<T>): void {
-  if (dst.len < src.len) karsisFault("slice.copy dst.len < src.len");
-  for (let i = 0; i < src.len; i++) {
-    dst.data[dst.offset + i] = src.data[src.offset + i];
+  const n = Math.min(dst.len, src.len);
+  if (dst.data === src.data && dst.offset > src.offset) {
+    for (let i = n - 1; i >= 0; i--) {
+      dst.data[dst.offset + i] = src.data[src.offset + i];
+    }
+  } else {
+    for (let i = 0; i < n; i++) {
+      dst.data[dst.offset + i] = src.data[src.offset + i];
+    }
   }
 }
 

@@ -300,10 +300,7 @@ func (g *generator) emitMultiCall(b *strings.Builder, call *ir.CallExpr, outPtrs
 		recvT := me.Base.Type()
 		if recvT != nil && recvT.Kind == sema.Nullable {
 			if g.opts.Hardened {
-				tmp := g.nextTmp("OPT")
-				g.line(b, "%s *%s = &(%s);", g.cType(recvT), tmp, recv)
-				g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
-				recv = "&" + tmp + "->value"
+				recv = "&" + g.emitHardenedOptRecv(b, me.Base, recvT, recv, "OPT")
 			} else {
 				recv = "&" + recv + ".value"
 			}
@@ -375,7 +372,19 @@ func (g *generator) wrapNullableIfNeeded(valC string, srcT, dstT *sema.Type) str
 
 func isSliceLvalue(e ir.Expr) bool {
 	switch ex := e.(type) {
-	case *ir.IdentExpr, *ir.IndexExpr:
+	case *ir.IdentExpr:
+		return true
+	case *ir.IndexExpr:
+		if ex.Target != nil {
+			if tt := ex.Target.Type(); tt != nil {
+				if tt.Kind == sema.Pointer && tt.Elem != nil {
+					tt = tt.Elem
+				}
+				if tt.Kind == sema.Vec || tt.Kind == sema.Slot || tt.Tiled || ex.IsBitset {
+					return false
+				}
+			}
+		}
 		return true
 	case *ir.MemberExpr:
 		return isSliceLvalue(ex.Base)
@@ -472,6 +481,9 @@ func (g *generator) emitBitsetShiftC(b *strings.Builder, t *sema.Type, isLeft bo
 	outTmp := g.nextTmp("BSO")
 	shTmp := g.nextTmp("BSH")
 	g.line(b, "%s %s = %s; %s %s = {0}; size_t %s = (size_t)(%s);", g.cType(t), inTmp, l, g.cType(t), outTmp, shTmp, r)
+	if g.opts.Hardened {
+		g.line(b, "if (KARSIS_UNLIKELY(%s >= %du)) KARSIS_FAULT_UNWIND();", shTmp, t.Len)
+	}
 	if isLeft {
 		g.line(b, "if (%s < %du) { size_t KARSIS_BY = %s / 8u; size_t KARSIS_BI = %s %% 8u; for (size_t KARSIS_I = %du; KARSIS_I-- > KARSIS_BY; ) { uint8_t KARSIS_V = (uint8_t)(%s.bytes[KARSIS_I - KARSIS_BY] << KARSIS_BI); if (KARSIS_BI != 0 && KARSIS_I - KARSIS_BY > 0) KARSIS_V |= (uint8_t)(%s.bytes[KARSIS_I - KARSIS_BY - 1u] >> (8u - KARSIS_BI)); %s.bytes[KARSIS_I] = KARSIS_V; } }",
 			shTmp, t.Len, shTmp, shTmp, nb, inTmp, inTmp, outTmp)
@@ -498,26 +510,31 @@ func emitCTCmp(op syntax.Kind, lt, rt *sema.Type, l, r string) string {
 		rt = rt.Elem
 	}
 	if widen == "__int128" {
-		lhi := fmt.Sprintf("(((uint64_t)KARSIS_SECRET_BARRIER_U64((uint64_t)(((__int128)(%s)) >> 64))) ^ (UINT64_C(1) << 63))", l)
-		llo := fmt.Sprintf("KARSIS_SECRET_BARRIER_U64((uint64_t)((__int128)(%s)))", l)
-		rhi := fmt.Sprintf("(((uint64_t)KARSIS_SECRET_BARRIER_U64((uint64_t)(((__int128)(%s)) >> 64))) ^ (UINT64_C(1) << 63))", r)
-		rlo := fmt.Sprintf("KARSIS_SECRET_BARRIER_U64((uint64_t)((__int128)(%s)))", r)
+		lhi := "_karsis_lhi"
+		llo := "_karsis_llo"
+		rhi := "_karsis_rhi"
+		rlo := "_karsis_rlo"
 		eq := fmt.Sprintf("KARSIS_CT_EQ_ZERO_U64((%s ^ %s) | (%s ^ %s))", lhi, rhi, llo, rlo)
 		ltExpr := fmt.Sprintf("((uint8_t)(KARSIS_CT_LT_U64(%s, %s) | (KARSIS_CT_EQ_ZERO_U64(%s ^ %s) & KARSIS_CT_LT_U64(%s, %s))))", lhi, rhi, lhi, rhi, llo, rlo)
 		gtExpr := fmt.Sprintf("((uint8_t)(KARSIS_CT_LT_U64(%s, %s) | (KARSIS_CT_EQ_ZERO_U64(%s ^ %s) & KARSIS_CT_LT_U64(%s, %s))))", rhi, lhi, rhi, lhi, rlo, llo)
+		var resExpr string
 		switch op {
 		case syntax.EQ:
-			return eq
+			resExpr = eq
 		case syntax.NE:
-			return fmt.Sprintf("((uint8_t)(%s ^ 1u))", eq)
+			resExpr = fmt.Sprintf("((uint8_t)(%s ^ 1u))", eq)
 		case syntax.LT:
-			return ltExpr
+			resExpr = ltExpr
 		case syntax.GT:
-			return gtExpr
+			resExpr = gtExpr
 		case syntax.LE:
-			return fmt.Sprintf("((uint8_t)(%s ^ 1u))", gtExpr)
+			resExpr = fmt.Sprintf("((uint8_t)(%s ^ 1u))", gtExpr)
 		case syntax.GE:
-			return fmt.Sprintf("((uint8_t)(%s ^ 1u))", ltExpr)
+			resExpr = fmt.Sprintf("((uint8_t)(%s ^ 1u))", ltExpr)
+		}
+		if resExpr != "" {
+			return fmt.Sprintf("(__extension__({ __int128 _karsis_l = (__int128)(%s); __int128 _karsis_r = (__int128)(%s); uint64_t %s = (((uint64_t)KARSIS_SECRET_BARRIER_U64((uint64_t)(_karsis_l >> 64))) ^ (UINT64_C(1) << 63)); uint64_t %s = KARSIS_SECRET_BARRIER_U64((uint64_t)_karsis_l); uint64_t %s = (((uint64_t)KARSIS_SECRET_BARRIER_U64((uint64_t)(_karsis_r >> 64))) ^ (UINT64_C(1) << 63)); uint64_t %s = KARSIS_SECRET_BARRIER_U64((uint64_t)_karsis_r); %s; }))",
+				l, r, lhi, llo, rhi, rlo, resExpr)
 		}
 	}
 	isSigned := widen == "int64_t" || (widen == "" && lt != nil && lt.IsSignedInt())
@@ -881,6 +898,10 @@ func (g *generator) emitLetExprC(b *strings.Builder, ex *ir.LetExpr, hint *sema.
 		alias := mangleVar(id.Name)
 		if id.Name == "this" {
 			alias = "(*self)"
+		} else if a, ok := g.letAliases[id.Name]; ok {
+			alias = a
+		} else if _, isLocal := g.varTypes[id.Name]; !isLocal && g.isGlobal(id.Name) {
+			alias = g.mangleGlobal(id.Name)
 		}
 		prevAlias, hadAlias := g.letAliases[ex.Name]
 		prevType, hadType := g.varTypes[ex.Name]
@@ -904,11 +925,22 @@ func (g *generator) emitLetExprC(b *strings.Builder, ex *ir.LetExpr, hint *sema.
 	cName := mangleVar(ex.Name)
 	g.line(b, "%s %s = %s;", g.cType(vt), cName, val)
 	if vt != nil && vt.ContainsSecret() {
-		g.registerRetWipe(b, cName)
+		if len(g.exitStack) > 0 {
+			g.registerCleanup(b, vt, cName)
+		} else {
+			g.registerRetWipe(b, cName)
+		}
 	}
+	prevAlias, hadAlias := g.letAliases[ex.Name]
+	delete(g.letAliases, ex.Name)
 	prev, had := g.varTypes[ex.Name]
 	g.varTypes[ex.Name] = vt
 	res := g.emitExprC(b, ex.Body, hint)
+	if hadAlias {
+		g.letAliases[ex.Name] = prevAlias
+	} else {
+		delete(g.letAliases, ex.Name)
+	}
 	if had {
 		g.varTypes[ex.Name] = prev
 	} else {
@@ -1182,6 +1214,11 @@ func (g *generator) emitIndexExprC(b *strings.Builder, ex *ir.IndexExpr) string 
 			g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", ti, tt.Len)
 			iC = ti
 		}
+		if !isExprLvalue(ex.Target) {
+			vTmp := g.nextTmp("TVAL")
+			g.line(b, "%s %s = (%s);", g.cType(tt), vTmp, tC)
+			tC = vTmp
+		}
 		return fmt.Sprintf("%s_get(&%s, %s)", "KARSIS_"+tt.Canonical(), tC, iC)
 	}
 	if tt.Kind == sema.Pointer && tt.Elem != nil && tt.Elem.Kind == sema.Array && tt.Elem.Tiled {
@@ -1193,11 +1230,16 @@ func (g *generator) emitIndexExprC(b *strings.Builder, ex *ir.IndexExpr) string 
 		}
 		return fmt.Sprintf("%s_get(%s, %s)", "KARSIS_"+tt.Elem.Canonical(), tC, iC)
 	}
-	if tt.Kind == sema.Vec {
+	if tt.Kind == sema.Vec || tt.Kind == sema.Slot {
+		if !isExprLvalue(ex.Target) {
+			vTmp := g.nextTmp("CVAL")
+			g.line(b, "%s %s = (%s);", g.cType(tt), vTmp, tC)
+			tC = vTmp
+		}
 		return fmt.Sprintf("%s_get(&%s, %s)", "KARSIS_"+tt.Canonical(), tC, iC)
 	}
-	if tt.Kind == sema.Slot {
-		return fmt.Sprintf("%s_get(&%s, %s)", "KARSIS_"+tt.Canonical(), tC, iC)
+	if tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Vec || tt.Elem.Kind == sema.Slot) {
+		return fmt.Sprintf("%s_get(%s, %s)", "KARSIS_"+tt.Elem.Canonical(), tC, iC)
 	}
 	if ex.IsBitset {
 		if tt.Len <= 64 {
@@ -1220,6 +1262,9 @@ func (g *generator) emitIndexExprC(b *strings.Builder, ex *ir.IndexExpr) string 
 		if g.opts.Hardened {
 			g.line(b, "if (KARSIS_UNLIKELY(%s >= %du)) KARSIS_FAULT_UNWIND();", ti, tt.Len)
 		}
+		if tt.IsSecret {
+			return fmt.Sprintf("((uint8_t)KARSIS_SECRET_BARRIER_U64((KARSIS_SECRET_BARRIER_U64((uint64_t)(%s).bytes[%s / 8u]) >> (%s %% 8u)) & 1ULL))", tC, ti, ti)
+		}
 		return fmt.Sprintf("((uint8_t)(((%s).bytes[%s / 8u] >> (%s %% 8u)) & 1u))", tC, ti, ti)
 	}
 	if g.opts.Hardened {
@@ -1241,10 +1286,11 @@ func (g *generator) emitIndexExprC(b *strings.Builder, ex *ir.IndexExpr) string 
 				g.line(b, "%s%s *%s = &(%s); size_t %s = (size_t)(%s);", constQual, g.cType(tt), tVal, tC, tIdx, iC)
 			} else {
 				constQual := ""
-				if tt != nil && tt.Kind == sema.Pointer && tt.IsImmut {
+				ct := g.cType(tt)
+				if tt != nil && tt.Kind == sema.Pointer && tt.IsImmut && !strings.HasPrefix(ct, "const ") {
 					constQual = "const "
 				}
-				g.line(b, "%s%s %s = %s; size_t %s = (size_t)(%s);", constQual, g.cType(tt), tVal, tC, tIdx, iC)
+				g.line(b, "%s%s %s = %s; size_t %s = (size_t)(%s);", constQual, ct, tVal, tC, tIdx, iC)
 			}
 			if baseT.Kind == sema.Array {
 				g.line(b, "if (KARSIS_UNLIKELY(%s >= %dULL)) KARSIS_FAULT_UNWIND();", tIdx, baseT.Len)
@@ -1271,7 +1317,11 @@ func (g *generator) emitSliceExprC(b *strings.Builder, ex *ir.SliceExpr, hint *s
 		dotOp = "->"
 		baseT = tt.Elem
 	} else if tt != nil && tt.Kind == sema.Array && isSliceLvalue(ex.Target) {
-		g.line(b, "%s *%s = &(%s);", g.cType(tt), tVal, tC)
+		constQual := ""
+		if g.isImmutLvalue(ex.Target) {
+			constQual = "const "
+		}
+		g.line(b, "%s%s *%s = &(%s);", constQual, g.cType(tt), tVal, tC)
 		dotOp = "->"
 	} else {
 		g.line(b, "%s %s = %s;", g.cType(tt), tVal, tC)
@@ -1397,8 +1447,12 @@ func (g *generator) emitMemberExprC(b *strings.Builder, ex *ir.MemberExpr) strin
 	if tt != nil && tt.Kind == sema.Nullable {
 		if g.opts.Hardened {
 			if isSliceLvalue(ex.Base) {
+				constQual := ""
+				if g.isImmutLvalue(ex.Base) {
+					constQual = "const "
+				}
 				tmp := g.nextTmp("OPT")
-				g.line(b, "%s *%s = &(%s);", g.cType(tt), tmp, tC)
+				g.line(b, "%s%s *%s = &(%s);", constQual, g.cType(tt), tmp, tC)
 				g.line(b, "if (KARSIS_UNLIKELY(%s->valid != 1u)) KARSIS_FAULT_UNWIND();", tmp)
 				return tmp + "->value." + mangleField(ex.Name)
 			}
@@ -1420,6 +1474,9 @@ func (g *generator) isImmutLvalue(e ir.Expr) bool {
 	case *ir.IdentExpr:
 		if x.Name == "this" {
 			return g.curMethod != nil && g.curMethod.IsImmut
+		}
+		if _, isLocal := g.varTypes[x.Name]; !isLocal && g.isGlobal(x.Name) {
+			return true
 		}
 	case *ir.MemberExpr:
 		return g.isImmutLvalue(x.Base)

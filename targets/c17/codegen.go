@@ -228,6 +228,14 @@ func (g *generator) assembleSecretCU(banner, pkgRel string) string {
 		sb.WriteString(g.typeBuf.String())
 		sb.WriteByte('\n')
 		sb.WriteString(g.pubHeaderBuf.String())
+		if g.opts.Mode == "lib" {
+			for _, gi := range g.prog.Globals {
+				fmt.Fprintf(&sb, "static const %s %s = %s;\n", g.cType(gi.Type), g.mangleGlobal(gi.Name), g.constExprC(gi.Val))
+			}
+			if len(g.prog.Globals) > 0 {
+				sb.WriteByte('\n')
+			}
+		}
 		if g.secretProtoBuf.Len() > 0 {
 			sb.WriteString(g.secretProtoBuf.String())
 		}

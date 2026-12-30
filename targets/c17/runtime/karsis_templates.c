@@ -157,14 +157,12 @@ static void *KARSIS_STD_io_readStream_{N}_TH(void *p) {
     }
     {CH}_close_write(ch); {CH}_task_finish(ch); return NULL;
 }
-static void KARSIS_STD_io_readStream_{N}_TASK(void *p) { (void)KARSIS_STD_io_readStream_{N}_TH(p); }
 static inline {CH} *KARSIS_STD_io_readStream_{N}(void) {
     {CH} *ch = ({CH} *)calloc(1, sizeof({CH})); if (!ch) KARSIS_FAULT_UNWIND();
     pthread_mutex_init(&ch->mtx, NULL); pthread_cond_init(&ch->cond, NULL);
     ch->cancel_pipe[0] = -1; ch->cancel_pipe[1] = -1;
     if (pipe(ch->cancel_pipe) == 0) { fcntl(ch->cancel_pipe[0], F_SETFL, O_NONBLOCK); fcntl(ch->cancel_pipe[1], F_SETFL, O_NONBLOCK); }
-    if (karsis_ws_global_submit(KARSIS_STD_io_readStream_{N}_TASK, ch)) { ch->pooled = 1; }
-    else if (pthread_create(&ch->th, NULL, KARSIS_STD_io_readStream_{N}_TH, ch) != 0) { if (ch->cancel_pipe[0] >= 0) close(ch->cancel_pipe[0]); if (ch->cancel_pipe[1] >= 0) close(ch->cancel_pipe[1]); pthread_cond_destroy(&ch->cond); pthread_mutex_destroy(&ch->mtx); free(ch); KARSIS_FAULT_UNWIND(); }
+    if (pthread_create(&ch->th, NULL, KARSIS_STD_io_readStream_{N}_TH, ch) != 0) { if (ch->cancel_pipe[0] >= 0) close(ch->cancel_pipe[0]); if (ch->cancel_pipe[1] >= 0) close(ch->cancel_pipe[1]); pthread_cond_destroy(&ch->cond); pthread_mutex_destroy(&ch->mtx); free(ch); KARSIS_FAULT_UNWIND(); }
     ch->started = 1; return ch;
 }
 /* ===== HANDLE_READSTREAM ===== */
@@ -192,7 +190,6 @@ static void *KARSIS_STD_{PKG}_readStream_{N}_TH(void *p) {
     karsis_fd_release_stream(h.handle, orig_epoch, {CLOSE});
     {CH}_close_write(ch); {CH}_task_finish(ch); return NULL;
 }
-static void KARSIS_STD_{PKG}_readStream_{N}_TASK(void *p) { (void)KARSIS_STD_{PKG}_readStream_{N}_TH(p); }
 static inline {CH} *KARSIS_STD_{PKG}_readStream_{N}({HANDLE} h) {
     {CH} *ch = ({CH} *)calloc(1, sizeof({CH})); if (!ch) KARSIS_FAULT_UNWIND();
     pthread_mutex_init(&ch->mtx, NULL); pthread_cond_init(&ch->cond, NULL);
@@ -205,8 +202,7 @@ static inline {CH} *KARSIS_STD_{PKG}_readStream_{N}({HANDLE} h) {
     if (!a) { karsis_fd_release_stream(h.handle, orig_epoch, 1); pthread_cond_destroy(&ch->cond); pthread_mutex_destroy(&ch->mtx); free(ch); KARSIS_FAULT_UNWIND(); }
     if (pipe(ch->cancel_pipe) == 0) { fcntl(ch->cancel_pipe[0], F_SETFL, O_NONBLOCK); fcntl(ch->cancel_pipe[1], F_SETFL, O_NONBLOCK); }
     a->ch = ch; a->h = h; a->orig_epoch = orig_epoch; a->fd = raw_fd;
-    if (karsis_ws_global_submit(KARSIS_STD_{PKG}_readStream_{N}_TASK, a)) { ch->pooled = 1; }
-    else if (pthread_create(&ch->th, NULL, KARSIS_STD_{PKG}_readStream_{N}_TH, a) != 0) { karsis_fd_release_stream(h.handle, orig_epoch, 1); if (ch->cancel_pipe[0] >= 0) close(ch->cancel_pipe[0]); if (ch->cancel_pipe[1] >= 0) close(ch->cancel_pipe[1]); pthread_cond_destroy(&ch->cond); pthread_mutex_destroy(&ch->mtx); free(a); free(ch); KARSIS_FAULT_UNWIND(); }
+    if (pthread_create(&ch->th, NULL, KARSIS_STD_{PKG}_readStream_{N}_TH, a) != 0) { karsis_fd_release_stream(h.handle, orig_epoch, 1); if (ch->cancel_pipe[0] >= 0) close(ch->cancel_pipe[0]); if (ch->cancel_pipe[1] >= 0) close(ch->cancel_pipe[1]); pthread_cond_destroy(&ch->cond); pthread_mutex_destroy(&ch->mtx); free(a); free(ch); KARSIS_FAULT_UNWIND(); }
     ch->started = 1; return ch;
 }
 /* ===== PARSESTREAM ===== */
@@ -240,7 +236,6 @@ static void *KARSIS_STD_io_parseStream_{VKEY}_{N}_TH(void *p) {
     pthread_mutex_lock(&out->mtx); out->upstream_wake = NULL; out->upstream_ctx = NULL; pthread_mutex_unlock(&out->mtx);
     {IN}_join(in); {OUT}_close_write(out); {OUT}_task_finish(out); return NULL;
 }
-static void KARSIS_STD_io_parseStream_{VKEY}_{N}_TASK(void *p) { (void)KARSIS_STD_io_parseStream_{VKEY}_{N}_TH(p); }
 static inline {OUT} *KARSIS_STD_io_parseStream_{VKEY}_{N}({IN} *in, char delim) {
     {OUT} *out = ({OUT} *)calloc(1, sizeof({OUT}));
     KARSIS_PS_ARGS_{KEY} *a = (KARSIS_PS_ARGS_{KEY} *)calloc(1, sizeof(KARSIS_PS_ARGS_{KEY}));
@@ -250,8 +245,7 @@ static inline {OUT} *KARSIS_STD_io_parseStream_{VKEY}_{N}({IN} *in, char delim) 
     if (pipe(out->cancel_pipe) == 0) { fcntl(out->cancel_pipe[0], F_SETFL, O_NONBLOCK); fcntl(out->cancel_pipe[1], F_SETFL, O_NONBLOCK); }
     a->out = out; a->in = in; a->delim = delim;
     out->upstream_wake = {IN}_wake; out->upstream_ctx = in;
-    if (karsis_ws_global_submit(KARSIS_STD_io_parseStream_{VKEY}_{N}_TASK, a)) { out->pooled = 1; }
-    else if (pthread_create(&out->th, NULL, KARSIS_STD_io_parseStream_{VKEY}_{N}_TH, a) != 0) {
+    if (pthread_create(&out->th, NULL, KARSIS_STD_io_parseStream_{VKEY}_{N}_TH, a) != 0) {
         out->upstream_wake = NULL; out->upstream_ctx = NULL; {IN}_join(in);
         if (out->cancel_pipe[0] >= 0) close(out->cancel_pipe[0]);
         if (out->cancel_pipe[1] >= 0) close(out->cancel_pipe[1]);

@@ -386,14 +386,6 @@ typedef struct KARSIS_TIME_DATETIME {
     uint32_t nanos;
 } KARSIS_TIME_DATETIME;
 #endif
-#ifndef KARSIS_DEF_TIME_DEADLINE
-#define KARSIS_DEF_TIME_DEADLINE
-typedef struct KARSIS_TIME_DEADLINE { uint64_t deadline_ns; } KARSIS_TIME_DEADLINE;
-#endif
-#ifndef KARSIS_DEF_ATOMIC_BOOL
-#define KARSIS_DEF_ATOMIC_BOOL
-typedef struct KARSIS_ATOMIC_BOOL { uint8_t v; } KARSIS_ATOMIC_BOOL;
-#endif
 uint64_t KARSIS_STD_time_now(void);
 KARSIS_TIME_SYSTEMTIME KARSIS_STD_time_unixNow(void);
 void KARSIS_STD_time_sleep(uint64_t ns);
@@ -714,9 +706,17 @@ static inline void KARSIS_STD_metal_waitForInterrupt(void) {
 #if defined(__x86_64__) || defined(_M_X64)
     __asm__ __volatile__("sti; hlt" ::: "memory");
 #elif defined(__aarch64__)
-    __asm__ __volatile__("msr daifclr, #2; wfi" ::: "memory");
+    uint8_t prev = KARSIS_STD_metal_irqSave();
+    __asm__ __volatile__("dsb sy; wfi" ::: "memory");
+    if (prev) {
+        __asm__ __volatile__("msr daifclr, #2; isb" ::: "memory");
+    }
 #elif defined(__riscv)
-    __asm__ __volatile__("csrsi mstatus, 8; wfi" ::: "memory");
+    uint8_t prev = KARSIS_STD_metal_irqSave();
+    __asm__ __volatile__("fence; wfi" ::: "memory");
+    if (prev) {
+        __asm__ __volatile__("csrsi mstatus, 8" ::: "memory");
+    }
 #endif
 }
 static inline void KARSIS_STD_metal_tlbFlushPage(KARSIS_METAL_ADDR va) {
@@ -846,8 +846,10 @@ static inline void karsis_slice_copy(void *dst, size_t dlen, const void *src, si
     if (is_secret) {
         volatile uint8_t *cd = (volatile uint8_t *)dst;
         const volatile uint8_t *cs = (const volatile uint8_t *)src;
-        if (cd < cs) { for (size_t i = 0; i < nb; i++) cd[i] = cs[i]; }
-        else if (cd > cs) { for (size_t i = nb; i > 0; i--) cd[i - 1u] = cs[i - 1u]; }
+        uintptr_t du = (uintptr_t)cd;
+        uintptr_t su = (uintptr_t)cs;
+        if (du < su) { for (size_t i = 0; i < nb; i++) cd[i] = cs[i]; }
+        else if (du > su) { for (size_t i = nb; i > 0; i--) cd[i - 1u] = cs[i - 1u]; }
         __asm__ __volatile__("" ::: "memory");
     } else {
         memmove(dst, src, nb);

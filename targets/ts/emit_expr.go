@@ -9,6 +9,47 @@ import (
 	"karsis/syntax"
 )
 
+func isArrayCmpOp(op syntax.Kind) bool {
+	switch op {
+	case syntax.EQ, syntax.NE, syntax.LT, syntax.LE, syntax.GT, syntax.GE:
+		return true
+	}
+	return false
+}
+
+func emitArrayCmpTS(op syntax.Kind, lt, rt *sema.Type, lVal, rVal string) string {
+	lIsArr := lt != nil && lt.Kind == sema.Array
+	rIsArr := rt != nil && rt.Kind == sema.Array
+	arrLen := uint64(0)
+	lElemT, rElemT := lt, rt
+	if lIsArr {
+		arrLen = lt.Len
+		lElemT = lt.Elem
+	}
+	if rIsArr {
+		arrLen = rt.Len
+		rElemT = rt.Elem
+	}
+	opStr := op.String()
+	switch op {
+	case syntax.EQ:
+		opStr = "==="
+	case syntax.NE:
+		opStr = "!=="
+	}
+	lElem := "_l"
+	if lIsArr {
+		lElem = "_l[_i]"
+	}
+	rElem := "_r"
+	if rIsArr {
+		rElem = "_r[_i]"
+	}
+	lExpr, rExpr, _ := promoteBigInt(lElem, rElem, lElemT, rElemT)
+	return fmt.Sprintf("(((_l, _r) => { for (let _i = 0; _i < %d; _i++) { if (!(%s %s %s)) return false; } return true; })(%s, %s))",
+		arrLen, lExpr, opStr, rExpr, lVal, rVal)
+}
+
 func isBigIntType(t *sema.Type) bool {
 	return t != nil && (t.Kind == sema.I64 || t.Kind == sema.UI64 || (t.Kind == sema.Bitset && t.Len > 32))
 }
@@ -176,6 +217,9 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 			}
 			return eq
 		}
+		if isArrayCmpOp(x.Op) && ((lt != nil && lt.Kind == sema.Array) || (rt != nil && rt.Kind == sema.Array)) {
+			return emitArrayCmpTS(x.Op, lt, rt, lVal, rVal)
+		}
 		leftStr, rightStr, bigExpr := promoteBigInt(lVal, rVal, lt, rt)
 		resT := x.Type()
 		if (x.Op == syntax.SLASH || x.Op == syntax.PERCENT) && ((lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger())) {
@@ -227,6 +271,10 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		return e.emitLetExpr(x)
 	case *ir.IndexExpr:
 		tgt, tt, idx := e.emitExpr(x.Target), x.Target.Type(), e.emitExpr(x.Index)
+		if tt != nil && tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Array || tt.Elem.Kind == sema.View || tt.Elem.Kind == sema.Vec || tt.Elem.Kind == sema.Slot || tt.Elem.Kind == sema.Bitset) {
+			tgt = tgt + ".value"
+			tt = tt.Elem
+		}
 		if x.IsBitset {
 			if tt != nil && tt.Len > 32 {
 				return fmt.Sprintf("((((%s) >> BigInt(%s)) & 1n) !== 0n)", tgt, idx)
@@ -248,10 +296,19 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		return fmt.Sprintf("%s[%s]", tgt, idx)
 	case *ir.SliceExpr:
 		tgt, tt, lo := e.emitExpr(x.Target), x.Target.Type(), "0"
+		isPtrUnwrap := false
+		if tt != nil && tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Array || tt.Elem.Kind == sema.View || tt.Elem.Kind == sema.Vec) {
+			tgt = tgt + ".value"
+			tt = tt.Elem
+			isPtrUnwrap = true
+		}
 		if x.Low != nil {
 			lo = e.emitExpr(x.Low)
 		}
 		_, tgtIsIdent := x.Target.(*ir.IdentExpr)
+		if isPtrUnwrap {
+			tgtIsIdent = false
+		}
 		loIsSimple := lo == "0"
 		if x.Low != nil {
 			if _, ok := x.Low.(*ir.IdentExpr); ok {
@@ -677,7 +734,9 @@ func (e *emitter) emitCall(x *ir.CallExpr) string {
 					if me.Name == "close" && rt.Kind == sema.Stream {
 						return fmt.Sprintf("(void %s.return(undefined))", tgtExpr)
 					}
-					if me.AutoDeref && rt.Elem != nil {
+					if rt.Kind == sema.Nullable && rt.Elem != nil {
+						tgtExpr, rt = "("+tgtExpr+").value", rt.Elem
+					} else if (me.AutoDeref || (rt.Kind == sema.Pointer && rt.Elem != nil && (rt.Elem.Kind == sema.Vec || rt.Elem.Kind == sema.Slot || rt.Elem.Kind == sema.Array || rt.Elem.Kind == sema.View))) && rt.Elem != nil {
 						tgtExpr, rt = tgtExpr+".value", rt.Elem
 					}
 					key := rt.PkgName + "." + rt.Name + "." + me.Name
@@ -1031,10 +1090,16 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 						tTmp, iTmp := e.nextTmp("swpT"), e.nextTmp("swpI")
 						params = append(params, tTmp, iTmp)
 						cargs = append(cargs, e.emitExpr(ex.Target), e.emitExpr(ex.Index))
-						if tt := ex.Target.Type(); tt != nil && tt.Kind == sema.View {
-							return fmt.Sprintf("%s.data[%s.offset + (%s)]", tTmp, tTmp, iTmp)
+						tt := ex.Target.Type()
+						tgtRef := tTmp
+						if tt != nil && tt.Kind == sema.Pointer && tt.Elem != nil && (tt.Elem.Kind == sema.Array || tt.Elem.Kind == sema.View) {
+							tgtRef = tTmp + ".value"
+							tt = tt.Elem
 						}
-						return fmt.Sprintf("%s[%s]", tTmp, iTmp)
+						if tt != nil && tt.Kind == sema.View {
+							return fmt.Sprintf("%s.data[%s.offset + (%s)]", tgtRef, tgtRef, iTmp)
+						}
+						return fmt.Sprintf("%s[%s]", tgtRef, iTmp)
 					case *ir.MemberExpr:
 						bTmp := e.nextTmp("swpB")
 						params = append(params, bTmp)
@@ -1049,12 +1114,21 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 				}
 				l0 := bindLval(u0.Operand)
 				l1 := bindLval(u1.Operand)
+				if spec.arity == 1 {
+					cTmp := e.nextTmp("swpC")
+					aTmp := e.nextTmp("swpA")
+					bTmp := e.nextTmp("swpB")
+					params = append([]string{cTmp}, params...)
+					cargs = append([]string{args[0]}, cargs...)
+					body := fmt.Sprintf("(() => { const %s = %s; const %s = %s; %s = %s ? %s : %s; %s = %s ? %s : %s; })()",
+						aTmp, l0, bTmp, l1,
+						l0, cTmp, bTmp, aTmp,
+						l1, cTmp, aTmp, bTmp)
+					return fmt.Sprintf("((%s) => %s)(%s)", strings.Join(params, ", "), body, strings.Join(cargs, ", "))
+				}
 				swap := fmt.Sprintf("([%s, %s] = [%s, %s])", l0, l1, l1, l0)
 				if len(params) > 0 {
 					swap = fmt.Sprintf("((%s) => %s)(%s)", strings.Join(params, ", "), swap, strings.Join(cargs, ", "))
-				}
-				if spec.arity == 1 {
-					return fmt.Sprintf("((%s) ? %s : undefined)", args[0], swap)
 				}
 				return swap
 			}
@@ -1130,6 +1204,9 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 		n := int64(32)
 		if ct != nil && len(ct.TypeArgs) > 0 && ct.TypeArgs[0].HasInt && ct.TypeArgs[0].IntVal != nil {
 			n = ct.TypeArgs[0].IntVal.Int64()
+		}
+		if n > 64 {
+			return fmt.Sprintf("(BigInt.asUintN(64, BigInt(%s)) & ((1n << %dn) - 1n))", args[0], n)
 		}
 		if n > 32 {
 			return fmt.Sprintf("(BigInt(%s) & ((1n << %dn) - 1n))", args[0], n)

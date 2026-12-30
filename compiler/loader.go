@@ -158,6 +158,9 @@ func (l *PkgLoader) LoadDir(dir, impKey, defaultPkgName string) error {
 	if absDir, err := filepath.Abs(dir); err == nil {
 		canonDir = filepath.Clean(absDir)
 	}
+	if realDir, err := filepath.EvalSymlinks(canonDir); err == nil {
+		canonDir = filepath.Clean(realDir)
+	}
 	if prevKey, exists := l.dirToKey[canonDir]; exists && prevKey != impKey {
 		if l.visiting[prevKey] {
 			return fmt.Errorf("error: circular package import involving %q (alias of %q)", impKey, prevKey)
