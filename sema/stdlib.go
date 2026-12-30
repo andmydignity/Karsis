@@ -144,17 +144,24 @@ func himfn(params, rets []*Type, tps ...string) *StdFunc {
 var stdModules map[string]*StdModule
 
 // GetStdModule returns the built-in specification for a stdlib module.
+// Accepts both "std/<name>" (Karsis 0.6 import form) and bare "<name>" (internal lookups).
 func GetStdModule(name string) *StdModule {
 	if stdModules == nil {
 		initStdlib()
 	}
+	if len(name) > 4 && name[:4] == "std/" {
+		name = name[4:]
+	}
 	return stdModules[name]
 }
 
-// IsStdModuleName reports whether name is a reserved stdlib module name.
+// IsStdModuleName reports whether name is a stdlib module path or name.
 func IsStdModuleName(name string) bool {
 	if stdModules == nil {
 		initStdlib()
+	}
+	if len(name) > 4 && name[:4] == "std/" {
+		name = name[4:]
 	}
 	_, ok := stdModules[name]
 	return ok
@@ -258,18 +265,24 @@ func initStdlib() {
 		"E":     {Type: TDouble, FloatVal: 2.71828182845904523536, IsFloat: true},
 		"SQRT2": {Type: TDouble, FloatVal: 1.41421356237309504880, IsFloat: true},
 	}
-	mathMod.addMany([]string{"sqrt", "abs", "floor", "ceil", "round", "absInt"}, func() *StdFunc { return sfn(ts(tpT), ts(tpT), "T") })
+	mathMod.addMany([]string{"sqrt", "abs", "floor", "ceil", "round"}, func() *StdFunc { return sfn(ts(tpT), ts(tpT), "T") })
 	mathMod.addMany([]string{"sin", "cos", "tan", "log", "exp"}, func() *StdFunc { return hfn(ts(tpT), ts(tpT), "T") })
-	mathMod.addMany([]string{"fmin", "fmax", "min", "max"}, func() *StdFunc { return sfn(ts(tpT, tpT), ts(tpT), "T") })
+	mathMod.addMany([]string{"min", "max"}, func() *StdFunc { return sfn(ts(tpT, tpT), ts(tpT), "T") })
 	mathMod.addMany([]string{"atan2", "pow"}, func() *StdFunc { return hfn(ts(tpT, tpT), ts(tpT), "T") })
-	mathMod.addMany([]string{"fclamp", "clamp"}, func() *StdFunc { return sfn(ts(tpT, tpT, tpT), ts(tpT), "T") })
+	mathMod.addFunc("clamp", sfn(ts(tpT, tpT, tpT), ts(tpT), "T"))
 	mathMod.addMany([]string{"isNan", "isInf", "isFinite"}, func() *StdFunc { return sfn(ts(tpT), ts(TBool), "T") })
 	mathMod.addMany([]string{"checkedAdd", "checkedSub", "checkedMul"}, func() *StdFunc { return sfn(ts(tpT, tpT), ts(tpT, TBool), "T") })
 	mathMod.addFunc("tryToI64", sfn(ts(tpT), ts(TI64, TBool), "T"))
 
+	// <binary>
+	binaryMod := reg(newStdMod("binary", false))
+	endianEnum := binaryMod.addEnum("Endian", "LE", "BE")
+	binaryMod.addFunc("toBytes", sfn(ts(viewUI8, tpT), ts(TVoid), "Order", "T"))
+	binaryMod.addFunc("fromBytes", sfn(ts(imviewUI8), ts(tpT), "T", "Order"))
+
 	// <slice>
 	sliceMod := reg(newStdMod("slice", false))
-	endianEnum := sliceMod.addEnum("Endian", "LE", "BE")
+	sliceMod.Enums["Endian"] = endianEnum
 	sliceMod.addFunc("swap", sfn(ts(MakePointer(tpT, false), MakePointer(tpT, false)), ts(TVoid), "T"))
 	sliceMod.addFunc("fill", sfn(ts(MakeView(tpT, false), tpT), ts(TVoid), "T"))
 	sliceMod.addFunc("copy", sfn(ts(MakeView(tpT, false), MakeView(tpT, true)), ts(TVoid), "T"))
@@ -278,8 +291,6 @@ func initStdlib() {
 	sliceMod.addMany([]string{"eq", "startsWith", "endsWith"}, func() *StdFunc { return sfn(ts(MakeView(tpT, true), MakeView(tpT, true)), ts(TBool), "T") })
 	sliceMod.addFunc("findSub", sfn(ts(MakeView(tpT, true), MakeView(tpT, true)), ts(MakeNullable(TSizeT)), "T"))
 	sliceMod.addFunc("cstrLen", sfn(ts(imviewChar), ts(TSizeT)))
-	sliceMod.addFunc("toBytes", sfn(ts(viewUI8, tpT), ts(TVoid), "Order", "T"))
-	sliceMod.addFunc("fromBytes", sfn(ts(imviewUI8), ts(tpT), "T", "Order"))
 
 	// <ct>
 	ctMod := reg(newStdMod("ct", false))
@@ -315,8 +326,9 @@ func initStdlib() {
 	osMod.addFunc("randomBytes", sfn(ts(MakeView(tpT, false)), ts(ioErr), "T"))
 
 	// <time>
-	// <atomic> (standalone Core atomic.Bool wrapper, usable outside --metal)
+	// <atomic> (standalone Core atomics, usable both hosted and under --metal)
 	atomicMod := reg(newStdMod("atomic", false))
+	atomicOrder := atomicMod.addEnum("AtomicOrder", "RELAXED", "ACQUIRE", "RELEASE", "ACQ_REL", "SEQ_CST")
 	atomicBool := atomicMod.addStruct("Bool", false, privF("v", TBool))
 	atomicMod.addMethod("Bool", "load", imfn(nil, ts(TBool)))
 	atomicMod.addMethod("Bool", "store", sfn(ts(TBool), ts(TVoid)))
@@ -335,7 +347,8 @@ func initStdlib() {
 		"NS": {Type: TUI64, IntVal: 1}, "US": {Type: TUI64, IntVal: 1000},
 		"MS": {Type: TUI64, IntVal: 1000000}, "SEC": {Type: TUI64, IntVal: 1000000000},
 	}
-	timeMod.addFunc("from", &StdFunc{TypeParams: []string{"Unit"}, Params: ts(TUI64), Returns: ts(timeDuration), Requires: []string{"const Unit > 0", "val <= ui64.max / Unit"}})
+	timeMod.addFunc("from", &StdFunc{TypeParams: []string{"Unit"}, Params: ts(TUI64), Returns: ts(timeDuration), Requires: []string{"const Unit > 0", "val <= u64.max / Unit"}})
+	timeMod.addMany([]string{"ns", "us", "ms", "sec"}, func() *StdFunc { return sfn(ts(TUI64), ts(timeDuration)) })
 	timeMod.addFunc("now", hfn(nil, ts(timeInstant)))
 	timeMod.addFunc("diff", hfn(ts(timeInstant, timeInstant), ts(timeDuration, TBool)))
 	timeMod.addFunc("unixNow", hfn(nil, ts(timeSystemTime)))
@@ -404,6 +417,7 @@ func initStdlib() {
 	netMod.addMethod("TcpListener", "close", sfn(nil, ts(ioErr)))
 	netMod.addMethod("TcpConn", "peerAddr", imfn(nil, ts(netSockAddr, ioErr)))
 	netMod.addMethod("TcpConn", "read", sfn(ts(viewUI8), ts(TSizeT, ioErr)))
+	netMod.addMethod("TcpConn", "readSecret", sfn(ts(viewSecUI8), ts(TSizeT, ioErr)))
 	netMod.addMethod("TcpConn", "write", sfn(ts(imviewUI8), ts(TSizeT, ioErr)))
 	netMod.addMethod("TcpConn", "shutdownWrite", sfn(nil, ts(ioErr)))
 	netMod.addMethod("TcpConn", "setTimeout", sfn(ts(timeDuration), ts(ioErr)))
@@ -419,7 +433,7 @@ func initStdlib() {
 	metalPageSize := metalMod.addEnum("PageSize", "BASE", "HUGE_2M", "HUGE_1G")
 	metalBarrier := metalMod.addEnum("BarrierKind", "ACQUIRE", "RELEASE", "FULL", "DEVICE_IO", "INSTRUCTION")
 	metalTrapKind := metalMod.addEnum("TrapKind", "IRQ", "PAGE_FAULT", "SYSCALL", "TIMER", "ILLEGAL_INST", "OTHER")
-	metalMod.addEnum("AtomicOrder", "RELAXED", "ACQUIRE", "RELEASE", "ACQ_REL", "SEQ_CST")
+	metalMod.Enums["AtomicOrder"] = atomicOrder
 	metalThreadState := metalMod.addEnum("ThreadState", "EMPTY", "READY", "RUNNING", "BLOCKED", "EXITED")
 	metalMod.addOpaque("PhysAddr", "raw", false)
 	metalVirtAddr := metalMod.addOpaque("VirtAddr", "raw", false)

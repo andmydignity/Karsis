@@ -1,7 +1,7 @@
-import io
-import net
-import time
-import conv
+import std/io
+import std/net
+import std/time
+import std/conv
 import dns
 import http
 
@@ -15,7 +15,7 @@ import http
 // socket cleanup, and `io.Err` / `DnsErr` / `HttpErr` error handling!
 // ============================================================================
 
-void printU64(ui64 v) {
+fn printU64(u64 v) {
     [24]char buf = [24]char{}
     n, err := conv.fmt(v, buf[0:24])
     if err == conv.Err.OK {
@@ -25,23 +25,23 @@ void printU64(ui64 v) {
     }
 }
 
-void printIpv4(net.IpAddr ip) {
-    printU64(ui64(ip.octets[0]))
+fn printIpv4(net.IpAddr ip) {
+    printU64(u64(ip.octets[0]))
     _ = io.print(".")
-    printU64(ui64(ip.octets[1]))
+    printU64(u64(ip.octets[1]))
     _ = io.print(".")
-    printU64(ui64(ip.octets[2]))
+    printU64(u64(ip.octets[2]))
     _ = io.print(".")
-    printU64(ui64(ip.octets[3]))
+    printU64(u64(ip.octets[3]))
 }
 
 // Concurrent TCP HTTP/1.1 server producer (serves 2 requests on loopback)
-(stream[ui64, 2] out) httpServerProducer(ui16 port) {
+fn httpServerProducer(u16 port) (stream[u64, 2] out) {
     net.IpAddr loopback = net.ipv4(127, 0, 0, 1)
     net.SocketAddr bindAddr = net.SocketAddr{loopback, port}
     lnOpt, lErr := net.tcpListen(bindAddr)
-    if lErr != io.Err.OK || lnOpt == NIL {
-        out <- [2]ui64{0, 0}
+    if lErr != io.Err.OK || lnOpt == nil {
+        out <- [2]u64{0, 0}
         out.close()
         return
     }
@@ -49,15 +49,15 @@ void printIpv4(net.IpAddr ip) {
     defer _ = ln.close()
 
     // Signal server is ready with [1, port]
-    out <- [2]ui64{1, ui64(port)}
+    out <- [2]u64{1, u64(port)}
 
-    [1024]ui8 rxBuf = [1024]ui8{}
-    [1024]ui8 txBuf = [1024]ui8{}
+    [1024]u8 rxBuf = [1024]u8{}
+    [1024]u8 txBuf = [1024]u8{}
 
     for reqNum := range 0..1 {
         _ = reqNum
         connOpt, _, aErr := ln.accept()
-        if aErr != io.Err.OK || connOpt == NIL {
+        if aErr != io.Err.OK || connOpt == nil {
             break
         }
         net.TcpConn conn = net.TcpConn(connOpt)
@@ -70,16 +70,16 @@ void printIpv4(net.IpAddr ip) {
         }
         immut view[char] reqStr = view[char](rxBuf[0:n])
         req, pErr := http.parseRequestLine(reqStr)
-        ui64 statusCode = 400
-        size_t wLen = 0
+        u64 statusCode = 400
+        usize wLen = 0
         if pErr != http.HttpErr.OK {
             wLen, _ = http.buildResponse(txBuf[0:1024], "HTTP/1.1 400 Bad Request", "bad request\n")
             statusCode = 400
         } else {
-            size_t ps = req.pathStart
-            size_t pl = req.pathLen
+            usize ps = req.pathStart
+            usize pl = req.pathLen
             if ps <= 1024 && pl <= 1024 {
-                size_t pe = ps + pl
+                usize pe = ps + pl
                 if ps <= pe && pe <= reqStr.len {
                     immut view[char] path = reqStr[ps:pe]
                     if http.strEq(path, "/health") {
@@ -96,17 +96,17 @@ void printIpv4(net.IpAddr ip) {
             _, _ = conn.write(txBuf[0:wLen])
         }
         _ = conn.shutdownWrite()
-        out <- [2]ui64{2, statusCode}
+        out <- [2]u64{2, statusCode}
     }
     out.close()
     return
 }
 
-bool sendHttpGet(ui16 port, immut view[char] rawReq, immut view[char] expectSubstr) {
+fn sendHttpGet(u16 port, immut view[char] rawReq, immut view[char] expectSubstr) bool {
     net.IpAddr loopback = net.ipv4(127, 0, 0, 1)
     net.SocketAddr dst = net.SocketAddr{loopback, port}
     connOpt, cErr := net.tcpConnect(dst, time.from[time.MS](3000))
-    if cErr != io.Err.OK || connOpt == NIL {
+    if cErr != io.Err.OK || connOpt == nil {
         _ = io.println("  [FAIL] tcpConnect failed")
         return false
     }
@@ -114,13 +114,13 @@ bool sendHttpGet(ui16 port, immut view[char] rawReq, immut view[char] expectSubs
     defer _ = conn.close()
     _ = conn.setTimeout(time.from[time.MS](3000))
 
-    _, wErr := conn.write(view[ui8](rawReq))
+    _, wErr := conn.write(view[u8](rawReq))
     if wErr != io.Err.OK {
         _ = io.println("  [FAIL] conn.write failed")
         return false
     }
 
-    [1024]ui8 resp = [1024]ui8{}
+    [1024]u8 resp = [1024]u8{}
     n, rErr := conn.read(resp[0:1024])
     if rErr != io.Err.OK || n == 0 || n > 1024 {
         _ = io.println("  [FAIL] conn.read failed")
@@ -129,9 +129,9 @@ bool sendHttpGet(ui16 port, immut view[char] rawReq, immut view[char] expectSubs
     immut view[char] respStr = view[char](resp[0:n])
 
     // Print first line (status line)
-    size_t eol = respStr.len
+    usize eol = respStr.len
     for i := range 0..127 {
-        size_t idx = size_t(i)
+        usize idx = usize(i)
         if idx >= respStr.len { break }
         if respStr[idx] == '\r' || respStr[idx] == '\n' {
             eol = idx
@@ -142,7 +142,7 @@ bool sendHttpGet(ui16 port, immut view[char] rawReq, immut view[char] expectSubs
     bool ok = eol <= respStr.len && eol >= expectSubstr.len
     if ok {
         for i := range 0..63 {
-            size_t idx = size_t(i)
+            usize idx = usize(i)
             if idx >= expectSubstr.len || idx >= eol || idx >= respStr.len { break }
             if respStr[idx] != expectSubstr[idx] {
                 ok = false
@@ -163,10 +163,10 @@ bool sendHttpGet(ui16 port, immut view[char] rawReq, immut view[char] expectSubs
     return ok
 }
 
-bool runUdpDnsTest() {
+fn runUdpDnsTest() bool {
     net.IpAddr loopback = net.ipv4(127, 0, 0, 1)
     srvOpt, sErr := net.udpBind(net.SocketAddr{loopback, 15353})
-    if sErr != io.Err.OK || srvOpt == NIL {
+    if sErr != io.Err.OK || srvOpt == nil {
         _ = io.println("  [FAIL] udpBind server failed")
         return false
     }
@@ -174,7 +174,7 @@ bool runUdpDnsTest() {
     defer _ = srv.close()
 
     cliOpt, cErr := net.udpBind(net.SocketAddr{loopback, 15354})
-    if cErr != io.Err.OK || cliOpt == NIL {
+    if cErr != io.Err.OK || cliOpt == nil {
         _ = io.println("  [FAIL] udpBind client failed")
         return false
     }
@@ -182,7 +182,7 @@ bool runUdpDnsTest() {
     defer _ = cli.close()
 
     // 1. Client encodes & sends RFC 1035 DNS A query over real UDP socket
-    [512]ui8 qBuf = [512]ui8{}
+    [512]u8 qBuf = [512]u8{}
     qLen, qErr := dns.encodeQuery(qBuf[0:512], 0x42A1, "example.karsis.dev", dns.TYPE_A)
     if qErr != dns.DnsErr.OK || qLen == 0 || qLen > 512 {
         _ = io.print("  [FAIL] encodeQuery: ")
@@ -197,7 +197,7 @@ bool runUdpDnsTest() {
     }
 
     // 2. Server receives query, decodes QNAME, sends compressed A-record reply (0xC00C)
-    [512]ui8 srvRx = [512]ui8{}
+    [512]u8 srvRx = [512]u8{}
     rn, peer, rErr := srv.recvFrom(srvRx[0:512])
     if rErr != io.Err.OK || rn < 12 || rn > 512 {
         _ = io.println("  [FAIL] server UDP recvFrom failed")
@@ -214,7 +214,7 @@ bool runUdpDnsTest() {
     _ = io.print("  [INFO] UDP DNS server decoded query: ")
     _ = io.println(qName[0:qNameLen])
 
-    [512]ui8 srvTx = [512]ui8{}
+    [512]u8 srvTx = [512]u8{}
     anLen, anErr := dns.encodeAResponse(srvRx[0:rn], srvTx[0:512], 93, 184, 216, 34, 300)
     if anErr != dns.DnsErr.OK || anLen == 0 || anLen > 512 {
         _ = io.println("  [FAIL] encodeAResponse failed")
@@ -227,7 +227,7 @@ bool runUdpDnsTest() {
     }
 
     // 3. Client receives & parses compressed A record
-    [512]ui8 cliRx = [512]ui8{}
+    [512]u8 cliRx = [512]u8{}
     crn, _, crErr := cli.recvFrom(cliRx[0:512])
     if crErr != io.Err.OK || crn < 12 || crn > 512 {
         _ = io.println("  [FAIL] client UDP recvFrom failed")
@@ -256,12 +256,12 @@ bool runUdpDnsTest() {
     _ = io.print(" -> ")
     printIpv4(ans.ip)
     _ = io.print(" (TTL=")
-    printU64(ui64(ans.ttl))
+    printU64(u64(ans.ttl))
     _ = io.println("s, compression=0xC00C)")
     return ipOk
 }
 
-int main() {
+fn main() i32 {
     _ = io.println("============================================================================")
     _ = io.println("  KARSIS NET  |  Zero-Heap UDP DNS (RFC 1035) + TCP HTTP/1.1 Showcase")
     _ = io.println("  Stdlib: <net>, <io>, <time>, <conv>  |  Heap: 0 B  |  Recursion: 0")
@@ -273,12 +273,12 @@ int main() {
 
     // 2. Live concurrent TCP HTTP/1.1 server + client on 127.0.0.1:18089
     _ = io.println("\n[2] Live Loopback TCP — Concurrent HTTP/1.1 Server (stream) & Client")
-    ui16 httpPort = 18089
+    u16 httpPort = 18089
     srvStream := httpServerProducer(httpPort)
     bool ready = false
     bool httpOk1 = false
     bool httpOk2 = false
-    int served = 0
+    i32 served = 0
 
     for evt := range srvStream {
         kind := evt[0]

@@ -13,21 +13,21 @@ package wal
 //   [end-8..end)     macTag  (ui64 LE, SipHash-2-4 over [0..20+valLen))
 // ============================================================================
 
-public const size_t WAL_HDR_SIZE = 20
-public const size_t WAL_TAG_SIZE = 8
-public const size_t WAL_MAX_VAL = 256
-public const size_t WAL_MAX_FRAME = 284 // 20 + 256 + 8
-public const ui32 WAL_MAGIC = 0x314c4157 // "WAL1" LE
+pub const usize WAL_HDR_SIZE = 20
+pub const usize WAL_TAG_SIZE = 8
+pub const usize WAL_MAX_VAL = 256
+pub const usize WAL_MAX_FRAME = 284 // 20 + 256 + 8
+pub const u32 WAL_MAGIC = 0x314c4157 // "WAL1" LE
 
-public const ui32 OP_PUT = 1
-public const ui32 OP_DEL = 2
-public const ui32 OP_CKPT = 3
+pub const u32 OP_PUT = 1
+pub const u32 OP_DEL = 2
+pub const u32 OP_CKPT = 3
 
-const require: {
+const require {
     WAL_HDR_SIZE + WAL_MAX_VAL + WAL_TAG_SIZE == WAL_MAX_FRAME
 }
 
-public enum WalErr {
+pub enum WalErr {
     OK = 0,
     LOG_FULL = 1,
     VAL_TOO_LARGE = 2,

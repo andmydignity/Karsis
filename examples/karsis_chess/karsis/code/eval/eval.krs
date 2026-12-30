@@ -1,7 +1,7 @@
 package eval
 
 import board
-import math
+import std/math
 
 // ============================================================================
 // Tapered Middlegame/Endgame Evaluation + Positional Bonuses
@@ -11,15 +11,13 @@ import math
 // Returns centipawns from the perspective of the side to move.
 // ============================================================================
 
-public struct EvalWeights {
-    private:
+pub struct EvalWeights {
     i32 bishopPairMg : 0 <= bishopPairMg <= 200
     i32 bishopPairEg : 0 <= bishopPairEg <= 200
     i32 doubledPawnPen : 0 <= doubledPawnPen <= 100
 
-    public:
     EvalWeights(i32 bpMg, i32 bpEg, i32 dpPen) {
-        require: {
+        require {
             0 <= bpMg <= 200
             0 <= bpEg <= 200
             0 <= dpPen <= 100
@@ -29,73 +27,72 @@ public struct EvalWeights {
         this.doubledPawnPen = dpPen
     }
 
-    i32 getBishopMg() immut { return this.bishopPairMg }
-    i32 getBishopEg() immut { return this.bishopPairEg }
-    i32 getDoubledPen() immut { return this.doubledPawnPen }
+    pub fn getBishopMg() i32 immut { return this.bishopPairMg }
+    pub fn getBishopEg() i32 immut { return this.bishopPairEg }
+    pub fn getDoubledPen() i32 immut { return this.doubledPawnPen }
 }
 
 // Parameter-only structural interface (zero vtable — monomorphized per call site)
-public interface ScoreEvaluator {
-    (i32 score) evalPosition(immut board.Board* b) immut {
-        ensure: -20000 <= score <= 20000
+pub interface ScoreEvaluator {
+    fn evalPosition(immut board.Board* b) (i32 score) immut {
+        ensure -20000 <= score <= 20000
     }
 }
 
-public struct PestoEvaluator {
-    public:
-    EvalWeights weights
+pub struct PestoEvaluator {
+    pub EvalWeights weights
 
-    (i32 score) evalPosition(immut board.Board* b) immut {
-        ensure: -20000 <= score <= 20000
+    pub fn evalPosition(immut board.Board* b) (i32 score) immut {
+        ensure -20000 <= score <= 20000
         return math.clamp(evaluateWithWeights(b, &this.weights), -20000, 20000)
     }
 }
 
-i32 pstMg(ui8 piece, size_t idx) {
-    require: {
+fn pstMg(u8 piece, usize idx) i32 {
+    require {
         piece < 6
         idx < 64
     }
     switch piece {
-        case 0: return MG_PAWN[idx]
-        case 1: return MG_KNIGHT[idx]
-        case 2: return MG_BISHOP[idx]
-        case 3: return MG_ROOK[idx]
-        case 4: return MG_QUEEN[idx]
-        case 5: return MG_KING[idx]
-        default: return 0
+        case 0 { return MG_PAWN[idx] }
+        case 1 { return MG_KNIGHT[idx] }
+        case 2 { return MG_BISHOP[idx] }
+        case 3 { return MG_ROOK[idx] }
+        case 4 { return MG_QUEEN[idx] }
+        case 5 { return MG_KING[idx] }
+        default { return 0 }
     }
 }
 
-i32 pstEg(ui8 piece, size_t idx) {
-    require: {
+fn pstEg(u8 piece, usize idx) i32 {
+    require {
         piece < 6
         idx < 64
     }
     switch piece {
-        case 0: return EG_PAWN[idx]
-        case 1: return EG_KNIGHT[idx]
-        case 2: return EG_BISHOP[idx]
-        case 3: return EG_ROOK[idx]
-        case 4: return EG_QUEEN[idx]
-        case 5: return EG_KING[idx]
-        default: return 0
+        case 0 { return EG_PAWN[idx] }
+        case 1 { return EG_KNIGHT[idx] }
+        case 2 { return EG_BISHOP[idx] }
+        case 3 { return EG_ROOK[idx] }
+        case 4 { return EG_QUEEN[idx] }
+        case 5 { return EG_KING[idx] }
+        default { return 0 }
     }
 }
 
-i32 addSat(i32 a, i32 b) {
+fn addSat(i32 a, i32 b) i32 {
     i32 ca = math.clamp(a, -100000, 100000)
     i32 cb = math.clamp(b, -100000, 100000)
     return math.clamp(ca + cb, -100000, 100000)
 }
 
-i32 subSat(i32 a, i32 b) {
+fn subSat(i32 a, i32 b) i32 {
     i32 ca = math.clamp(a, -100000, 100000)
     i32 cb = math.clamp(b, -100000, 100000)
     return math.clamp(ca - cb, -100000, 100000)
 }
 
-public i32 evaluateWithWeights(immut board.Board* b, immut EvalWeights* w) {
+pub fn evaluateWithWeights(immut board.Board* b, immut EvalWeights* w) i32 {
     i32 mgW = 0
     i32 mgB = 0
     i32 egW = 0
@@ -104,24 +101,24 @@ public i32 evaluateWithWeights(immut board.Board* b, immut EvalWeights* w) {
 
     for s := range 0..63 {
         if s >= 0 && s < 64 {
-            ui8 sq = ui8(s)
-            ui8 mb = b.mailbox[size_t(sq)]
+            u8 sq = u8(s)
+            u8 mb = b.mailbox[usize(sq)]
             if mb < 12 {
-                ui8 color = board.mailboxColor(mb)
-                ui8 piece = board.mailboxPiece(mb)
-                ui8 f = board.fileOf(sq)
-                ui8 r = board.rankOf(sq)
+                u8 color = board.mailboxColor(mb)
+                u8 piece = board.mailboxPiece(mb)
+                u8 f = board.fileOf(sq)
+                u8 r = board.rankOf(sq)
                 if f < 8 && r < 8 && piece < 6 {
-                    size_t pIdx = size_t(piece)
+                    usize pIdx = usize(piece)
                     if color == board.WHITE {
-                        size_t idx = size_t((7 - r) * 8 + f)
+                        usize idx = usize((7 - r) * 8 + f)
                         if idx < 64 {
                             mgW = addSat(mgW, addSat(MG_VALUE[pIdx], pstMg(piece, idx)))
                             egW = addSat(egW, addSat(EG_VALUE[pIdx], pstEg(piece, idx)))
                             phase = addSat(phase, GAMEPHASE_INC[pIdx])
                         }
                     } else {
-                        size_t idx = size_t(r * 8 + f)
+                        usize idx = usize(r * 8 + f)
                         if idx < 64 {
                             mgB = addSat(mgB, addSat(MG_VALUE[pIdx], pstMg(piece, idx)))
                             egB = addSat(egB, addSat(EG_VALUE[pIdx], pstEg(piece, idx)))
@@ -149,14 +146,14 @@ public i32 evaluateWithWeights(immut board.Board* b, immut EvalWeights* w) {
     i32 dp = math.clamp(w.getDoubledPen(), 0, 100)
     for fIdx := range 0..7 {
         if fIdx >= 0 && fIdx < 8 {
-            bitset[64] fmask = board.FILE_A_BB << ui8(fIdx)
-            ui8 wc = board.popcount64(wPawns & fmask)
+            bitset[64] fmask = board.FILE_A_BB << u8(fIdx)
+            u8 wc = board.popcount64(wPawns & fmask)
             if wc > 1 {
                 i32 pen = i32(wc - 1) * dp
                 mgW = subSat(mgW, pen)
                 egW = subSat(egW, pen)
             }
-            ui8 bc = board.popcount64(bPawns & fmask)
+            u8 bc = board.popcount64(bPawns & fmask)
             if bc > 1 {
                 i32 pen = i32(bc - 1) * dp
                 mgB = subSat(mgB, pen)
@@ -180,17 +177,17 @@ public i32 evaluateWithWeights(immut board.Board* b, immut EvalWeights* w) {
     return blended
 }
 
-public i32 evaluate(immut board.Board* b) {
+pub fn evaluate(immut board.Board* b) i32 {
     EvalWeights defW = EvalWeights(30, 50, 14)
     return evaluateWithWeights(b, &defW)
 }
 
 // Static monomorphized interface call (zero vtable, Clause 6.4.3)
-i32 dispatchScore(immut ScoreEvaluator* ev, immut board.Board* b) {
+fn dispatchScore(immut ScoreEvaluator* ev, immut board.Board* b) i32 {
     return ev.evalPosition(b)
 }
 
-public i32 evaluateViaInterface(immut board.Board* b) {
+pub fn evaluateViaInterface(immut board.Board* b) i32 {
     PestoEvaluator pesto = PestoEvaluator{EvalWeights(30, 50, 14)}
     return dispatchScore(&pesto, b)
 }

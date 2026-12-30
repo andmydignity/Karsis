@@ -801,7 +801,7 @@ func ClearGuardPredsReferencing(st *State, varName string) {
 func dbmKey(e syntax.Expr) string {
 	for {
 		if cv, ok := e.(*syntax.ConversionExpr); ok && cv.Type != nil {
-			if ft, ok := cv.Type.(*syntax.FundamentalType); ok && (ft.Kind == syntax.KW_FLOAT || ft.Kind == syntax.KW_DOUBLE) {
+			if ft, ok := cv.Type.(*syntax.FundamentalType); ok && (ft.Kind == syntax.KW_F32 || ft.Kind == syntax.KW_F64) {
 				return ""
 			}
 			e = cv.Expr

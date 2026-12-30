@@ -31,7 +31,7 @@ func TestR6CallContextAtPosEscapedBackslash(t *testing.T) {
 func TestR6CheckInMemoryAcceptsSingleMode(t *testing.T) {
 	s := newServer()
 	src := `package main
-int main() {
+fn main() i32 {
     return 0
 }
 `

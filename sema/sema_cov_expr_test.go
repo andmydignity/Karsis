@@ -51,36 +51,36 @@ func TestSemaCovExprStdShiftReq(t *testing.T) {
 	opts := Options{VRACheck: true}
 	t.Run("shl_ok", func(t *testing.T) {
 		semaCovExpectOK(t, `package main
-import "ct"
-void use(secret ui32 x) {
-	_ = ct.shl[ui32](x, 8)
-	_ = ct.rotr[ui64](secret ui64(1), 63)
+import std/ct
+fn use(secret u32 x) {
+	_ = ct.shl[u32](x, 8)
+	_ = ct.rotr[u64](secret u64(1), 63)
 }
-int main() { return 0 }`, opts)
+fn main() i32 { return 0 }`, opts)
 	})
 	t.Run("shl_ge_width_err", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-import "ct"
-void use(secret ui32 x) {
-	_ = ct.shl[ui32](x, 32)
+import std/ct
+fn use(secret u32 x) {
+	_ = ct.shl[u32](x, 32)
 }
-int main() { return 0 }`, opts, "shift count k < 32")
+fn main() i32 { return 0 }`, opts, "shift count k < 32")
 	})
 	t.Run("shr_ge_width_err", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-import "ct"
-void use(secret ui8 x) {
-	_ = ct.shr[ui8](x, 8)
+import std/ct
+fn use(secret u8 x) {
+	_ = ct.shr[u8](x, 8)
 }
-int main() { return 0 }`, opts, "shift count k < 8")
+fn main() i32 { return 0 }`, opts, "shift count k < 8")
 	})
 	t.Run("rotl_unbounded_err", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-import "ct"
-void use(secret ui16 x, ui8 k) {
-	_ = ct.rotl[ui16](x, k)
+import std/ct
+fn use(secret u16 x, u8 k) {
+	_ = ct.rotl[u16](x, k)
 }
-int main() { return 0 }`, opts, "shift count k < 16")
+fn main() i32 { return 0 }`, opts, "shift count k < 16")
 	})
 }
 
@@ -94,9 +94,9 @@ func TestSemaCovExprConversion(t *testing.T) {
 		{
 			name: "secret_wrap_scalar_ok",
 			src: `package main
-int main() {
-	ui32 x = 5
-	secret ui32 s = secret(x)
+fn main() i32 {
+	u32 x = 5
+	secret u32 s = secret(x)
 	_ = s
 	return 0
 }`,
@@ -104,18 +104,18 @@ int main() {
 		{
 			name: "secret_wrap_already_secret_err",
 			src: `package main
-void use(secret ui32 x) {
+fn use(secret u32 x) {
 	_ = secret(x)
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "cannot wrap already-secret expression",
 		},
 		{
 			name: "secret_wrap_lvalue_array_ok",
 			src: `package main
-int main() {
-	[4]ui8 arr = [4]ui8{1, 2, 3, 4}
-	immut view[secret ui8] v = secret(arr)
+fn main() i32 {
+	[4]u8 arr = [4]u8{1, 2, 3, 4}
+	immut view[secret u8] v = secret(arr)
 	_ = v
 	return 0
 }`,
@@ -123,8 +123,8 @@ int main() {
 		{
 			name: "secret_wrap_rvalue_array_err",
 			src: `package main
-int main() {
-	_ = secret([4]ui8{1, 2, 3, 4})
+fn main() i32 {
+	_ = secret([4]u8{1, 2, 3, 4})
 	return 0
 }`,
 			err: "cannot wrap rvalue array",
@@ -133,7 +133,7 @@ int main() {
 			name: "secret_wrap_ineligible_struct_err",
 			src: `package main
 struct S { i32 x }
-int main() {
+fn main() i32 {
 	S s = S{1}
 	_ = secret(s)
 	return 0
@@ -143,8 +143,8 @@ int main() {
 		{
 			name: "secret_type_conv_ok",
 			src: `package main
-int main() {
-	secret ui32 s = secret ui32(7)
+fn main() i32 {
+	secret u32 s = secret u32(7)
 	_ = s
 	return 0
 }`,
@@ -153,7 +153,7 @@ int main() {
 			name: "secret_type_conv_ineligible_err",
 			src: `package main
 struct S { i32 x }
-int main() {
+fn main() i32 {
 	S s = S{1}
 	_ = secret S(s)
 	return 0
@@ -165,13 +165,12 @@ int main() {
 			src: `package main
 struct Pos {
 	i32 v
-public:
 	Pos(i32 x) {
-		require: x > 0
+		require x > 0
 		this.v = x
 	}
 }
-int main() {
+fn main() i32 {
 	Pos p = Pos(5)
 	_ = p
 	return 0
@@ -183,13 +182,12 @@ int main() {
 			src: `package main
 struct Pos {
 	i32 v
-public:
 	Pos(i32 x) {
-		require: x > 0
+		require x > 0
 		this.v = x
 	}
 }
-int main() {
+fn main() i32 {
 	Pos p = Pos(0)
 	_ = p
 	return 0
@@ -203,13 +201,12 @@ int main() {
 struct Pair {
 	i32 a
 	i32 b
-public:
 	Pair(i32 a, i32 b) {
 		this.a = a
 		this.b = b
 	}
 }
-int main() {
+fn main() i32 {
 	Pair p = Pair(1)
 	_ = p
 	return 0
@@ -221,12 +218,11 @@ int main() {
 			src: `package main
 struct Wrap {
 	i32 v
-public:
 	Wrap(i32 x) {
 		this.v = x
 	}
 }
-int main() {
+fn main() i32 {
 	Wrap w = Wrap(true)
 	_ = w
 	return 0
@@ -237,7 +233,7 @@ int main() {
 			name: "enum_to_int_cast_err",
 			src: `package main
 enum Color { RED = 0, GREEN = 1 }
-int main() {
+fn main() i32 {
 	i32 x = i32(Color.RED)
 	_ = x
 	return 0
@@ -247,8 +243,8 @@ int main() {
 		{
 			name: "float_to_int_cast_err",
 			src: `package main
-int main() {
-	double f = 1.5
+fn main() i32 {
+	f64 f = 1.5
 	i32 x = i32(f)
 	_ = x
 	return 0
@@ -258,7 +254,7 @@ int main() {
 		{
 			name: "untyped_float_to_int_cast_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	i32 x = i32(1.5)
 	_ = x
 	return 0
@@ -268,48 +264,48 @@ int main() {
 		{
 			name: "secret_propagate_eligible_ok",
 			src: `package main
-void use(secret ui32 s) {
-	secret ui64 w = ui64(s)
+fn use(secret u32 s) {
+	secret u64 w = u64(s)
 	_ = w
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 		},
 		{
 			name: "secret_propagate_ineligible_err",
 			src: `package main
 struct S { i32 x }
-void use(secret ui32 s) {
+fn use(secret u32 s) {
 	_ = S(s)
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "has no constructor",
 		},
 		{
 			name: "nullable_unwrap_wrong_type_err",
 			src: `package main
-void use(i32? p) {
-	if p != NIL {
+fn use(i32? p) {
+	if p != nil {
 		_ = i64(p)
 	}
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "nullable unwrap cast",
 		},
 		{
 			name: "nullable_unwrap_vra_unproved_ident_err",
 			src: `package main
-void use(i32? p) {
+fn use(i32? p) {
 	_ = i32(p)
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			opts: Options{VRACheck: true},
 			err:  "requires proving p != NIL",
 		},
 		{
 			name: "nullable_unwrap_vra_non_ident_err",
 			src: `package main
-i32? get() { return NIL }
-int main() {
+fn get() i32? { return nil }
+fn main() i32 {
 	_ = i32(get())
 	return 0
 }`,
@@ -319,28 +315,28 @@ int main() {
 		{
 			name: "view_cast_char_ui8_ok",
 			src: `package main
-void use(view[char] vc) {
-	view[ui8] vb = view[ui8](vc)
+fn use(view[char] vc) {
+	view[u8] vb = view[u8](vc)
 	_ = vb
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 		},
 		{
 			name: "view_cast_strip_secret_err",
 			src: `package main
-void use(view[secret ui8] vs) {
-	_ = view[ui8](vs)
+fn use(view[secret u8] vs) {
+	_ = view[u8](vs)
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "cannot strip secret qualifier in view cast",
 		},
 		{
 			name: "view_cast_incompatible_err",
 			src: `package main
-void use(view[i32] vi) {
+fn use(view[i32] vi) {
 	_ = view[i64](vi)
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "view casts are only permitted between char and ui8",
 		},
 	}
@@ -365,7 +361,7 @@ func TestSemaCovExprCompositeLit(t *testing.T) {
 		{
 			name: "bitset_non_empty_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	bitset[8] b = bitset[8]{1}
 	_ = b
 	return 0
@@ -375,7 +371,7 @@ int main() {
 		{
 			name: "nullable_non_empty_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	i32? p = i32?{1}
 	_ = p
 	return 0
@@ -385,7 +381,7 @@ int main() {
 		{
 			name: "vec_outside_karex_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	vec[i32] v = vec[i32]{}
 	_ = v
 	return 0
@@ -395,7 +391,7 @@ int main() {
 		{
 			name: "vec_karex_ok",
 			src: `package main
-int main() {
+fn main() i32 {
 	vec[i32] v = vec[i32]{1, 2, 3}
 	_ = v
 	return 0
@@ -405,7 +401,7 @@ int main() {
 		{
 			name: "vec_karex_range_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	vec[i32] v = vec[i32]{1..3}
 	_ = v
 	return 0
@@ -416,7 +412,7 @@ int main() {
 		{
 			name: "vec_karex_wrong_elem_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	vec[i32] v = vec[i32]{true}
 	_ = v
 	return 0
@@ -427,7 +423,7 @@ int main() {
 		{
 			name: "slot_outside_karex_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	slot[i32] s = slot[i32]{}
 	_ = s
 	return 0
@@ -437,7 +433,7 @@ int main() {
 		{
 			name: "slot_karex_non_empty_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	slot[i32] s = slot[i32]{1}
 	_ = s
 	return 0
@@ -449,7 +445,7 @@ int main() {
 			name: "enum_zero_init_without_zero_err",
 			src: `package main
 enum NonZero { A = 1, B = 2 }
-int main() {
+fn main() i32 {
 	NonZero e = NonZero{}
 	_ = e
 	return 0
@@ -479,7 +475,7 @@ func TestSemaCovExprArrayCompositeLit(t *testing.T) {
 			name: "enum_array_no_zero_err",
 			src: `package main
 enum NZ { A = 1, B = 2 }
-int main() {
+fn main() i32 {
 	[2]NZ arr = [2]NZ{}
 	_ = arr
 	return 0
@@ -491,10 +487,9 @@ int main() {
 			src: `package main
 struct C {
 	i32 x
-public:
 	C(i32 v) { this.x = v }
 }
-int main() {
+fn main() i32 {
 	[2]C arr = [2]C{}
 	_ = arr
 	return 0
@@ -504,7 +499,7 @@ int main() {
 		{
 			name: "range_desc_ok",
 			src: `package main
-int main() {
+fn main() i32 {
 	[3]i32 arr = [3]i32{3..1}
 	_ = arr
 	return 0
@@ -513,7 +508,7 @@ int main() {
 		{
 			name: "range_wrong_span_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	[4]i32 arr = [4]i32{1..3}
 	_ = arr
 	return 0
@@ -523,17 +518,17 @@ int main() {
 		{
 			name: "range_non_const_err",
 			src: `package main
-void use(i32 n) {
+fn use(i32 n) {
 	[3]i32 arr = [3]i32{1..n}
 	_ = arr
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "bounds must be compile-time constants",
 		},
 		{
 			name: "range_wrong_types_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	[3]i32 arr = [3]i32{true..false}
 	_ = arr
 	return 0
@@ -543,7 +538,7 @@ int main() {
 		{
 			name: "single_elem_wrong_len_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	[3]i32 arr = [3]i32{1}
 	_ = arr
 	return 0
@@ -553,7 +548,7 @@ int main() {
 		{
 			name: "single_elem_wrong_type_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	[1]i32 arr = [1]i32{true}
 	_ = arr
 	return 0
@@ -563,7 +558,7 @@ int main() {
 		{
 			name: "multi_elem_wrong_type_and_count_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	[3]i32 arr = [3]i32{1, true}
 	_ = arr
 	return 0
@@ -592,7 +587,7 @@ func TestSemaCovExprUnaryAndAddressOf(t *testing.T) {
 		{
 			name: "neg_lit_secret_hint_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	secret i32 x = -1
 	_ = x
 	return 0
@@ -602,8 +597,8 @@ int main() {
 		{
 			name: "neg_lit_unsigned_hint_err",
 			src: `package main
-int main() {
-	ui32 x = -1
+fn main() i32 {
+	u32 x = -1
 	_ = x
 	return 0
 }`,
@@ -612,7 +607,7 @@ int main() {
 		{
 			name: "neg_lit_overflow_signed_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	i8 x = -129
 	_ = x
 	return 0
@@ -622,7 +617,7 @@ int main() {
 		{
 			name: "bang_non_bool_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	_ = !5
 	return 0
 }`,
@@ -631,34 +626,34 @@ int main() {
 		{
 			name: "bang_secret_bool_ok",
 			src: `package main
-void use(secret bool b) {
+fn use(secret bool b) {
 	secret bool r = !b
 	_ = r
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 		},
 		{
 			name: "minus_secret_var_err",
 			src: `package main
-void use(secret i32 x) {
+fn use(secret i32 x) {
 	_ = -x
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "unary '-' on secret type is prohibited",
 		},
 		{
 			name: "minus_unsigned_var_err",
 			src: `package main
-void use(ui32 x) {
+fn use(u32 x) {
 	_ = -x
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "unary '-' on unsigned integer type",
 		},
 		{
 			name: "plus_non_numeric_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	_ = +true
 	return 0
 }`,
@@ -667,7 +662,7 @@ int main() {
 		{
 			name: "plus_numeric_ok",
 			src: `package main
-int main() {
+fn main() i32 {
 	i32 x = +5
 	_ = x
 	return 0
@@ -676,7 +671,7 @@ int main() {
 		{
 			name: "tilde_non_bitset_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	i32 x = 5
 	_ = ~x
 	return 0
@@ -686,7 +681,7 @@ int main() {
 		{
 			name: "tilde_bitset_ok",
 			src: `package main
-int main() {
+fn main() i32 {
 	bitset[8] b = bitset[8]{}
 	bitset[8] c = ~b
 	_ = c
@@ -697,7 +692,7 @@ int main() {
 			name: "addr_immut_var_ok",
 			src: `package main
 const i32 G = 10
-int main() {
+fn main() i32 {
 	immut i32 x = 5
 	immut i32* p1 = &x
 	immut i32* p2 = &G
@@ -710,27 +705,27 @@ int main() {
 			name: "addr_vec_elem_field_err",
 			src: `package main
 struct S { i32 x }
-void use(vec[S] v) {
+fn use(vec[S] v) {
 	_ = &v[0].x
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			opts: Options{IsKarex: true},
 			err:  "cannot take address of field of vec/slot element",
 		},
 		{
 			name: "addr_vec_elem_err",
 			src: `package main
-void use(vec[i32] v) {
+fn use(vec[i32] v) {
 	_ = &v[0]
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			opts: Options{IsKarex: true},
 			err:  "cannot take address of element of vec",
 		},
 		{
 			name: "addr_bitset_elem_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	bitset[8] b = bitset[8]{}
 	_ = &b[0]
 	return 0
@@ -740,43 +735,41 @@ int main() {
 		{
 			name: "addr_immut_array_elem_ok",
 			src: `package main
-void use(immut [4]i32 a) {
+fn use(immut [4]i32 a) {
 	immut i32* p = &a[0]
 	_ = p
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 		},
 		{
 			name: "addr_this_immut_method_ok",
 			src: `package main
 struct S {
 	i32 x
-public:
-	i32 get() immut {
+	pub fn get() i32 immut {
 		immut S* p = &this
 		_ = p
 		return this.x
 	}
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 		},
 		{
 			name: "addr_this_box_method_err",
 			src: `package main
 box B {
 	i32 x
-public:
-	void bad() {
+	pub fn bad() {
 		_ = &this
 	}
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "cannot take address of 'this' inside box method",
 		},
 		{
 			name: "addr_non_lvalue_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	_ = &123
 	return 0
 }`,
@@ -785,28 +778,28 @@ int main() {
 		{
 			name: "addr_nullable_err",
 			src: `package main
-void use(i32? p) {
+fn use(i32? p) {
 	_ = &p
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "address of nullable type",
 		},
 		{
 			name: "addr_pointer_err",
 			src: `package main
-void use(i32* p) {
+fn use(i32* p) {
 	_ = &p
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "address of pointer type",
 		},
 		{
 			name: "addr_view_err",
 			src: `package main
-void use(view[i32] v) {
+fn use(view[i32] v) {
 	_ = &v
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "address of second-class type",
 		},
 	}
@@ -831,44 +824,44 @@ func TestSemaCovExprIndexExpr(t *testing.T) {
 		{
 			name: "secret_index_err",
 			src: `package main
-void use([4]i32 a, secret size_t i) {
+fn use([4]i32 a, secret usize i) {
 	_ = a[i]
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "secret index expression is prohibited",
 		},
 		{
 			name: "slot_non_handle_index_err",
 			src: `package main
-void use(slot[i32] s) {
+fn use(slot[i32] s) {
 	_ = s[0]
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			opts: Options{IsKarex: true},
 			err:  "slot index must be slotHandle",
 		},
 		{
 			name: "non_int_index_err",
 			src: `package main
-void use([4]i32 a) {
+fn use([4]i32 a) {
 	_ = a[true]
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "index expression must be an integer type",
 		},
 		{
 			name: "ptr_to_non_array_err",
 			src: `package main
-void use(i32* p) {
+fn use(i32* p) {
 	_ = p[0]
 }
-int main() { return 0 }`,
+fn main() i32 { return 0 }`,
 			err: "cannot index pointer type",
 		},
 		{
 			name: "bitset_index_ok",
 			src: `package main
-int main() {
+fn main() i32 {
 	bitset[8] b = bitset[8]{}
 	bool x = b[0]
 	_ = x
@@ -878,7 +871,7 @@ int main() {
 		{
 			name: "non_indexable_err",
 			src: `package main
-int main() {
+fn main() i32 {
 	i32 x = 5
 	_ = x[0]
 	return 0
@@ -901,46 +894,46 @@ func TestSemaCovExprMetalMethod(t *testing.T) {
 	metalOpts := Options{Metal: true}
 	t.Run("metal_addr_and_threadpool_ok", func(t *testing.T) {
 		semaCovExpectOK(t, `package main
-import "metal"
-void worker() {}
-void use(metal.ThreadPool tp, metal.PhysAddr pa, metal.VirtAddr va) {
+import std/metal
+fn worker() {}
+fn use(metal.ThreadPool tp, metal.PhysAddr pa, metal.VirtAddr va) {
 	tp.switchTo(0, 1)
 	tp.markRunning(0)
 	tp.initSlot[worker](0, 4096)
-	ui64 p = pa.value()
+	u64 p = pa.value()
 	_ = p
 	metal.PageFrame? pf = pa.toPageFrame()
-	if pf != NIL {
-		ui64 fv = pf.value()
+	if pf != nil {
+		u64 fv = pf.value()
 		metal.PhysAddr back = pf.toPhysAddr()
 		_ = fv
 		_ = back
 	}
-	ui64 vv = va.value()
+	u64 vv = va.value()
 	bool al = va.isPageAligned()
 	_ = vv
 	_ = al
 }
-int main() { return 0 }`, metalOpts)
+fn main() i32 { return 0 }`, metalOpts)
 	})
 	t.Run("threadpool_initslot_missing_targ_err", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-import "metal"
-void use(metal.ThreadPool tp) {
+import std/metal
+fn use(metal.ThreadPool tp) {
 	tp.initSlot(0, 4096)
 }
-int main() { return 0 }`, metalOpts, "requires 1 type argument")
+fn main() i32 { return 0 }`, metalOpts, "requires 1 type argument")
 	})
 }
 
 func TestSemaCovExprResolveTypeArgsAndDeduce(t *testing.T) {
 	t.Run("std_const_and_val_type_args", func(t *testing.T) {
 		semaCovExpectOK(t, `package main
-import "metal"
-struct Holder[size_t N, bool Flag] {
+import std/metal
+struct Holder[usize N, bool Flag] {
 	i32 x
 }
-int main() {
+fn main() i32 {
 	Holder[metal.PAGE_SIZE, true] h = Holder[metal.PAGE_SIZE, true]{1}
 	_ = h
 	return 0
@@ -948,12 +941,12 @@ int main() {
 	})
 	t.Run("non_const_val_arg_err", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-struct Buf[size_t N] { i32 x }
-void use(size_t n) {
+struct Buf[usize N] { i32 x }
+fn use(usize n) {
 	Buf[n] b = Buf[n]{1}
 	_ = b
 }
-int main() { return 0 }`, Options{}, "must be a compile-time constant")
+fn main() i32 { return 0 }`, Options{}, "must be a compile-time constant")
 	})
 	t.Run("deduce_missing_type_and_const_err", func(t *testing.T) {
 		c := &Checker{prog: &CheckedProgram{}}

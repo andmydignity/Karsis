@@ -87,7 +87,7 @@ func TestWalkAndRewriteEdgeCases(t *testing.T) {
 		TypeArgs: []TypeArg{
 			{Type: makeWrappedType(id("wt"))},
 			{Type: &BitsetType{Len: id("bs")}},
-			{Type: &StreamType{Elem: &FundamentalType{Kind: KW_UI8}, Len: id("st")}},
+			{Type: &StreamType{Elem: &FundamentalType{Kind: KW_U8}, Len: id("st")}},
 			{Type: &NamedType{Name: "Box", TypeArgs: []TypeArg{{Expr: id("nta")}}}},
 			{Type: &SlotHandleType{}},
 			{Expr: id("cta")},
@@ -172,7 +172,7 @@ func TestParseExprTiledAndPrimaryGaps(t *testing.T) {
 
 	// Valid tiled vec[i32], tiled slot[i32], tiled [2]i32{1, 2}, and nil primary.
 	f, errs := parseSrc(`
-void f() {
+fn f() {
 	tiled vec[i32] v = tiled vec[i32]{}
 	tiled slot[i32] s = tiled slot[i32]{}
 	a := tiled [2]i32{1, 2}
@@ -188,8 +188,8 @@ void f() {
 
 	// Invalid tiled secret i32 and tiled i32.
 	for _, src := range []string{
-		"void f() { tiled secret i32 x = 0 }\n",
-		"void f() { tiled i32 x = 0 }\n",
+		"fn f() { tiled secret i32 x = 0 }\n",
+		"fn f() { tiled i32 x = 0 }\n",
 	} {
 		_, perrs := parseSrc(src)
 		if len(perrs) == 0 {
@@ -236,7 +236,7 @@ void f() {
 
 func TestParseStmtGaps(t *testing.T) {
 	src := `
-void f() {
+fn f() {
 	outer: for i := range 0..3 {
 		continue outer
 	}
@@ -316,7 +316,7 @@ func TestParserGaps(t *testing.T) {
 	}
 
 	// NewParser with extraTypes + leading semicolon + generic parseFuncDecl.
-	src := ";;\nT id[type T](T x) { return x }\n"
+	src := ";;\nfn id[type T](T x) T { return x }\n"
 	toks, lerrs := NewLexer("t.krs", src).Tokenize()
 	if len(lerrs) > 0 {
 		t.Fatalf("unexpected lex errors: %v", lerrs)
@@ -332,14 +332,5 @@ func TestParserGaps(t *testing.T) {
 	fn, ok := f.Decls[0].(*FuncDecl)
 	if !ok || fn.Name != "id" || len(fn.TypeParams) != 1 {
 		t.Fatalf("expected generic FuncDecl 'id', got %#v", f.Decls[0])
-	}
-
-	// looksLikeFuncDecl with unclosed '(' and unclosed '['.
-	for _, s := range []string{"(i32", "i32 f[type T"} {
-		tk, _ := NewLexer("t.krs", s).Tokenize()
-		pp := NewParser("t.krs", tk)
-		if pp.looksLikeFuncDecl() {
-			t.Fatalf("expected looksLikeFuncDecl(%q) to be false", s)
-		}
 	}
 }

@@ -96,7 +96,7 @@ func TestGetPackagePreservesExistingDestOnSymlinkFailure(t *testing.T) {
 		t.Skip("git not available")
 	}
 	repoDir, _ := initTestGitRepo(t, map[string]string{
-		"hello.krs": "package hello\npublic int x() { return 1 }\n",
+		"hello.krs": "package hello\npub fn x() i32 { return 1 }\n",
 	}, "v0.1.0")
 
 	projDir := t.TempDir()
@@ -109,7 +109,7 @@ func TestGetPackagePreservesExistingDestOnSymlinkFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	sentinel := filepath.Join(existingDir, "sentinel.krs")
-	if err := os.WriteFile(sentinel, []byte("package hello\npublic int old() { return 7 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(sentinel, []byte("package hello\npub fn old() i32 { return 7 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -148,7 +148,7 @@ func TestGetPackageRejectsSymlinkComponentInDeps(t *testing.T) {
 		t.Skip("git not available")
 	}
 	repoDir, _ := initTestGitRepo(t, map[string]string{
-		"hello.krs": "package hello\npublic int x() { return 1 }\n",
+		"hello.krs": "package hello\npub fn x() i32 { return 1 }\n",
 	}, "v0.1.0")
 
 	projDir := t.TempDir()

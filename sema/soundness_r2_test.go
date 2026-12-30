@@ -23,52 +23,54 @@ func expectR2OK(t *testing.T, name, src string, opts Options) {
 // Bug 1: checkScopeDefers must propagate defer VRA mutations (applyState = true).
 func TestSoundnessR2DeferVRAMutations(t *testing.T) {
 	expectR2Err(t, "fallthrough_defer_violates_ensure", `package main
-(int r) f() {
-    ensure: r > 0
+fn f() (i32 r) {
+    ensure r > 0
     r = 1
     defer { r = 0 }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "ensure")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "ensure")
 
 	expectR2Err(t, "block_defer_sets_zero_div", `package main
-int main() {
-    int d = 1
+fn main() i32 {
+    i32 d = 1
     {
         defer { d = 0 }
     }
-    int x = 10 / d
+    i32 x = 10 / d
     return x
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "switch_arm_defer_sets_zero_div", `package main
-int main() {
-    int d = 1
-    int tag = 1
+fn main() i32 {
+    i32 d = 1
+    i32 tag = 1
     switch tag {
-    case 1:
+    case 1 {
         defer { d = 0 }
-    default:
+    }
+    default {
         d = 2
     }
-    int x = 10 / d
+    }
+    i32 x = 10 / d
     return x
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "break_defer_sets_zero_div", `package main
-int main() {
-    int d = 1
-    for int i = 0; i < 3; i += 1 {
+fn main() i32 {
+    i32 d = 1
+    for i32 i = 0; i < 3; i += 1 {
         defer { d = 0 }
         break
     }
-    int x = 10 / d
+    i32 x = 10 / d
     return x
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "defer_lifo_continue_div_zero", `package main
-int main() {
-    int d = 1
-    for int i = 0; i < 3; i += 1 {
+fn main() i32 {
+    i32 d = 1
+    for i32 i = 0; i < 3; i += 1 {
         defer { _ = 10 / d }
         defer { d = 0 }
         continue
@@ -78,15 +80,15 @@ int main() {
 
 	expectR2Err(t, "try_early_return_defer_violates_ensure", `package main
 enum Err { Fail }
-(int, Err) helper() { return {0, Err.Fail} }
-(int r, Err e) f() {
-    ensure: r > 0
+fn helper() (i32, Err) { return {0, Err.Fail} }
+fn f() (i32 r, Err e) {
+    ensure r > 0
     r = 1
     defer { r = 0 }
     _ = try helper()
     return {r, Err.Fail}
 }
-int main() { return 0 }`, Options{VRACheck: true}, "ensure")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "ensure")
 }
 
 // Bug 2: substType preserves Tiled on Array, Vec, Slot.
@@ -162,69 +164,69 @@ func TestSoundnessR2BodyHasValidProgress(t *testing.T) {
 func TestSoundnessR2TiledMutatingMethod(t *testing.T) {
 	expectR2Err(t, "tiled_mutating_method_err", `package main
 struct Counter {
-    int n
-    void inc() { this.n += 1 }
+    i32 n
+    fn inc() { this.n += 1 }
 }
-void f(tiled [4]Counter arr) {
+fn f(tiled [4]Counter arr) {
     arr[0].inc()
 }
-int main() { return 0 }`, Options{}, "cannot call mutating method")
+fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
 
 	expectR2OK(t, "tiled_immut_method_ok", `package main
 struct Counter {
-    int n
-    int get() { return this.n }
+    i32 n
+    fn get() i32 { return this.n }
 }
-int f(tiled [4]Counter arr) {
+fn f(tiled [4]Counter arr) i32 {
     return arr[0].n
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }
 
 // Bug 5: checkWithLike must validate that slot handle argument has type slotHandle.
 func TestSoundnessR2WithSlotHandleType(t *testing.T) {
 	expectR2Err(t, "with_non_handle_int_err", `package main
-struct Node { int v }
-void f(slot[Node] s, int bad) {
+struct Node { i32 v }
+fn f(slot[Node] s, i32 bad) {
     s.with(bad, p) {
         _ = p.v
     }
 }
-int main() { return 0 }`, Options{IsKarex: true}, "slotHandle")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "slotHandle")
 
 	expectR2OK(t, "with_valid_handle_ok", `package main
-struct Node { int v }
-void f(slot[Node] s, slot.Handle h) {
+struct Node { i32 v }
+fn f(slot[Node] s, slot.Handle h) {
     s.with(h, p) {
         _ = p.v
     }
 }
-int main() { return 0 }`, Options{IsKarex: true})
+fn main() i32 { return 0 }`, Options{IsKarex: true})
 }
 
 // Bug 6: checkForTermination must detect || nested under && when s.Post == nil.
 func TestSoundnessR2ForTerminationDisjunction(t *testing.T) {
 	expectR2Err(t, "cond_disjunction_under_conjunction_err", `package main
-int f() {
-    int i = 0
-    int j = 0
+fn f() i32 {
+    i32 i = 0
+    i32 j = 0
     for i < 10 && (j < 5 || i < 20) {
         i += 1
     }
     return i
 }
-int main() { return f() }`, Options{VRACheck: true}, "disjunction")
+fn main() i32 { return f() }`, Options{VRACheck: true}, "disjunction")
 
 	expectR2Err(t, "cond_disjunction_left_of_conjunction_err", `package main
-int f() {
-    int i = 0
-    int j = 0
+fn f() i32 {
+    i32 i = 0
+    i32 j = 0
     for (i < 10 || j < 5) && i < 20 {
         i += 1
     }
     return i
 }
-int main() { return f() }`, Options{VRACheck: true}, "disjunction")
+fn main() i32 { return f() }`, Options{VRACheck: true}, "disjunction")
 }
 
 // Bug 7: collectStmtModifiedVars must record this and this.<field> for IncDecStmt.
@@ -245,8 +247,8 @@ func TestSoundnessR2CollectModifiedVarsThisIncDec(t *testing.T) {
 // Bug 8: with / tryWith element pointer *T must not escape its guard scope.
 func TestSoundnessR2WithPtrEscape(t *testing.T) {
 	expectR2Err(t, "with_ptr_assign_outer_err", `package main
-struct Node { int v }
-void f(slot[Node] s, slot.Handle h) {
+struct Node { i32 v }
+fn f(slot[Node] s, slot.Handle h) {
     Node dummy = Node{0}
     saved := &dummy
     s.with(h, p) {
@@ -254,11 +256,11 @@ void f(slot[Node] s, slot.Handle h) {
     }
     _ = saved
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	expectR2Err(t, "with_ptr_alias_escape_err", `package main
-struct Node { int v }
-void f(slot[Node] s, slot.Handle h) {
+struct Node { i32 v }
+fn f(slot[Node] s, slot.Handle h) {
     Node dummy = Node{0}
     saved := &dummy
     s.with(h, p) {
@@ -267,28 +269,28 @@ void f(slot[Node] s, slot.Handle h) {
     }
     _ = saved
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	expectR2Err(t, "with_field_addr_escape_err", `package main
-struct Node { int v }
-void f(slot[Node] s, slot.Handle h) {
-    int dummy = 0
+struct Node { i32 v }
+fn f(slot[Node] s, slot.Handle h) {
+    i32 dummy = 0
     saved := &dummy
     s.with(h, p) {
         saved = &p.v
     }
     _ = saved
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	expectR2OK(t, "with_copy_value_out_ok", `package main
-struct Node { int v }
-int f(slot[Node] s, slot.Handle h) {
-    int out = 0
+struct Node { i32 v }
+fn f(slot[Node] s, slot.Handle h) i32 {
+    i32 out = 0
     s.with(h, p) {
         out = p.v
     }
     return out
 }
-int main() { return 0 }`, Options{IsKarex: true})
+fn main() i32 { return 0 }`, Options{IsKarex: true})
 }

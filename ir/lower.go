@@ -770,7 +770,7 @@ func (l *lowerer) resolveTypeExpr(te syntax.TypeExpr) *sema.Type {
 	switch t := te.(type) {
 	case *syntax.FundamentalType:
 		switch t.Kind {
-		case syntax.KW_INT, syntax.KW_I32:
+		case syntax.KW_I32:
 			return sema.TI32
 		case syntax.KW_I8:
 			return sema.TI8
@@ -778,19 +778,19 @@ func (l *lowerer) resolveTypeExpr(te syntax.TypeExpr) *sema.Type {
 			return sema.TI16
 		case syntax.KW_I64:
 			return sema.TI64
-		case syntax.KW_UI8:
+		case syntax.KW_U8:
 			return sema.TUI8
-		case syntax.KW_UI16:
+		case syntax.KW_U16:
 			return sema.TUI16
-		case syntax.KW_UI32:
+		case syntax.KW_U32:
 			return sema.TUI32
-		case syntax.KW_UI64:
+		case syntax.KW_U64:
 			return sema.TUI64
-		case syntax.KW_SIZE_T:
+		case syntax.KW_USIZE:
 			return sema.TSizeT
-		case syntax.KW_FLOAT:
+		case syntax.KW_F32:
 			return sema.TFloat
-		case syntax.KW_DOUBLE:
+		case syntax.KW_F64:
 			return sema.TDouble
 		case syntax.KW_BOOL:
 			return sema.TBool

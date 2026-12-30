@@ -62,7 +62,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("lint_naming_warnings", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "bad.krs")
-		code := "struct lowercase_type { i32 x }\nvoid UpperFunc() {}\nvoid main() {}\n"
+		code := "struct lowercase_type { i32 x }\nfn UpperFunc() {}\nfn main() {}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("json_output", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "bad.krs")
-		code := "struct lowercase_type { i32 x }\nvoid main() {}\n"
+		code := "struct lowercase_type { i32 x }\nfn main() {}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("metal_error", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "ok.krs")
-		code := "void main() {}\n"
+		code := "fn main() {}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("target_validation", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "ok.krs")
-		code := "void main() {}\n"
+		code := "fn main() {}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -147,7 +147,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("fail_on_warning", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "warn.krs")
-		code := "struct lowercase_type { i32 x }\nvoid main() {}\n"
+		code := "struct lowercase_type { i32 x }\nfn main() {}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -165,10 +165,10 @@ func TestKarsisLintCLI(t *testing.T) {
 		dir := t.TempDir()
 		src1 := filepath.Join(dir, "one.krs")
 		src2 := filepath.Join(dir, "two.krs")
-		if err := os.WriteFile(src1, []byte("struct first_bad { i32 x }\nvoid main() {}\n"), 0o644); err != nil {
+		if err := os.WriteFile(src1, []byte("struct first_bad { i32 x }\nfn main() {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(src2, []byte("struct second_bad { i32 x }\nvoid main() {}\n"), 0o644); err != nil {
+		if err := os.WriteFile(src2, []byte("struct second_bad { i32 x }\nfn main() {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bin, src1, src2)
@@ -196,7 +196,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("vra_category_json", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "vra.krs")
-		code := "int main() {\n    i32 a = 1\n    i32 b = 0\n    return a / b\n}\n"
+		code := "fn main() i32 {\n    i32 a = 1\n    i32 b = 0\n    return a / b\n}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}

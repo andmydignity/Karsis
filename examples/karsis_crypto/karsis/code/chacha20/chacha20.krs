@@ -1,6 +1,6 @@
 package chacha20
 
-import ct
+import std/ct
 
 // ============================================================================
 // RFC 8439 ChaCha20 Stream Cipher — Pure Constant-Time .krs Implementation
@@ -10,30 +10,30 @@ import ct
 //   - Static VRA-verified bounds on every single array/view access
 // ============================================================================
 
-private secret ui32 loadLE32(immut view[secret ui8] b, size_t off) {
-    require: off <= 128
+fn loadLE32(immut view[secret u8] b, usize off) secret u32 {
+    require off <= 128
     if off + 3 < b.len {
-        secret ui32 b0 = ui32(b[off])
-        secret ui32 b1 = ct.shl(ui32(b[off + 1]), 8)
-        secret ui32 b2 = ct.shl(ui32(b[off + 2]), 16)
-        secret ui32 b3 = ct.shl(ui32(b[off + 3]), 24)
+        secret u32 b0 = u32(b[off])
+        secret u32 b1 = ct.shl(u32(b[off + 1]), 8)
+        secret u32 b2 = ct.shl(u32(b[off + 2]), 16)
+        secret u32 b3 = ct.shl(u32(b[off + 3]), 24)
         return ct.or(ct.or(b0, b1), ct.or(b2, b3))
     }
     return 0
 }
 
-private void storeLE32(view[secret ui8] out, size_t off, secret ui32 w) {
-    require: off <= 128
+fn storeLE32(view[secret u8] out, usize off, secret u32 w) {
+    require off <= 128
     if off + 3 < out.len {
-        out[off] = ct.trunc[ui8](w)
-        out[off + 1] = ct.trunc[ui8](ct.shr(w, 8))
-        out[off + 2] = ct.trunc[ui8](ct.shr(w, 16))
-        out[off + 3] = ct.trunc[ui8](ct.shr(w, 24))
+        out[off] = ct.trunc[u8](w)
+        out[off + 1] = ct.trunc[u8](ct.shr(w, 8))
+        out[off + 2] = ct.trunc[u8](ct.shr(w, 16))
+        out[off + 3] = ct.trunc[u8](ct.shr(w, 24))
     }
 }
 
-private void quarterRound(view[secret ui32] s, size_t a, size_t b, size_t c, size_t d) {
-    require: a < 16, b < 16, c < 16, d < 16
+fn quarterRound(view[secret u32] s, usize a, usize b, usize c, usize d) {
+    require a < 16, b < 16, c < 16, d < 16
     if a < s.len && b < s.len && c < s.len && d < s.len {
         s[a] = ct.wrapAdd(s[a], s[b])
         s[d] = ct.rotl(ct.xor(s[d], s[a]), 16)
@@ -49,9 +49,9 @@ private void quarterRound(view[secret ui32] s, size_t a, size_t b, size_t c, siz
     }
 }
 
-private void chachaBlock(immut view[secret ui8] key, ui32 counter, immut view[secret ui8] nonce, view[secret ui8] outBlock) {
-    require: key.len >= 32, nonce.len >= 12, outBlock.len >= 64
-    [16](secret ui32) st = [16](secret ui32){}
+fn chachaBlock(immut view[secret u8] key, u32 counter, immut view[secret u8] nonce, view[secret u8] outBlock) {
+    require key.len >= 32, nonce.len >= 12, outBlock.len >= 64
+    [16](secret u32) st = [16](secret u32){}
 
     // "expand 32-byte k"
     st[0] = 0x61707865
@@ -75,7 +75,7 @@ private void chachaBlock(immut view[secret ui8] key, ui32 counter, immut view[se
     st[14] = loadLE32(nonce, 4)
     st[15] = loadLE32(nonce, 8)
 
-    [16](secret ui32) work = st
+    [16](secret u32) work = st
 
     // 20 rounds = 10 double-rounds (column + diagonal)
     for r := range 0..9 {
@@ -94,8 +94,8 @@ private void chachaBlock(immut view[secret ui8] key, ui32 counter, immut view[se
     // Feed-forward addition & little-endian serialization
     for i := range 0..15 {
         if i >= 0 && i < 16 {
-            size_t idx = size_t(i)
-            secret ui32 sum = ct.wrapAdd(work[idx], st[idx])
+            usize idx = usize(i)
+            secret u32 sum = ct.wrapAdd(work[idx], st[idx])
             storeLE32(outBlock, idx * 4, sum)
         }
     }
@@ -108,16 +108,16 @@ private void chachaBlock(immut view[secret ui8] key, ui32 counter, immut view[se
 // Encrypts or decrypts `input` into `output` using RFC 8439 ChaCha20.
 // Public inputs/outputs are passed as ui8 views and promoted/declassified
 // strictly inside the cipher boundary so caller code stays clean.
-public void xorStream(immut view[ui8] key, ui32 initCounter, immut view[ui8] nonce, immut view[ui8] input, view[ui8] output) {
-    require: key.len >= 32, nonce.len >= 12, output.len >= input.len, initCounter <= 4294967231
+pub fn xorStream(immut view[u8] key, u32 initCounter, immut view[u8] nonce, immut view[u8] input, view[u8] output) {
+    require key.len >= 32, nonce.len >= 12, output.len >= input.len, initCounter <= 4294967231
 
-    [32](secret ui8) secKey = [32](secret ui8){}
-    [12](secret ui8) secNonce = [12](secret ui8){}
-    [64](secret ui8) keystream = [64](secret ui8){}
+    [32](secret u8) secKey = [32](secret u8){}
+    [12](secret u8) secNonce = [12](secret u8){}
+    [64](secret u8) keystream = [64](secret u8){}
 
     for i := range 0..31 {
         if i >= 0 && i < 32 {
-            size_t idx = size_t(i)
+            usize idx = usize(i)
             if idx < key.len {
                 secKey[idx] = secret(key[idx])
             }
@@ -125,7 +125,7 @@ public void xorStream(immut view[ui8] key, ui32 initCounter, immut view[ui8] non
     }
     for i := range 0..11 {
         if i >= 0 && i < 12 {
-            size_t idx = size_t(i)
+            usize idx = usize(i)
             if idx < nonce.len {
                 secNonce[idx] = secret(nonce[idx])
             }
@@ -135,17 +135,17 @@ public void xorStream(immut view[ui8] key, ui32 initCounter, immut view[ui8] non
     // Process up to 64 blocks (4096 bytes) statically bounded for VRA
     for blk := range 0..63 {
         if blk >= 0 && blk < 64 {
-            size_t base = size_t(blk) * 64
+            usize base = usize(blk) * 64
             if base < input.len {
-                ui32 ctr = initCounter + ui32(blk)
+                u32 ctr = initCounter + u32(blk)
                 chachaBlock(secKey[0:32], ctr, secNonce[0:12], keystream[0:64])
                 for j := range 0..63 {
                     if j >= 0 && j < 64 {
-                        size_t jj = size_t(j)
-                        size_t pos = base + jj
+                        usize jj = usize(j)
+                        usize pos = base + jj
                         if pos < input.len && pos < output.len {
-                            secret ui8 p = secret(input[pos])
-                            secret ui8 c = ct.xor(p, keystream[jj])
+                            secret u8 p = secret(input[pos])
+                            secret u8 c = ct.xor(p, keystream[jj])
                             output[pos] = declassify(c)
                         }
                     }

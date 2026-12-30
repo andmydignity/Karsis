@@ -1,6 +1,6 @@
 package pgwire
 
-import io
+import std/io
 
 // ============================================================================
 // PostgreSQL Frontend/Backend Wire Protocol v3.0 (Pure .krs, Zero Heap)
@@ -9,24 +9,24 @@ import io
 //   - All offsets and lengths statically VRA-verified against buffer bounds!
 // ============================================================================
 
-public const ui32 PROTO_V3 = 196608 // (3 << 16) | 0
+pub const u32 PROTO_V3 = 196608 // (3 << 16) | 0
 
 // Backend message type tags
-public const ui8 MSG_AUTH = 82       // 'R'
-public const ui8 MSG_PARAM = 83      // 'S'
-public const ui8 MSG_KEYDATA = 75    // 'K'
-public const ui8 MSG_READY = 90      // 'Z'
-public const ui8 MSG_ROW_DESC = 84   // 'T'
-public const ui8 MSG_DATA_ROW = 68   // 'D'
-public const ui8 MSG_CMD_DONE = 67   // 'C'
-public const ui8 MSG_ERR = 69        // 'E'
+pub const u8 MSG_AUTH = 82       // 'R'
+pub const u8 MSG_PARAM = 83      // 'S'
+pub const u8 MSG_KEYDATA = 75    // 'K'
+pub const u8 MSG_READY = 90      // 'Z'
+pub const u8 MSG_ROW_DESC = 84   // 'T'
+pub const u8 MSG_DATA_ROW = 68   // 'D'
+pub const u8 MSG_CMD_DONE = 67   // 'C'
+pub const u8 MSG_ERR = 69        // 'E'
 
 // Frontend message type tags
-public const ui8 FE_PASSWORD = 112   // 'p'
-public const ui8 FE_QUERY = 81       // 'Q'
-public const ui8 FE_TERMINATE = 88   // 'X'
+pub const u8 FE_PASSWORD = 112   // 'p'
+pub const u8 FE_QUERY = 81       // 'Q'
+pub const u8 FE_TERMINATE = 88   // 'X'
 
-public enum PgErr {
+pub enum PgErr {
     OK = 0,
     CONN_FAIL = 1,
     IO_FAIL = 2,
@@ -36,52 +36,52 @@ public enum PgErr {
     BUFFER_TOO_SMALL = 6,
 }
 
-public ui16 readU16BE(immut view[ui8] buf, size_t off) {
-    require: off <= 4094
+pub fn readU16BE(immut view[u8] buf, usize off) u16 {
+    require off <= 4094
     if off + 1 < buf.len {
-        ui16 hi = ui16(buf[off])
-        ui16 lo = ui16(buf[off + 1])
+        u16 hi = u16(buf[off])
+        u16 lo = u16(buf[off + 1])
         return hi * 256 + lo
     }
     return 0
 }
 
-public ui32 readU32BE(immut view[ui8] buf, size_t off) {
-    require: off <= 4092
+pub fn readU32BE(immut view[u8] buf, usize off) u32 {
+    require off <= 4092
     if off + 3 < buf.len {
-        ui32 b0 = ui32(buf[off])
-        ui32 b1 = ui32(buf[off + 1])
-        ui32 b2 = ui32(buf[off + 2])
-        ui32 b3 = ui32(buf[off + 3])
+        u32 b0 = u32(buf[off])
+        u32 b1 = u32(buf[off + 1])
+        u32 b2 = u32(buf[off + 2])
+        u32 b3 = u32(buf[off + 3])
         return b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
     }
     return 0
 }
 
-public void writeU32BE(view[ui8] buf, size_t off, ui32 v) {
-    require: off <= 4092
+pub fn writeU32BE(view[u8] buf, usize off, u32 v) {
+    require off <= 4092
     if off + 3 < buf.len {
-        ui32 b3 = v % 256
-        ui32 r1 = v / 256
-        ui32 b2 = r1 % 256
-        ui32 r2 = r1 / 256
-        ui32 b1 = r2 % 256
-        ui32 b0 = r2 / 256
+        u32 b3 = v % 256
+        u32 r1 = v / 256
+        u32 b2 = r1 % 256
+        u32 r2 = r1 / 256
+        u32 b1 = r2 % 256
+        u32 b0 = r2 / 256
         if b0 <= 255 && b1 <= 255 && b2 <= 255 && b3 <= 255 {
-            buf[off] = ui8(b0)
-            buf[off + 1] = ui8(b1)
-            buf[off + 2] = ui8(b2)
-            buf[off + 3] = ui8(b3)
+            buf[off] = u8(b0)
+            buf[off + 1] = u8(b1)
+            buf[off + 2] = u8(b2)
+            buf[off + 3] = u8(b3)
         }
     }
 }
 
-private size_t appendBytes(view[ui8] dst, size_t cur, immut view[ui8] src) {
-    require: cur <= 4096
-    size_t pos = cur
+fn appendBytes(view[u8] dst, usize cur, immut view[u8] src) usize {
+    require cur <= 4096
+    usize pos = cur
     for i := range 0..511 {
         if i >= 0 && i < 512 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii < src.len && pos < dst.len && pos < 4095 {
                 dst[pos] = src[ii]
                 pos = pos + 1
@@ -91,9 +91,9 @@ private size_t appendBytes(view[ui8] dst, size_t cur, immut view[ui8] src) {
     return pos
 }
 
-private size_t appendCString(view[ui8] dst, size_t cur, immut view[ui8] src) {
-    require: cur <= 4096
-    size_t pos = appendBytes(dst, cur, src)
+fn appendCString(view[u8] dst, usize cur, immut view[u8] src) usize {
+    require cur <= 4096
+    usize pos = appendBytes(dst, cur, src)
     if pos <= 4095 && pos < dst.len {
         dst[pos] = 0
         pos = pos + 1
@@ -102,12 +102,12 @@ private size_t appendCString(view[ui8] dst, size_t cur, immut view[ui8] src) {
 }
 
 // Encodes PostgreSQL v3.0 StartupMessage into `buf`. Returns total byte length.
-public size_t encodeStartup(view[ui8] buf, immut view[ui8] user, immut view[ui8] db) {
-    require: buf.len >= 128
+pub fn encodeStartup(view[u8] buf, immut view[u8] user, immut view[u8] db) usize {
+    require buf.len >= 128
     writeU32BE(buf, 4, PROTO_V3)
-    size_t pos = 8
-    immut view[ui8] kUser = view[ui8]("user")
-    immut view[ui8] kDb = view[ui8]("database")
+    usize pos = 8
+    immut view[u8] kUser = view[u8]("user")
+    immut view[u8] kDb = view[u8]("database")
     pos = appendCString(buf, pos, kUser)
     if pos <= 4096 {
         pos = appendCString(buf, pos, user)
@@ -125,61 +125,61 @@ public size_t encodeStartup(view[ui8] buf, immut view[ui8] user, immut view[ui8]
         }
     }
     if pos <= 4294967295 {
-        writeU32BE(buf, 0, ui32(pos))
+        writeU32BE(buf, 0, u32(pos))
     }
     return pos
 }
 
 // Encodes a PasswordMessage ('p') for cleartext auth.
-public size_t encodePassword(view[ui8] buf, immut view[ui8] password) {
-    require: buf.len >= 128
+pub fn encodePassword(view[u8] buf, immut view[u8] password) usize {
+    require buf.len >= 128
     buf[0] = FE_PASSWORD
-    size_t pos = appendCString(buf, 5, password)
+    usize pos = appendCString(buf, 5, password)
     if pos >= 1 && pos <= 4096 {
-        writeU32BE(buf, 1, ui32(pos - 1))
+        writeU32BE(buf, 1, u32(pos - 1))
     }
     return pos
 }
 
 // Encodes a Simple Query ('Q') message.
-public size_t encodeQuery(view[ui8] buf, immut view[ui8] sql) {
-    require: buf.len >= 512
+pub fn encodeQuery(view[u8] buf, immut view[u8] sql) usize {
+    require buf.len >= 512
     buf[0] = FE_QUERY
-    size_t pos = appendCString(buf, 5, sql)
+    usize pos = appendCString(buf, 5, sql)
     if pos >= 1 && pos <= 4096 {
-        writeU32BE(buf, 1, ui32(pos - 1))
+        writeU32BE(buf, 1, u32(pos - 1))
     }
     return pos
 }
 
 // Encodes a Terminate ('X') message (always 5 bytes).
-public size_t encodeTerminate(view[ui8] buf) {
-    require: buf.len >= 5
+pub fn encodeTerminate(view[u8] buf) usize {
+    require buf.len >= 5
     buf[0] = FE_TERMINATE
     writeU32BE(buf, 1, 4)
     return 5
 }
 
 // Prints a single DataRow ('D') payload as tab/pipe-separated columns.
-public void printDataRow(immut view[ui8] body) {
+pub fn printDataRow(immut view[u8] body) {
     if body.len < 2 || body.len > 4094 {
         return
     }
-    ui16 ncols = readU16BE(body, 0)
-    size_t off = 2
+    u16 ncols = readU16BE(body, 0)
+    usize off = 2
     _ = io.print("  | ")
     for c := range 0..15 {
-        if c >= 0 && c < 16 && ui16(c) < ncols {
+        if c >= 0 && c < 16 && u16(c) < ncols {
             if off <= 4092 && off + 4 <= body.len {
-                ui32 colLen = readU32BE(body, off)
+                u32 colLen = readU32BE(body, off)
                 off = off + 4
                 if colLen == 4294967295 {
                     _ = io.print("NULL")
                 } else if colLen <= 512 {
-                    size_t cl = size_t(colLen)
-                    size_t end = off + cl
+                    usize cl = usize(colLen)
+                    usize end = off + cl
                     if off <= end && end <= body.len {
-                        immut view[ui8] cell = body[off:end]
+                        immut view[u8] cell = body[off:end]
                         _ = io.print(view[char](cell))
                         off = end
                     }
@@ -192,19 +192,19 @@ public void printDataRow(immut view[ui8] body) {
 }
 
 // Prints the human-readable message field ('M') from an ErrorResponse ('E').
-public void printErrorMessage(immut view[ui8] body) {
-    size_t off = 0
+pub fn printErrorMessage(immut view[u8] body) {
+    usize off = 0
     for iter := range 0..15 {
         _ = iter
         if off >= body.len {
             return
         }
-        ui8 fieldType = body[off]
+        u8 fieldType = body[off]
         if fieldType == 0 {
             return
         }
         off = off + 1
-        size_t start = off
+        usize start = off
         bool foundEnd = false
         for j := range 0..255 {
             _ = j
@@ -218,7 +218,7 @@ public void printErrorMessage(immut view[ui8] body) {
         }
         if fieldType == 77 { // 'M' = message
             if start <= off && off <= body.len {
-                immut view[ui8] msg = body[start:off]
+                immut view[u8] msg = body[start:off]
                 _ = io.print("  SERVER ERROR: ")
                 _ = io.println(view[char](msg))
             }

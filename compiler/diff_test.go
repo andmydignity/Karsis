@@ -123,11 +123,11 @@ func TestDifferentialC23VsTS(t *testing.T) {
 		{
 			name: "arith_divmod_and_math",
 			src: `package main
-import "io"
-import "math"
+import "std/io"
+import "std/math"
 
-void emitDigit(int x) {
-    require: x >= 0, x <= 9
+fn emitDigit(i32 x) {
+    require x >= 0, x <= 9
     if x == 0 {
         _ = io.print("0")
     } else if x == 1 {
@@ -151,8 +151,8 @@ void emitDigit(int x) {
     }
 }
 
-void emitSigned(int x) {
-    require: x >= -9, x <= 9
+fn emitSigned(i32 x) {
+    require x >= -9, x <= 9
     if x < 0 {
         _ = io.print("-")
         emitDigit(-x)
@@ -162,9 +162,9 @@ void emitSigned(int x) {
     _ = io.print(",")
 }
 
-int main() {
-    int a = -7
-    int b = 3
+fn main() i32 {
+    i32 a = -7
+    i32 b = 3
     emitSigned(a / b)
     emitSigned(a % b)
     emitSigned(7 / -3)
@@ -180,16 +180,16 @@ int main() {
 		{
 			name: "bitset_shifts_32_and_64",
 			src: `package main
-import "io"
+import "std/io"
 
-void emitBit(bool b) {
+fn emitBit(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-int main() {
+fn main() i32 {
     bitset[16] b16 = bitset[16](0x1234)
-    b16 = b16 << ui32(4)
-    b16 = b16 >> ui32(2)
+    b16 = b16 << u32(4)
+    b16 = b16 >> u32(2)
     b16[0] = true
     b16[15] = true
     emitBit(b16[0])
@@ -197,16 +197,16 @@ int main() {
     emitBit(b16[1])
 
     bitset[64] b64 = bitset[64](1)
-    b64 = b64 << ui32(63)
+    b64 = b64 << u32(63)
     emitBit(b64[63])
-    b64 = b64 << ui32(1)
+    b64 = b64 << u32(1)
     emitBit(b64[63])
     emitBit(b64[0])
 
     bitset[64] x = bitset[64](0x0123456789ABCDEF)
-    x = x ^ (x << ui32(13))
-    x = x ^ (x >> ui32(7))
-    x = x ^ (x << ui32(17))
+    x = x ^ (x << u32(13))
+    x = x ^ (x >> u32(7))
+    x = x ^ (x << u32(17))
     emitBit(x[0])
     emitBit(x[31])
     emitBit(x[63])
@@ -217,9 +217,9 @@ int main() {
 		{
 			name: "labeled_loops_and_defer",
 			src: `package main
-import "io"
+import "std/io"
 
-void mark(int x) {
+fn mark(i32 x) {
     if x == 1 {
         _ = io.print("D")
     } else if x == 2 {
@@ -227,8 +227,8 @@ void mark(int x) {
     }
 }
 
-int main() {
-    int acc = 0
+fn main() i32 {
+    i32 acc = 0
 outer:
     for i := 0; i < 3; i++ {
         defer mark(1)
@@ -253,25 +253,25 @@ outer:
 		{
 			name: "try_error_prop_and_defer",
 			src: `package main
-import "io"
+import "std/io"
 
 enum Err { OK, FAIL }
 
-void logD() { _ = io.print("D") }
+fn logD() { _ = io.print("D") }
 
-(int, Err) maybe(int x) {
-    require: x >= -100, x <= 100
+fn maybe(i32 x) (i32, Err) {
+    require x >= -100, x <= 100
     if x < 0 { return {0, Err.FAIL} }
     return {x * 2, Err.OK}
 }
 
-Err checkPos(int x) {
+fn checkPos(i32 x) Err {
     if x < 0 { return Err.FAIL }
     return Err.OK
 }
 
-(int, Err) run(int x) {
-    require: x >= -100, x <= 100
+fn run(i32 x) (i32, Err) {
+    require x >= -100, x <= 100
     defer logD()
     try checkPos(x)
     v := try maybe(x)
@@ -279,7 +279,7 @@ Err checkPos(int x) {
     return {v, Err.OK}
 }
 
-int main() {
+fn main() i32 {
     v1, e1 := run(5)
     if e1 == Err.OK && v1 == 11 { _ = io.print("1") } else { _ = io.print("0") }
     _, e2 := run(-1)
@@ -291,24 +291,24 @@ int main() {
 		{
 			name: "structs_methods_and_slices",
 			src: `package main
-import "io"
+import "std/io"
 
 struct Acc {
-    int total
-    void add(int x) {
-        require: x >= -100, x <= 100
+    i32 total
+    fn add(i32 x) {
+        require x >= -100, x <= 100
         if this.total >= -1000 && this.total <= 1000 {
             this.total = this.total + x
         }
     }
-    int get() immut { return this.total }
+    fn get() i32 immut { return this.total }
 }
 
-int sumSlice(immut view[int] xs) {
-    require: xs.len <= 16
+fn sumSlice(immut view[i32] xs) i32 {
+    require xs.len <= 16
     Acc a = Acc{}
     for _, v := range xs {
-        int val = v
+        i32 val = v
         if val >= -100 && val <= 100 {
             a.add(val)
         }
@@ -316,9 +316,9 @@ int sumSlice(immut view[int] xs) {
     return a.get()
 }
 
-int main() {
-    [4]int arr = [4]int{1, 2, 3, 4}
-    int s = sumSlice(arr[0:4])
+fn main() i32 {
+    [4]i32 arr = [4]i32{1, 2, 3, 4}
+    i32 s = sumSlice(arr[0:4])
     if s == 10 { _ = io.print("S10") } else { _ = io.print("BAD") }
     return 0
 }
@@ -327,10 +327,10 @@ int main() {
 		{
 			name: "atomic_bool_core",
 			src: `package main
-import "atomic"
-import "io"
+import "std/atomic"
+import "std/io"
 
-int main() {
+fn main() i32 {
     atomic.Bool flag = atomic.Bool(false)
     flag.store(true)
     bool prev = flag.swap(false)
@@ -343,15 +343,15 @@ int main() {
 		{
 			name: "int_widths_casts_divmod_and_checked_math",
 			src: `package main
-import "conv"
-import "ct"
-import "io"
-import "math"
-import "slice"
+import "std/binary"
+import "std/conv"
+import "std/ct"
+import "std/io"
+import "std/math"
 
-void emitU64(ui64 v) {
+fn emitU64(u64 v) {
     [24]char buf = [24]char{}
-    n, err := conv.fmtRadix(v, ui8(16), buf[0:24])
+    n, err := conv.fmtRadix(v, u8(16), buf[0:24])
     if err == conv.Err.OK {
         _ = io.print(buf[0:n])
     } else {
@@ -360,7 +360,7 @@ void emitU64(ui64 v) {
     _ = io.print(",")
 }
 
-void emitI64(i64 v) {
+fn emitI64(i64 v) {
     [24]char buf = [24]char{}
     n, err := conv.fmt(v, buf[0:24])
     if err == conv.Err.OK {
@@ -371,26 +371,26 @@ void emitI64(i64 v) {
     _ = io.print(",")
 }
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-int main() {
+fn main() i32 {
     // Narrowing / truncation via ct.trunc (unsigned) + sign/zero extension
-    secret ui32 umax = secret(ui32(0xFFFFFFFF))
-    emitU64(ui64(declassify(ct.trunc[ui8, ui32](umax))))
-    emitU64(ui64(declassify(ct.trunc[ui16, ui32](umax))))
-    emitU64(ui64(declassify(ct.trunc[ui32, ui64](secret(ui64(0x123456789ABCDEF0))))))
-    emitU64(ui64(declassify(ct.trunc[ui8, ui32](secret(ui32(0x1234))))))
-    emitU64(ui64(declassify(ct.trunc[ui16, ui32](secret(ui32(0x12345))))))
+    secret u32 umax = secret(u32(0xFFFFFFFF))
+    emitU64(u64(declassify(ct.trunc[u8, u32](umax))))
+    emitU64(u64(declassify(ct.trunc[u16, u32](umax))))
+    emitU64(u64(declassify(ct.trunc[u32, u64](secret(u64(0x123456789ABCDEF0))))))
+    emitU64(u64(declassify(ct.trunc[u8, u32](secret(u32(0x1234))))))
+    emitU64(u64(declassify(ct.trunc[u16, u32](secret(u32(0x12345))))))
 
-    // Negative / high-bit reinterpretation via slice.toBytes / fromBytes
-    [8]ui8 raw = [8]ui8{0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
-    emitI64(i64(slice.fromBytes[i8, slice.Endian.LE](raw[0:1])))
-    emitI64(i64(slice.fromBytes[i16, slice.Endian.LE](raw[0:2])))
-    emitI64(i64(slice.fromBytes[i32, slice.Endian.LE](raw[0:4])))
-    emitI64(slice.fromBytes[i64, slice.Endian.LE](raw[0:8]))
-    emitU64(slice.fromBytes[ui64, slice.Endian.LE](raw[0:8]))
+    // Negative / high-bit reinterpretation via binary.toBytes / fromBytes
+    [8]u8 raw = [8]u8{0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}
+    emitI64(i64(binary.fromBytes[i8, binary.Endian.LE](raw[0:1])))
+    emitI64(i64(binary.fromBytes[i16, binary.Endian.LE](raw[0:2])))
+    emitI64(i64(binary.fromBytes[i32, binary.Endian.LE](raw[0:4])))
+    emitI64(binary.fromBytes[i64, binary.Endian.LE](raw[0:8]))
+    emitU64(binary.fromBytes[u64, binary.Endian.LE](raw[0:8]))
 
     // Signed division & modulo edge cases
     i8 a8 = -13
@@ -404,10 +404,10 @@ int main() {
     emitI64(i64(7) / i64(-3))
     emitI64(i64(7) % i64(-3))
 
-    // math.absInt
-    emitI64(i64(math.absInt(i8(-12))))
-    emitI64(i64(math.absInt(i32(-98765))))
-    emitI64(math.absInt(i64(-9007199254740993)))
+    // math.abs
+    emitI64(i64(math.abs(i8(-12))))
+    emitI64(i64(math.abs(i32(-98765))))
+    emitI64(math.abs(i64(-9007199254740993)))
 
     // math.checkedAdd / checkedSub / checkedMul
     v1, o1 := math.checkedAdd(i8(120), i8(10))
@@ -416,9 +416,9 @@ int main() {
     v2, o2 := math.checkedAdd(i8(100), i8(20))
     emitBool(o2)
     emitI64(i64(v2))
-    v3, o3 := math.checkedSub(ui8(3), ui8(5))
+    v3, o3 := math.checkedSub(u8(3), u8(5))
     emitBool(o3)
-    emitU64(ui64(v3))
+    emitU64(u64(v3))
     v4, o4 := math.checkedMul(i16(200), i16(200))
     emitBool(o4)
     emitI64(i64(v4))
@@ -428,7 +428,7 @@ int main() {
     v6, o6 := math.checkedSub(i64(-9223372036854775800), i64(10))
     emitBool(o6)
     emitI64(v6)
-    v7, o7 := math.checkedMul(ui64(0x100000000), ui64(0x100000000))
+    v7, o7 := math.checkedMul(u64(0x100000000), u64(0x100000000))
     emitBool(o7)
     emitU64(v7)
     v8, o8 := math.checkedMul(i64(1000000000), i64(1000000000))
@@ -441,16 +441,16 @@ int main() {
 		{
 			name: "bitset_widths_not_tail_mask_and_big_consts",
 			src: `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
-void emitBit(bool b) {
+fn emitBit(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-void emitU64Hex(ui64 v) {
+fn emitU64Hex(u64 v) {
     [24]char buf = [24]char{}
-    n, err := conv.fmtRadix(v, ui8(16), buf[0:24])
+    n, err := conv.fmtRadix(v, u8(16), buf[0:24])
     if err == conv.Err.OK {
         _ = io.print(buf[0:n])
     } else {
@@ -459,60 +459,60 @@ void emitU64Hex(ui64 v) {
     _ = io.print(",")
 }
 
-int main() {
+fn main() i32 {
     // bitset[8]
     bitset[8] b8 = bitset[8](0xA5)
     bitset[8] nb8 = ~b8
-    emitU64Hex(ui64(nb8))
-    b8 = (b8 << ui32(4)) | bitset[8](0x03)
-    emitU64Hex(ui64(b8))
-    b8 = b8 >> ui32(2)
+    emitU64Hex(u64(nb8))
+    b8 = (b8 << u32(4)) | bitset[8](0x03)
+    emitU64Hex(u64(b8))
+    b8 = b8 >> u32(2)
     b8 = b8 ^ bitset[8](0x0F)
     b8 = b8 & bitset[8](0x3F)
     b8[7] = true
     b8[0] = false
     emitBit(b8[7])
     emitBit(b8[0])
-    emitU64Hex(ui64(b8))
+    emitU64Hex(u64(b8))
 
     // bitset[16]
     bitset[16] b16 = bitset[16](0x1234)
-    emitU64Hex(ui64(~b16))
-    b16 = ((b16 << ui32(4)) ^ bitset[16](0xFFFF)) >> ui32(3)
+    emitU64Hex(u64(~b16))
+    b16 = ((b16 << u32(4)) ^ bitset[16](0xFFFF)) >> u32(3)
     b16[15] = true
-    emitU64Hex(ui64(b16))
+    emitU64Hex(u64(b16))
 
     // bitset[32]
     bitset[32] b32 = bitset[32](0x89ABCDEF)
-    emitU64Hex(ui64(~b32))
-    b32 = (b32 >> ui32(1)) & bitset[32](0x7FFFFFFF)
-    b32 = b32 | (bitset[32](1) << ui32(31))
+    emitU64Hex(u64(~b32))
+    b32 = (b32 >> u32(1)) & bitset[32](0x7FFFFFFF)
+    b32 = b32 | (bitset[32](1) << u32(31))
     b32 = b32 ^ bitset[32](0x00FF00FF)
-    emitU64Hex(ui64(b32))
+    emitU64Hex(u64(b32))
 
     // bitset[64] with constants > 2^53
     bitset[64] b64 = bitset[64](0xFEDCBA9876543210)
     bitset[64] m64 = bitset[64](0x0123456789ABCDEF)
-    emitU64Hex(ui64(~b64))
-    emitU64Hex(ui64(b64 ^ m64))
-    emitU64Hex(ui64(b64 & m64))
-    emitU64Hex(ui64(b64 | m64))
-    bitset[64] s64 = (b64 << ui32(7)) ^ (m64 >> ui32(11))
+    emitU64Hex(u64(~b64))
+    emitU64Hex(u64(b64 ^ m64))
+    emitU64Hex(u64(b64 & m64))
+    emitU64Hex(u64(b64 | m64))
+    bitset[64] s64 = (b64 << u32(7)) ^ (m64 >> u32(11))
     s64[0] = true
     s64[54] = true
     s64[63] = false
     emitBit(s64[0])
     emitBit(s64[54])
     emitBit(s64[63])
-    emitU64Hex(ui64(s64))
+    emitU64Hex(u64(s64))
 
     // tail-bit masking on non-byte-multiple or <64 bitset
     bitset[12] b12 = bitset[12](0x123)
     bitset[12] nb12 = ~b12
-    emitU64Hex(ui64(nb12))
+    emitU64Hex(u64(nb12))
     bitset[40] b40 = bitset[40](0x123456789A)
     bitset[40] nb40 = ~b40
-    emitU64Hex(ui64(nb40))
+    emitU64Hex(u64(nb40))
     return 0
 }
 `,
@@ -520,11 +520,11 @@ int main() {
 		{
 			name: "control_flow_switch_loops_and_nested_defer",
 			src: `package main
-import "io"
+import "std/io"
 
 enum Err { OK, FAIL }
 
-void tag(int k) {
+fn tag(i32 k) {
     if k == 1 {
         _ = io.print("1")
     } else if k == 2 {
@@ -540,23 +540,26 @@ void tag(int k) {
     }
 }
 
-void switchTest(int x) {
+fn switchTest(i32 x) {
     switch x {
-    case 0, 1:
+    case 0, 1 {
         _ = io.print("A")
-    case 2, 3, 4:
+    }
+    case 2, 3, 4 {
         _ = io.print("B")
-    default:
+    }
+    default {
         _ = io.print("C")
+    }
     }
 }
 
-Err failIfZero(int x) {
+fn failIfZero(i32 x) Err {
     if x == 0 { return Err.FAIL }
     return Err.OK
 }
 
-Err deferOrder(int mode) {
+fn deferOrder(i32 mode) Err {
     defer tag(1)
     defer tag(2)
     if mode == 0 {
@@ -571,7 +574,7 @@ Err deferOrder(int mode) {
     return Err.OK
 }
 
-int main() {
+fn main() i32 {
     switchTest(0)
     switchTest(1)
     switchTest(3)
@@ -579,25 +582,25 @@ int main() {
     _ = io.print("|")
 
     // 3-clause for loop
-    int s1 = 0
+    i32 s1 = 0
     for i := 0; i < 5; i++ {
         if s1 < 100 { s1 += i }
     }
     if s1 == 10 { _ = io.print("F1") } else { _ = io.print("X1") }
 
     // condition for loop
-    int c = 0
+    i32 c = 0
     for c < 4 {
         c += 1
     }
     if c == 4 { _ = io.print("F2") } else { _ = io.print("X2") }
 
     // range ascending & descending
-    int asc = 0
+    i32 asc = 0
     for v := range 0..4 {
         if asc < 100 { asc += v }
     }
-    int desc = 0
+    i32 desc = 0
     for v := range 4..0 {
         if desc < 10000 { desc = desc * 10 + v }
     }
@@ -605,7 +608,7 @@ int main() {
 
     // loop with labeled break/continue and defers
     _ = io.print("|")
-    int n = 0
+    i32 n = 0
 outer:
     loop {
         defer tag(1)
@@ -632,9 +635,10 @@ outer:
 		{
 			name: "types_enum_nullable_array_copy_slice_and_bytes",
 			src: `package main
-import "conv"
-import "io"
-import "slice"
+import "std/binary"
+import "std/conv"
+import "std/io"
+import "std/slice"
 
 enum Code {
     ZERO = 0,
@@ -642,57 +646,60 @@ enum Code {
     NEG = -3,
 }
 
-void emitCode(Code c) {
+fn emitCode(Code c) {
     switch c {
-    case Code.ZERO:
+    case Code.ZERO {
         _ = io.print("Z")
-    case Code.TEN:
+    }
+    case Code.TEN {
         _ = io.print("T")
-    case Code.NEG:
+    }
+    case Code.NEG {
         _ = io.print("N")
+    }
     }
 }
 
-void emitOpt(int? o) {
-    if o == NIL {
+fn emitOpt(i32? o) {
+    if o == nil {
         _ = io.print("nil,")
         return
     }
     [16]char buf = [16]char{}
-    n, err := conv.fmt(int(o), buf[0:16])
+    n, err := conv.fmt(i32(o), buf[0:16])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitHex(ui64 v) {
+fn emitHex(u64 v) {
     [24]char buf = [24]char{}
-    n, err := conv.fmtRadix(v, ui8(16), buf[0:24])
+    n, err := conv.fmtRadix(v, u8(16), buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void mutateLocal([3]int a) {
+fn mutateLocal([3]i32 a) {
     a[0] = 99
     if a[0] == 99 { _ = io.print("M") }
 }
 
-int main() {
+fn main() i32 {
     emitCode(Code.ZERO)
     emitCode(Code.TEN)
     emitCode(Code.NEG)
     _ = io.print("|")
 
     // Nullable
-    int? oa = NIL
-    int? ob = int(42)
+    i32? oa = nil
+    i32? ob = i32(42)
     emitOpt(oa)
     emitOpt(ob)
     _ = io.print("|")
 
     // Fixed array value copy semantics vs mutation
-    [3]int arr = [3]int{1, 2, 3}
+    [3]i32 arr = [3]i32{1, 2, 3}
     mutateLocal(arr)
-    [3]int copyArr = arr
+    [3]i32 copyArr = arr
     copyArr[1] = 77
     if arr[0] == 1 && arr[1] == 2 && copyArr[1] == 77 {
         _ = io.print("VAL")
@@ -702,42 +709,42 @@ int main() {
     _ = io.print("|")
 
     // view slicing, slice.fill, slice.copy, slice.eq
-    [6]ui8 src = [6]ui8{1, 2, 3, 4, 5, 6}
-    [6]ui8 dst = [6]ui8{}
-    slice.fill(dst[0:6], ui8(0xAA))
+    [6]u8 src = [6]u8{1, 2, 3, 4, 5, 6}
+    [6]u8 dst = [6]u8{}
+    slice.fill(dst[0:6], u8(0xAA))
     slice.copy(dst[1:4], src[2:5])
-    if slice.eq(dst[1:4], src[2:5]) && dst[0] == ui8(0xAA) && dst[4] == ui8(0xAA) {
+    if slice.eq(dst[1:4], src[2:5]) && dst[0] == u8(0xAA) && dst[4] == u8(0xAA) {
         _ = io.print("SL")
     } else {
         _ = io.print("XS")
     }
     _ = io.print("|")
 
-    // slice.toBytes / fromBytes LE & BE for ui16, ui32, ui64
-    [8]ui8 b = [8]ui8{}
-    slice.toBytes[slice.Endian.LE, ui16](b[0:2], ui16(0x1234))
-    emitHex(ui64(slice.fromBytes[ui16, slice.Endian.LE](b[0:2])))
-    emitHex(ui64(slice.fromBytes[ui16, slice.Endian.BE](b[0:2])))
+    // binary.toBytes / fromBytes LE & BE for u16, u32, u64
+    [8]u8 b = [8]u8{}
+    binary.toBytes[binary.Endian.LE, u16](b[0:2], u16(0x1234))
+    emitHex(u64(binary.fromBytes[u16, binary.Endian.LE](b[0:2])))
+    emitHex(u64(binary.fromBytes[u16, binary.Endian.BE](b[0:2])))
 
-    slice.toBytes[slice.Endian.BE, ui16](b[0:2], ui16(0xBEEF))
-    emitHex(ui64(slice.fromBytes[ui16, slice.Endian.BE](b[0:2])))
-    emitHex(ui64(slice.fromBytes[ui16, slice.Endian.LE](b[0:2])))
+    binary.toBytes[binary.Endian.BE, u16](b[0:2], u16(0xBEEF))
+    emitHex(u64(binary.fromBytes[u16, binary.Endian.BE](b[0:2])))
+    emitHex(u64(binary.fromBytes[u16, binary.Endian.LE](b[0:2])))
 
-    slice.toBytes[slice.Endian.LE, ui32](b[0:4], ui32(0x12345678))
-    emitHex(ui64(slice.fromBytes[ui32, slice.Endian.LE](b[0:4])))
-    emitHex(ui64(slice.fromBytes[ui32, slice.Endian.BE](b[0:4])))
+    binary.toBytes[binary.Endian.LE, u32](b[0:4], u32(0x12345678))
+    emitHex(u64(binary.fromBytes[u32, binary.Endian.LE](b[0:4])))
+    emitHex(u64(binary.fromBytes[u32, binary.Endian.BE](b[0:4])))
 
-    slice.toBytes[slice.Endian.BE, ui32](b[0:4], ui32(0x89ABCDEF))
-    emitHex(ui64(slice.fromBytes[ui32, slice.Endian.BE](b[0:4])))
-    emitHex(ui64(slice.fromBytes[ui32, slice.Endian.LE](b[0:4])))
+    binary.toBytes[binary.Endian.BE, u32](b[0:4], u32(0x89ABCDEF))
+    emitHex(u64(binary.fromBytes[u32, binary.Endian.BE](b[0:4])))
+    emitHex(u64(binary.fromBytes[u32, binary.Endian.LE](b[0:4])))
 
-    slice.toBytes[slice.Endian.LE, ui64](b[0:8], ui64(0x0123456789ABCDEF))
-    emitHex(slice.fromBytes[ui64, slice.Endian.LE](b[0:8]))
-    emitHex(slice.fromBytes[ui64, slice.Endian.BE](b[0:8]))
+    binary.toBytes[binary.Endian.LE, u64](b[0:8], u64(0x0123456789ABCDEF))
+    emitHex(binary.fromBytes[u64, binary.Endian.LE](b[0:8]))
+    emitHex(binary.fromBytes[u64, binary.Endian.BE](b[0:8]))
 
-    slice.toBytes[slice.Endian.BE, ui64](b[0:8], ui64(0xFEDCBA9876543210))
-    emitHex(slice.fromBytes[ui64, slice.Endian.BE](b[0:8]))
-    emitHex(slice.fromBytes[ui64, slice.Endian.LE](b[0:8]))
+    binary.toBytes[binary.Endian.BE, u64](b[0:8], u64(0xFEDCBA9876543210))
+    emitHex(binary.fromBytes[u64, binary.Endian.BE](b[0:8]))
+    emitHex(binary.fromBytes[u64, binary.Endian.LE](b[0:8]))
     return 0
 }
 `,
@@ -745,33 +752,33 @@ int main() {
 		{
 			name: "multi_return_call_chain_and_methods",
 			src: `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
 struct Counter {
-    int n
-    void bump(int d) {
-        require: d >= -100, d <= 100
+    i32 n
+    fn bump(i32 d) {
+        require d >= -100, d <= 100
         if this.n >= -1000 && this.n <= 1000 {
             this.n = this.n + d
         }
     }
-    int val() immut { return this.n }
+    fn val() i32 immut { return this.n }
 }
 
-(int, int, int) triple(int x) {
-    require: x >= -100, x <= 100
+fn triple(i32 x) (i32, i32, i32) {
+    require x >= -100, x <= 100
     return {x + 1, x * 2, x - 3}
 }
 
-int step2(int x) {
-    require: x >= -100, x <= 100
+fn step2(i32 x) i32 {
+    require x >= -100, x <= 100
     _, mid, _ := triple(x)
     return mid
 }
 
-int step1(int x) {
-    require: x >= -100, x <= 100
+fn step1(i32 x) i32 {
+    require x >= -100, x <= 100
     a, _, c := triple(x)
     if a >= -50 && a <= 50 && c >= -50 && c <= 50 {
         return step2(a + c)
@@ -779,14 +786,14 @@ int step1(int x) {
     return 0
 }
 
-void emitInt(int v) {
+fn emitInt(i32 v) {
     [16]char buf = [16]char{}
     n, err := conv.fmt(v, buf[0:16])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-int main() {
+fn main() i32 {
     emitInt(step1(10))
     a, b, _ := triple(5)
     emitInt(a)
@@ -803,54 +810,54 @@ int main() {
 		{
 			name: "secret_ct_ops_and_bytes",
 			src: `package main
-import "conv"
-import "ct"
-import "io"
+import "std/conv"
+import "std/ct"
+import "std/io"
 
-void emitHex(ui64 v) {
+fn emitHex(u64 v) {
     [24]char buf = [24]char{}
-    n, err := conv.fmtRadix(v, ui8(16), buf[0:24])
+    n, err := conv.fmtRadix(v, u8(16), buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-int main() {
-    secret ui32 a = secret(ui32(0x12345678))
-    secret ui32 b = secret(ui32(0xF0F00F0F))
-    emitHex(ui64(declassify(ct.xor(a, b))))
-    emitHex(ui64(declassify(ct.and(a, b))))
-    emitHex(ui64(declassify(ct.or(a, b))))
+fn main() i32 {
+    secret u32 a = secret(u32(0x12345678))
+    secret u32 b = secret(u32(0xF0F00F0F))
+    emitHex(u64(declassify(ct.xor(a, b))))
+    emitHex(u64(declassify(ct.and(a, b))))
+    emitHex(u64(declassify(ct.or(a, b))))
 
     secret bool condT = true
     secret bool condF = false
-    emitHex(ui64(declassify(ct.select(condT, a, b))))
-    emitHex(ui64(declassify(ct.select(condF, a, b))))
+    emitHex(u64(declassify(ct.select(condT, a, b))))
+    emitHex(u64(declassify(ct.select(condF, a, b))))
 
-    [4](secret ui8) bufA = [4](secret ui8){}
-    [4](secret ui8) bufB = [4](secret ui8){}
-    ct.toBytes[ct.Endian.LE, ui32](bufA[0:4], a)
-    ct.toBytes[ct.Endian.LE, ui32](bufB[0:4], a)
+    [4](secret u8) bufA = [4](secret u8){}
+    [4](secret u8) bufB = [4](secret u8){}
+    ct.toBytes[ct.Endian.LE, u32](bufA[0:4], a)
+    ct.toBytes[ct.Endian.LE, u32](bufB[0:4], a)
     emitBool(declassify(ct.eq(bufA[0:4], bufB[0:4])))
-    emitHex(ui64(declassify(ct.fromBytes[ui32, ct.Endian.LE](bufA[0:4]))))
-    emitHex(ui64(declassify(ct.fromBytes[ui32, ct.Endian.BE](bufA[0:4]))))
+    emitHex(u64(declassify(ct.fromBytes[u32, ct.Endian.LE](bufA[0:4]))))
+    emitHex(u64(declassify(ct.fromBytes[u32, ct.Endian.BE](bufA[0:4]))))
 
-    ct.toBytes[ct.Endian.BE, ui32](bufB[0:4], b)
+    ct.toBytes[ct.Endian.BE, u32](bufB[0:4], b)
     emitBool(declassify(ct.eq(bufA[0:4], bufB[0:4])))
-    emitHex(ui64(declassify(ct.fromBytes[ui32, ct.Endian.BE](bufB[0:4]))))
-    emitHex(ui64(declassify(ct.fromBytes[ui32, ct.Endian.LE](bufB[0:4]))))
+    emitHex(u64(declassify(ct.fromBytes[u32, ct.Endian.BE](bufB[0:4]))))
+    emitHex(u64(declassify(ct.fromBytes[u32, ct.Endian.LE](bufB[0:4]))))
 
-    [8](secret ui8) buf64 = [8](secret ui8){}
-    secret ui64 s64 = secret(ui64(0x0123456789ABCDEF))
-    ct.toBytes[ct.Endian.LE, ui64](buf64[0:8], s64)
-    emitHex(declassify(ct.fromBytes[ui64, ct.Endian.LE](buf64[0:8])))
-    emitHex(declassify(ct.fromBytes[ui64, ct.Endian.BE](buf64[0:8])))
-    ct.toBytes[ct.Endian.BE, ui64](buf64[0:8], s64)
-    emitHex(declassify(ct.fromBytes[ui64, ct.Endian.BE](buf64[0:8])))
-    emitHex(declassify(ct.fromBytes[ui64, ct.Endian.LE](buf64[0:8])))
+    [8](secret u8) buf64 = [8](secret u8){}
+    secret u64 s64 = secret(u64(0x0123456789ABCDEF))
+    ct.toBytes[ct.Endian.LE, u64](buf64[0:8], s64)
+    emitHex(declassify(ct.fromBytes[u64, ct.Endian.LE](buf64[0:8])))
+    emitHex(declassify(ct.fromBytes[u64, ct.Endian.BE](buf64[0:8])))
+    ct.toBytes[ct.Endian.BE, u64](buf64[0:8], s64)
+    emitHex(declassify(ct.fromBytes[u64, ct.Endian.BE](buf64[0:8])))
+    emitHex(declassify(ct.fromBytes[u64, ct.Endian.LE](buf64[0:8])))
     return 0
 }
 `,
@@ -858,43 +865,48 @@ int main() {
 		{
 			name: "conv_parse_fmt_and_strbuf",
 			src: `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
-void emitI64(i64 v) {
+fn emitI64(i64 v) {
     [24]char buf = [24]char{}
     n, err := conv.fmt(v, buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) } else { _ = io.print("E") }
     _ = io.print(",")
 }
 
-void emitU64(ui64 v) {
+fn emitU64(u64 v) {
     [24]char buf = [24]char{}
     n, err := conv.fmt(v, buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) } else { _ = io.print("E") }
     _ = io.print(",")
 }
 
-void emitErr(conv.Err e) {
+fn emitErr(conv.Err e) {
     switch e {
-    case conv.Err.OK:
+    case conv.Err.OK {
         _ = io.print("OK,")
-    case conv.Err.EMPTY:
+    }
+    case conv.Err.EMPTY {
         _ = io.print("EM,")
-    case conv.Err.INVALID_SYNTAX:
+    }
+    case conv.Err.INVALID_SYNTAX {
         _ = io.print("IS,")
-    case conv.Err.OVERFLOW:
+    }
+    case conv.Err.OVERFLOW {
         _ = io.print("OV,")
-    case conv.Err.BUFFER_TOO_SMALL:
+    }
+    case conv.Err.BUFFER_TOO_SMALL {
         _ = io.print("BS,")
+    }
     }
 }
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-int main() {
+fn main() i32 {
     // Integer parse: valid, bounds, errors
     vi1, ei1 := conv.parse[i8]("-128")
     emitErr(ei1)
@@ -903,16 +915,16 @@ int main() {
     emitErr(ei2)
     _, ei3 := conv.parse[i8]("+5")
     emitErr(ei3)
-    _, ei4 := conv.parse[ui32]("-1")
+    _, ei4 := conv.parse[u32]("-1")
     emitErr(ei4)
-    _, ei5 := conv.parse[ui64]("-1")
+    _, ei5 := conv.parse[u64]("-1")
     emitErr(ei5)
-    _, ei6 := conv.parse[int]("")
+    _, ei6 := conv.parse[i32]("")
     emitErr(ei6)
-    vu64, eu64 := conv.parse[ui64]("18446744073709551615")
+    vu64, eu64 := conv.parse[u64]("18446744073709551615")
     emitErr(eu64)
     emitU64(vu64)
-    _, euov := conv.parse[ui64]("18446744073709551616")
+    _, euov := conv.parse[u64]("18446744073709551616")
     emitErr(euov)
 
     // Bool parse
@@ -923,37 +935,37 @@ int main() {
     emitErr(eb2)
 
     // Float parse: strict syntax and overflow
-    vf1, ef1 := conv.parse[double]("-3.25")
+    vf1, ef1 := conv.parse[f64]("-3.25")
     emitErr(ef1)
     [32]char fbuf = [32]char{}
-    fn1, fe1 := conv.fmtFloat(vf1, ui8(2), fbuf[0:32])
+    fn1, fe1 := conv.fmtFloat(vf1, u8(2), fbuf[0:32])
     emitErr(fe1)
     if fe1 == conv.Err.OK { _ = io.print(fbuf[0:fn1]) }
     _ = io.print(",")
-    _, ef2 := conv.parse[double]("+1.5")
+    _, ef2 := conv.parse[f64]("+1.5")
     emitErr(ef2)
-    _, ef3 := conv.parse[double](".5")
+    _, ef3 := conv.parse[f64](".5")
     emitErr(ef3)
-    _, ef4 := conv.parse[double]("1.")
+    _, ef4 := conv.parse[f64]("1.")
     emitErr(ef4)
-    _, ef5 := conv.parse[double]("1e500")
+    _, ef5 := conv.parse[f64]("1e500")
     emitErr(ef5)
 
     // parseRadix
-    vr1, er1 := conv.parseRadix("1aF", ui8(16))
+    vr1, er1 := conv.parseRadix("1aF", u8(16))
     emitErr(er1)
     emitU64(vr1)
-    vr2, er2 := conv.parseRadix("10110", ui8(2))
+    vr2, er2 := conv.parseRadix("10110", u8(2))
     emitErr(er2)
     emitU64(vr2)
-    _, er5 := conv.parseRadix("", ui8(16))
+    _, er5 := conv.parseRadix("", u8(16))
     emitErr(er5)
-    _, er6 := conv.parseRadix("10000000000000000", ui8(16))
+    _, er6 := conv.parseRadix("10000000000000000", u8(16))
     emitErr(er6)
 
     // fmtRadix buffer too small & fmt bool
     [4]char sbuf = [4]char{}
-    _, fr3 := conv.fmtRadix(ui64(65536), ui8(16), sbuf[0:4])
+    _, fr3 := conv.fmtRadix(u64(65536), u8(16), sbuf[0:4])
     emitErr(fr3)
     fn2, fe2 := conv.fmt(true, sbuf[0:4])
     emitErr(fe2)
@@ -965,7 +977,7 @@ int main() {
     sb.str("a=")
     sb.fmt(i64(-42))
     sb.ch(':')
-    sb.fmtRadix(ui64(255), ui8(16))
+    sb.fmtRadix(u64(255), u8(16))
     emitErr(sb.err())
     emitI64(i64(sb.len()))
     _ = io.print(sb.raw()[0:sb.len()])
@@ -973,7 +985,7 @@ int main() {
     sb.str("123456789012345")
     emitErr(sb.err())
     sb.reset()
-    sb.fmtFloat(1.5, ui8(1))
+    sb.fmtFloat(1.5, u8(1))
     emitErr(sb.err())
     _ = io.print(sb.raw()[0:sb.len()])
     return 0
@@ -983,49 +995,49 @@ int main() {
 		{
 			name: "slice_ops_overlap_and_search",
 			src: `package main
-import "conv"
-import "io"
-import "slice"
+import "std/conv"
+import "std/io"
+import "std/slice"
 
-void emitU8s(immut view[ui8] xs) {
+fn emitU8s(immut view[u8] xs) {
     [8]char buf = [8]char{}
     for _, v := range xs {
-        n, err := conv.fmt(ui64(v), buf[0:8])
+        n, err := conv.fmt(u64(v), buf[0:8])
         if err == conv.Err.OK { _ = io.print(buf[0:n]) }
         _ = io.print(".")
     }
     _ = io.print("|")
 }
 
-void emitOptIdx(size_t? o) {
-    if o == NIL {
+fn emitOptIdx(usize? o) {
+    if o == nil {
         _ = io.print("N,")
         return
     }
     [16]char buf = [16]char{}
-    n, err := conv.fmt(ui64(size_t(o)), buf[0:16])
+    n, err := conv.fmt(u64(usize(o)), buf[0:16])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-int main() {
+fn main() i32 {
     // non-aliasing slice.copy
-    [6]ui8 a = [6]ui8{1, 2, 3, 4, 5, 6}
-    [4]ui8 dstA = [4]ui8{}
+    [6]u8 a = [6]u8{1, 2, 3, 4, 5, 6}
+    [4]u8 dstA = [4]u8{}
     slice.copy(dstA[0:4], a[2:6])
     emitU8s(dstA[0:4])
 
     // shiftLeft: 0, partial, full
-    [5]ui8 c = [5]ui8{10, 20, 30, 40, 50}
-    slice.shiftLeft(c[0:5], size_t(0))
+    [5]u8 c = [5]u8{10, 20, 30, 40, 50}
+    slice.shiftLeft(c[0:5], usize(0))
     emitU8s(c[0:5])
-    slice.shiftLeft(c[0:5], size_t(2))
+    slice.shiftLeft(c[0:5], usize(2))
     emitU8s(c[0:5])
-    slice.shiftLeft(c[0:5], size_t(5))
+    slice.shiftLeft(c[0:5], usize(5))
     emitU8s(c[0:5])
 
     // Search & prefix/suffix & cstrLen
@@ -1042,16 +1054,16 @@ int main() {
     emitBool(slice.endsWith(s, "abra"))
 
     [6]char cs = [6]char{'h', 'i', '!', '\0', 'x', 'y'}
-    size_t? c1 = slice.cstrLen(cs[0:6])
-    size_t? c2 = slice.cstrLen("abc")
+    usize? c1 = slice.cstrLen(cs[0:6])
+    usize? c2 = slice.cstrLen("abc")
     emitOptIdx(c1)
     emitOptIdx(c2)
 
     // swap
-    ui8 x = ui8(11)
-    ui8 y = ui8(99)
+    u8 x = u8(11)
+    u8 y = u8(99)
     slice.swap(&x, &y)
-    if x == ui8(99) && y == ui8(11) { _ = io.print("SW") } else { _ = io.print("XS") }
+    if x == u8(99) && y == u8(11) { _ = io.print("SW") } else { _ = io.print("XS") }
     return 0
 }
 `,
@@ -1059,88 +1071,88 @@ int main() {
 		{
 			name: "ct_extended_ops_and_widths",
 			src: `package main
-import "conv"
-import "ct"
-import "io"
+import "std/conv"
+import "std/ct"
+import "std/io"
 
-void emitHex(ui64 v) {
+fn emitHex(u64 v) {
     [24]char buf = [24]char{}
-    n, err := conv.fmtRadix(v, ui8(16), buf[0:24])
+    n, err := conv.fmtRadix(v, u8(16), buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-int main() {
+fn main() i32 {
     // not / wrapAdd / wrapSub / wrapMul
-    emitHex(ui64(declassify(ct.not(secret(ui8(0x0F))))))
-    emitHex(ui64(declassify(ct.wrapAdd(secret(ui8(250)), secret(ui8(10))))))
-    emitHex(ui64(declassify(ct.wrapSub(secret(ui8(3)), secret(ui8(5))))))
-    emitHex(ui64(declassify(ct.wrapMul(secret(ui8(20)), secret(ui8(20))))))
+    emitHex(u64(declassify(ct.not(secret(u8(0x0F))))))
+    emitHex(u64(declassify(ct.wrapAdd(secret(u8(250)), secret(u8(10))))))
+    emitHex(u64(declassify(ct.wrapSub(secret(u8(3)), secret(u8(5))))))
+    emitHex(u64(declassify(ct.wrapMul(secret(u8(20)), secret(u8(20))))))
 
-    emitHex(ui64(declassify(ct.wrapAdd(secret(ui32(0xFFFFFFFF)), secret(ui32(5))))))
-    emitHex(ui64(declassify(ct.wrapSub(secret(ui32(0)), secret(ui32(1))))))
-    emitHex(ui64(declassify(ct.wrapMul(secret(ui32(0x10001)), secret(ui32(0x10001))))))
+    emitHex(u64(declassify(ct.wrapAdd(secret(u32(0xFFFFFFFF)), secret(u32(5))))))
+    emitHex(u64(declassify(ct.wrapSub(secret(u32(0)), secret(u32(1))))))
+    emitHex(u64(declassify(ct.wrapMul(secret(u32(0x10001)), secret(u32(0x10001))))))
 
-    emitHex(declassify(ct.wrapAdd(secret(ui64(0xFFFFFFFFFFFFFFFF)), secret(ui64(3)))))
-    emitHex(declassify(ct.wrapSub(secret(ui64(0)), secret(ui64(2)))))
-    emitHex(declassify(ct.wrapMul(secret(ui64(0x100000001)), secret(ui64(0x100000001)))))
+    emitHex(declassify(ct.wrapAdd(secret(u64(0xFFFFFFFFFFFFFFFF)), secret(u64(3)))))
+    emitHex(declassify(ct.wrapSub(secret(u64(0)), secret(u64(2)))))
+    emitHex(declassify(ct.wrapMul(secret(u64(0x100000001)), secret(u64(0x100000001)))))
 
     // rotl / rotr including k=0, k=bits, k>bits
-    emitHex(ui64(declassify(ct.rotl(secret(ui8(0x81)), ui8(0)))))
-    emitHex(ui64(declassify(ct.rotl(secret(ui8(0x81)), ui8(1)))))
-    emitHex(ui64(declassify(ct.rotl(secret(ui8(0x81)), ui8(7)))))
-    emitHex(ui64(declassify(ct.rotr(secret(ui8(0x81)), ui8(1)))))
-    emitHex(ui64(declassify(ct.rotl(secret(ui32(0x12345678)), ui8(8)))))
-    emitHex(ui64(declassify(ct.rotr(secret(ui32(0x12345678)), ui8(8)))))
-    emitHex(declassify(ct.rotl(secret(ui64(0x0123456789ABCDEF)), ui8(16))))
-    emitHex(declassify(ct.rotr(secret(ui64(0x0123456789ABCDEF)), ui8(16))))
+    emitHex(u64(declassify(ct.rotl(secret(u8(0x81)), u8(0)))))
+    emitHex(u64(declassify(ct.rotl(secret(u8(0x81)), u8(1)))))
+    emitHex(u64(declassify(ct.rotl(secret(u8(0x81)), u8(7)))))
+    emitHex(u64(declassify(ct.rotr(secret(u8(0x81)), u8(1)))))
+    emitHex(u64(declassify(ct.rotl(secret(u32(0x12345678)), u8(8)))))
+    emitHex(u64(declassify(ct.rotr(secret(u32(0x12345678)), u8(8)))))
+    emitHex(declassify(ct.rotl(secret(u64(0x0123456789ABCDEF)), u8(16))))
+    emitHex(declassify(ct.rotr(secret(u64(0x0123456789ABCDEF)), u8(16))))
 
     // shl / shr
-    emitHex(ui64(declassify(ct.shl(secret(ui8(0xA5)), ui8(3)))))
-    emitHex(ui64(declassify(ct.shr(secret(ui8(0xA5)), ui8(3)))))
-    emitHex(ui64(declassify(ct.shl(secret(ui32(0x12345678)), ui8(4)))))
-    emitHex(ui64(declassify(ct.shr(secret(ui32(0x80000000)), ui8(31)))))
-    emitHex(declassify(ct.shl(secret(ui64(0x1)), ui8(63))))
-    emitHex(declassify(ct.shr(secret(ui64(0x8000000000000000)), ui8(63))))
+    emitHex(u64(declassify(ct.shl(secret(u8(0xA5)), u8(3)))))
+    emitHex(u64(declassify(ct.shr(secret(u8(0xA5)), u8(3)))))
+    emitHex(u64(declassify(ct.shl(secret(u32(0x12345678)), u8(4)))))
+    emitHex(u64(declassify(ct.shr(secret(u32(0x80000000)), u8(31)))))
+    emitHex(declassify(ct.shl(secret(u64(0x1)), u8(63))))
+    emitHex(declassify(ct.shr(secret(u64(0x8000000000000000)), u8(63))))
 
     // addCarry / subBorrow / wideningMul
-    ac8, c8 := ct.addCarry(secret(ui8(200)), secret(ui8(100)), secret(true))
-    emitHex(ui64(declassify(ac8)))
+    ac8, c8 := ct.addCarry(secret(u8(200)), secret(u8(100)), secret(true))
+    emitHex(u64(declassify(ac8)))
     emitBool(declassify(c8))
-    sb8, b8 := ct.subBorrow(secret(ui8(5)), secret(ui8(5)), secret(true))
-    emitHex(ui64(declassify(sb8)))
+    sb8, b8 := ct.subBorrow(secret(u8(5)), secret(u8(5)), secret(true))
+    emitHex(u64(declassify(sb8)))
     emitBool(declassify(b8))
-    lo32, hi32 := ct.wideningMul(secret(ui32(0xFFFFFFFF)), secret(ui32(0xFFFFFFFF)))
-    emitHex(ui64(declassify(lo32)))
-    emitHex(ui64(declassify(hi32)))
-    lo64, hi64 := ct.wideningMul(secret(ui64(0xFFFFFFFFFFFFFFFF)), secret(ui64(2)))
+    lo32, hi32 := ct.wideningMul(secret(u32(0xFFFFFFFF)), secret(u32(0xFFFFFFFF)))
+    emitHex(u64(declassify(lo32)))
+    emitHex(u64(declassify(hi32)))
+    lo64, hi64 := ct.wideningMul(secret(u64(0xFFFFFFFFFFFFFFFF)), secret(u64(2)))
     emitHex(declassify(lo64))
     emitHex(declassify(hi64))
 
     // isZero / wipe / selectSlice / xorSlice / cswap / declassifySlice
-    [4](secret ui8) za = [4](secret ui8){secret(ui8(0)), secret(ui8(0)), secret(ui8(0)), secret(ui8(0))}
-    [4](secret ui8) zb = [4](secret ui8){secret(ui8(0xAA)), secret(ui8(0x55)), secret(ui8(0x0F)), secret(ui8(0xF0))}
-    [4](secret ui8) zd = [4](secret ui8){}
-    [4]ui8 pub = [4]ui8{}
+    [4](secret u8) za = [4](secret u8){secret(u8(0)), secret(u8(0)), secret(u8(0)), secret(u8(0))}
+    [4](secret u8) zb = [4](secret u8){secret(u8(0xAA)), secret(u8(0x55)), secret(u8(0x0F)), secret(u8(0xF0))}
+    [4](secret u8) zd = [4](secret u8){}
+    [4]u8 pubBuf = [4]u8{}
     emitBool(declassify(ct.isZero(za[0:4])))
     emitBool(declassify(ct.isZero(zb[0:4])))
     ct.selectSlice(secret(true), zd[0:4], zb[0:4], za[0:4])
-    ct.declassifySlice(pub[0:4], zd[0:4])
-    emitHex(ui64(pub[0]))
+    ct.declassifySlice(pubBuf[0:4], zd[0:4])
+    emitHex(u64(pubBuf[0]))
     ct.xorSlice(zd[0:4], zb[0:4], zb[0:4])
     emitBool(declassify(ct.isZero(zd[0:4])))
     ct.wipe(zb[0:4])
     emitBool(declassify(ct.isZero(zb[0:4])))
 
-    secret ui32 s1 = secret(ui32(0x1111))
-    secret ui32 s2 = secret(ui32(0x2222))
+    secret u32 s1 = secret(u32(0x1111))
+    secret u32 s2 = secret(u32(0x2222))
     ct.cswap(secret(true), &s1, &s2)
-    emitHex(ui64(declassify(s1)))
-    emitHex(ui64(declassify(s2)))
+    emitHex(u64(declassify(s1)))
+    emitHex(u64(declassify(s2)))
     return 0
 }
 `,
@@ -1148,22 +1160,22 @@ int main() {
 		{
 			name: "math_float_edge_cases_and_try_to_i64",
 			src: `package main
-import "conv"
-import "io"
-import "math"
+import "std/conv"
+import "std/io"
+import "std/math"
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-void emitI64(i64 v) {
+fn emitI64(i64 v) {
     [24]char buf = [24]char{}
     n, err := conv.fmt(v, buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitF1(double v) {
+fn emitF1(f64 v) {
     if math.isNan(v) {
         _ = io.print("NaN,")
         return
@@ -1173,15 +1185,15 @@ void emitF1(double v) {
         return
     }
     [32]char buf = [32]char{}
-    n, err := conv.fmtFloat(v, ui8(1), buf[0:32])
+    n, err := conv.fmtFloat(v, u8(1), buf[0:32])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-int main() {
-    double z = 0.0
-    double nan = z / z
-    double posInf = 1.0 / z
+fn main() i32 {
+    f64 z = 0.0
+    f64 nan = z / z
+    f64 posInf = 1.0 / z
     emitBool(math.isNan(nan))
     emitBool(math.isNan(1.0))
     emitBool(math.isInf(posInf))
@@ -1190,12 +1202,12 @@ int main() {
     emitBool(math.isFinite(posInf))
     emitBool(math.isFinite(nan))
 
-    emitF1(math.fmin(2.5, -1.5))
-    emitF1(math.fmax(2.5, -1.5))
-    emitF1(math.fclamp(10.0, 0.0, 5.0))
-    emitF1(math.fclamp(-3.0, 0.0, 5.0))
-    emitF1(math.fclamp(3.0, 0.0, 5.0))
-    emitF1(math.fclamp(nan, 0.0, 5.0))
+    emitF1(math.min(2.5, -1.5))
+    emitF1(math.max(2.5, -1.5))
+    emitF1(math.clamp(10.0, 0.0, 5.0))
+    emitF1(math.clamp(-3.0, 0.0, 5.0))
+    emitF1(math.clamp(3.0, 0.0, 5.0))
+    emitF1(math.clamp(nan, 0.0, 5.0))
     emitF1(math.floor(-1.2))
     emitF1(math.ceil(-1.2))
     emitF1(math.round(2.6))
@@ -1212,11 +1224,11 @@ int main() {
     _, ok4 := math.tryToI64(1e30)
     emitBool(ok4)
 
-    // 64-bit min/max/clamp/absInt
+    // 64-bit min/max/clamp/abs
     emitI64(math.min(i64(-9007199254740993), i64(-9007199254740992)))
     emitI64(math.max(i64(9007199254740992), i64(9007199254740993)))
     emitI64(math.clamp(i64(9007199254740995), i64(-10), i64(9007199254740993)))
-    emitI64(math.absInt(i64(-9007199254740993)))
+    emitI64(math.abs(i64(-9007199254740993)))
     return 0
 }
 `,
@@ -1224,28 +1236,28 @@ int main() {
 		{
 			name: "struct_value_copy_semantics",
 			src: `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
 struct Point {
-    int x
-    int y
+    i32 x
+    i32 y
 }
 
-void mutatePoint(Point p) {
+fn mutatePoint(Point p) {
     p.x = 77
     p.y = 88
     if p.x == 77 { _ = io.print("MP,") }
 }
 
-void emitInt(int v) {
+fn emitInt(i32 v) {
     [16]char buf = [16]char{}
     n, err := conv.fmt(v, buf[0:16])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-int main() {
+fn main() i32 {
     Point a = Point{1, 2}
     Point b = a
     b.x = 99
@@ -1256,8 +1268,8 @@ int main() {
     emitInt(b.y)
 
     // Nested fixed array value copy
-    [2][2]int m1 = [2][2]int{[2]int{1, 2}, [2]int{3, 4}}
-    [2][2]int m2 = m1
+    [2][2]i32 m1 = [2][2]i32{[2]i32{1, 2}, [2]i32{3, 4}}
+    [2][2]i32 m2 = m1
     m2[0][1] = 55
     emitInt(m1[0][1])
     emitInt(m2[0][1])
@@ -1269,58 +1281,58 @@ int main() {
 			name:  "vec_slot_with_and_try_with",
 			karex: true,
 			src: `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
-void emitU64(ui64 v) {
+fn emitU64(u64 v) {
     [24]char buf = [24]char{}
     n, err := conv.fmt(v, buf[0:24])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitInt(int v) {
+fn emitInt(i32 v) {
     [16]char buf = [16]char{}
     n, err := conv.fmt(v, buf[0:16])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void emitBool(bool b) {
+fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-void emitOpt(int? o) {
-    if o != NIL {
-        emitInt(int(o))
+fn emitOpt(i32? o) {
+    if o != nil {
+        emitInt(i32(o))
     } else {
         _ = io.print("nil,")
     }
 }
 
-int main() {
-    vec[int] v = vec[int]{}
+fn main() i32 {
+    vec[i32] v = vec[i32]{}
     emitBool(v.isEmpty())
     _ = v.push(10)
     _ = v.push(20)
     _ = v.push(30)
     v[1] = 25
-    emitU64(ui64(v.len()))
-    emitOpt(v.tryGet(size_t(1)))
-    emitOpt(v.tryGet(size_t(9)))
+    emitU64(u64(v.len()))
+    emitOpt(v.tryGet(usize(1)))
+    emitOpt(v.tryGet(usize(9)))
     emitOpt(v.pop())
-    emitU64(ui64(v.len()))
+    emitU64(u64(v.len()))
     v.clear()
     emitBool(v.isEmpty())
     emitOpt(v.pop())
     _ = io.print("|")
 
-    slot[int] s = slot[int]{}
+    slot[i32] s = slot[i32]{}
     h1 := s.insert(100)
     h2 := s.insert(200)
-    emitU64(ui64(s.liveCount()))
+    emitU64(u64(s.liveCount()))
     s.with(h1, p) {
-        int pv = p
+        i32 pv = p
         if pv >= -1000 && pv <= 1000 {
             emitInt(pv)
         }
@@ -1330,10 +1342,10 @@ int main() {
     emitBool(s.contains(h1))
     emitBool(s.contains(h2))
     emitOpt(s.tryGet(h1))
-    emitU64(ui64(s.liveCount()))
-    int sum = 0
+    emitU64(u64(s.liveCount()))
+    i32 sum = 0
     for _, val := range s {
-        int vv = val
+        i32 vv = val
         if sum >= -1000 && sum < 1000 && vv >= -1000 && vv <= 1000 {
             sum += vv
         }
@@ -1348,13 +1360,13 @@ int main() {
 		{
 			name: "switch_chained_cmp_and_bounds",
 			src: `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
 struct Box {
-    int counter
-    int bump(int v) {
-        require: v >= -100, v <= 100
+    i32 counter
+    fn bump(i32 v) i32 {
+        require v >= -100, v <= 100
         if this.counter < 100 {
             this.counter += 1
         }
@@ -1362,7 +1374,7 @@ struct Box {
     }
 }
 
-void emitTag(int k) {
+fn emitTag(i32 k) {
     if k == 1 {
         _ = io.print("1")
     } else if k == 2 {
@@ -1372,31 +1384,34 @@ void emitTag(int k) {
     }
 }
 
-void emitInt(int v) {
+fn emitInt(i32 v) {
     [16]char buf = [16]char{}
     n, err := conv.fmt(v, buf[0:16])
     if err == conv.Err.OK { _ = io.print(buf[0:n]) }
     _ = io.print(",")
 }
 
-void classify(int x) {
+fn classify(i32 x) {
     switch x {
-    case -5:
+    case -5 {
         _ = io.print("N,")
-    case 0:
+    }
+    case 0 {
         defer emitTag(1)
         _ = io.print("Z")
         break
-    default:
+    }
+    default {
         _ = io.print("P,")
+    }
     }
 }
 
-void emitBit(bool b) {
+fn emitBit(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-int main() {
+fn main() i32 {
     classify(-5)
     classify(0)
     _ = io.print(",")
@@ -1409,16 +1424,16 @@ int main() {
     emitInt(bx.counter)
 
     // Unsigned descending range down to 0
-    int uacc = 0
-    for i := range ui8(3)..ui8(0) {
-        if uacc < 10000 { uacc = uacc * 10 + int(i) }
+    i32 uacc = 0
+    for i := range u8(3)..u8(0) {
+        if uacc < 10000 { uacc = uacc * 10 + i32(i) }
     }
     emitInt(uacc)
 
     // Signed ascending range up to i8 max (127)
-    int sacc = 0
+    i32 sacc = 0
     for i := range i8(125)..i8(127) {
-        if sacc < 1000 { sacc += int(i) }
+        if sacc < 1000 { sacc += i32(i) }
     }
     emitInt(sacc)
 

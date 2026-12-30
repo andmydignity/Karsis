@@ -60,7 +60,7 @@ func TestFindProjectRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(nested, "main.krs")
-	if err := os.WriteFile(file, []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Absent before karsis.mod exists.
@@ -84,7 +84,7 @@ func TestCheckPathCases(t *testing.T) {
 
 	// Valid single file.
 	okFile := filepath.Join(dir, "ok.krs")
-	if err := os.WriteFile(okFile, []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(okFile, []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err := CheckPath(okFile, false)
@@ -94,7 +94,7 @@ func TestCheckPathCases(t *testing.T) {
 
 	// VRA error.
 	vraFile := filepath.Join(dir, "vra.krs")
-	if err := os.WriteFile(vraFile, []byte("int main() {\n i32 a = 1\n i32 b = 0\n return a / b\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(vraFile, []byte("fn main() i32 {\n i32 a = 1\n i32 b = 0\n return a / b\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err = CheckPath(vraFile, false)
@@ -113,7 +113,7 @@ func TestCheckPathCases(t *testing.T) {
 
 	// Syntax error.
 	synFile := filepath.Join(dir, "syn.krs")
-	if err := os.WriteFile(synFile, []byte("void main( {\n"), 0o644); err != nil {
+	if err := os.WriteFile(synFile, []byte("fn main( {\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := CheckPath(synFile, false); err == nil || res == nil || len(res.Diags) == 0 {
@@ -134,11 +134,11 @@ func TestCheckPathCases(t *testing.T) {
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sub, "sub.krs"), []byte("package sub\npublic int v() { return 7 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(sub, "sub.krs"), []byte("package sub\npub fn v() i32 { return 7 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mainSrc := filepath.Join(proj, "main.krs")
-	if err := os.WriteFile(mainSrc, []byte("package main\nimport \"sub\"\nint main() { _ = sub.v(); return 0 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(mainSrc, []byte("package main\nimport \"sub\"\nfn main() i32 { _ = sub.v(); return 0 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := CheckPath(proj, false); err != nil || res == nil || res.PkgName != "main" {
@@ -155,7 +155,7 @@ func TestCheckPathCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	badImp = filepath.Join(badProj, "main.krs")
-	if err := os.WriteFile(badImp, []byte("package main\nimport \"missing/pkg\"\nvoid main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(badImp, []byte("package main\nimport \"missing/pkg\"\nfn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := CheckPath(badImp, false); err == nil || res == nil || len(res.Diags) != 0 {
@@ -175,7 +175,7 @@ func TestLoaderHelpers(t *testing.T) {
 
 	// LoadDir with Files == nil and DiagBag == nil, plus VRA category.
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "ok.krs"), []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ok.krs"), []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	lNil := NewPkgLoader(dir, "app", "", false, 0, false, true)
@@ -189,7 +189,7 @@ func TestLoaderHelpers(t *testing.T) {
 	}
 
 	vraDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vraDir, "vra.krs"), []byte("int main() {\n i32 a = 1\n i32 b = 0\n return a / b\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(vraDir, "vra.krs"), []byte("fn main() i32 {\n i32 a = 1\n i32 b = 0\n return a / b\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var bag diag.Bag
@@ -243,7 +243,7 @@ func TestGetPackageAndLockHelpers(t *testing.T) {
 
 	// copyDirNoSymlinks rejects symlink.
 	srcDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(srcDir, "real.krs"), []byte("void f() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(srcDir, "real.krs"), []byte("fn f() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(srcDir, "real.krs"), filepath.Join(srcDir, "link.krs")); err != nil {
@@ -254,8 +254,8 @@ func TestGetPackageAndLockHelpers(t *testing.T) {
 	}
 
 	// Git-based tests: unversioned HEAD (12-char SHA), commit-SHA fallback, clone failure, update+prune karsis.lock.
-	repo1, sha1 := initTestGitRepo(t, map[string]string{"a.krs": "package a\npublic int a() { return 1 }\n"}, "")
-	repo2, _ := initTestGitRepo(t, map[string]string{"b.krs": "package b\npublic int b() { return 2 }\n"}, "v0.1.0")
+	repo1, sha1 := initTestGitRepo(t, map[string]string{"a.krs": "package a\npub fn a() i32 { return 1 }\n"}, "")
+	repo2, _ := initTestGitRepo(t, map[string]string{"b.krs": "package b\npub fn b() i32 { return 2 }\n"}, "v0.1.0")
 
 	proj := t.TempDir()
 	if err := os.WriteFile(filepath.Join(proj, "karsis.mod"), []byte("name = \"app\"\n"), 0o644); err != nil {
@@ -334,7 +334,7 @@ func TestModHelpersAndVerifyLockfile(t *testing.T) {
 
 	// hashPackage skips .git and rejects symlinks.
 	pkgDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(pkgDir, "lib.krs"), []byte("void f() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pkgDir, "lib.krs"), []byte("fn f() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	h1, err := hashPackage(pkgDir, "lib")
@@ -427,7 +427,7 @@ func TestModHelpersAndVerifyLockfile(t *testing.T) {
 func TestCompilerRunModes(t *testing.T) {
 	// Mode: "" on directory -> app.
 	appDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(appDir, "main.krs"), []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(appDir, "main.krs"), []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Run(Options{
@@ -448,7 +448,7 @@ func TestCompilerRunModes(t *testing.T) {
 	// Mode: "" on file -> single.
 	fileDir := t.TempDir()
 	src := filepath.Join(fileDir, "main.krs")
-	if err := os.WriteFile(src, []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(src, []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err = Run(Options{
@@ -468,7 +468,7 @@ func TestCompilerRunModes(t *testing.T) {
 
 	// Mode: "single" on .krx with Metal: true must fail.
 	krx := filepath.Join(t.TempDir(), "app.krx")
-	if err := os.WriteFile(krx, []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(krx, []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Run(Options{
@@ -487,7 +487,7 @@ func TestCompilerRunModes(t *testing.T) {
 
 	// Verify typo fix in --mode=lib error message (no stray ')').
 	noMod := t.TempDir()
-	if err := os.WriteFile(filepath.Join(noMod, "lib.krs"), []byte("package lib\npublic int x() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(noMod, "lib.krs"), []byte("package lib\npub fn x() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Run(Options{

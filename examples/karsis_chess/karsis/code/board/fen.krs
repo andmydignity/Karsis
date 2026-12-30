@@ -1,14 +1,14 @@
 package board
 
-import io
-import conv
+import std/io
+import std/conv
 
 // ============================================================================
 // FEN Parser (enum + try error propagation, Clause 9.3),
 // UCI Move Parser/Formatter, and ASCII Board Renderer
 // ============================================================================
 
-public enum FenErr {
+pub enum FenErr {
     OK,
     EMPTY,
     BAD_PLACEMENT,
@@ -18,26 +18,26 @@ public enum FenErr {
     BAD_MOVE,
 }
 
-public void printFenErr(FenErr e) {
+pub fn printFenErr(FenErr e) {
     // Exhaustive switch over closed user enum (Clause 9.1)
     switch e {
-        case FenErr.OK:            _ = io.print("OK")
-        case FenErr.EMPTY:         _ = io.print("empty FEN string")
-        case FenErr.BAD_PLACEMENT: _ = io.print("invalid piece placement")
-        case FenErr.BAD_SIDE:      _ = io.print("invalid side to move")
-        case FenErr.BAD_CASTLE:    _ = io.print("invalid castling rights")
-        case FenErr.BAD_EP:        _ = io.print("invalid en-passant square")
-        case FenErr.BAD_MOVE:      _ = io.print("invalid UCI move")
+        case FenErr.OK { _ = io.print("OK") }
+        case FenErr.EMPTY { _ = io.print("empty FEN string") }
+        case FenErr.BAD_PLACEMENT { _ = io.print("invalid piece placement") }
+        case FenErr.BAD_SIDE { _ = io.print("invalid side to move") }
+        case FenErr.BAD_CASTLE { _ = io.print("invalid castling rights") }
+        case FenErr.BAD_EP { _ = io.print("invalid en-passant square") }
+        case FenErr.BAD_MOVE { _ = io.print("invalid UCI move") }
     }
 }
 
-(size_t nextIdx, FenErr err) parsePlacement(Board* b, immut view[char] fen) {
+fn parsePlacement(Board* b, immut view[char] fen) (usize nextIdx, FenErr err) {
     if fen.len == 0 {
         return {0, FenErr.EMPTY}
     }
-    size_t i = 0
-    ui8 rank = 7
-    ui8 file = 0
+    usize i = 0
+    u8 rank = 7
+    u8 file = 0
 
     for step := range 0..127 {
         _ = step
@@ -58,7 +58,7 @@ public void printFenErr(FenErr e) {
             continue
         }
         if ch >= '1' && ch <= '8' {
-            ui8 empty = ui8(ch) - ui8('0')
+            u8 empty = u8(ch) - u8('0')
             if file >= 8 || empty > 8 || file + empty > 8 {
                 return {i, FenErr.BAD_PLACEMENT}
             }
@@ -68,32 +68,32 @@ public void printFenErr(FenErr e) {
         if file >= 8 || rank >= 8 {
             return {i, FenErr.BAD_PLACEMENT}
         }
-        ui8 sq = sqOf(file, rank)
+        u8 sq = sqOf(file, rank)
         if sq >= 64 {
             return {i, FenErr.BAD_PLACEMENT}
         }
         switch ch {
-            case 'P': putPiece(b, WHITE, PAWN, sq)
-            case 'N': putPiece(b, WHITE, KNIGHT, sq)
-            case 'B': putPiece(b, WHITE, BISHOP, sq)
-            case 'R': putPiece(b, WHITE, ROOK, sq)
-            case 'Q': putPiece(b, WHITE, QUEEN, sq)
-            case 'K': putPiece(b, WHITE, KING, sq)
-            case 'p': putPiece(b, BLACK, PAWN, sq)
-            case 'n': putPiece(b, BLACK, KNIGHT, sq)
-            case 'b': putPiece(b, BLACK, BISHOP, sq)
-            case 'r': putPiece(b, BLACK, ROOK, sq)
-            case 'q': putPiece(b, BLACK, QUEEN, sq)
-            case 'k': putPiece(b, BLACK, KING, sq)
-            default: return {i, FenErr.BAD_PLACEMENT}
+            case 'P' { putPiece(b, WHITE, PAWN, sq) }
+            case 'N' { putPiece(b, WHITE, KNIGHT, sq) }
+            case 'B' { putPiece(b, WHITE, BISHOP, sq) }
+            case 'R' { putPiece(b, WHITE, ROOK, sq) }
+            case 'Q' { putPiece(b, WHITE, QUEEN, sq) }
+            case 'K' { putPiece(b, WHITE, KING, sq) }
+            case 'p' { putPiece(b, BLACK, PAWN, sq) }
+            case 'n' { putPiece(b, BLACK, KNIGHT, sq) }
+            case 'b' { putPiece(b, BLACK, BISHOP, sq) }
+            case 'r' { putPiece(b, BLACK, ROOK, sq) }
+            case 'q' { putPiece(b, BLACK, QUEEN, sq) }
+            case 'k' { putPiece(b, BLACK, KING, sq) }
+            default { return {i, FenErr.BAD_PLACEMENT} }
         }
         file = file + 1
     }
     return {i, FenErr.BAD_PLACEMENT}
 }
 
-(size_t nextIdx, FenErr err) parseSide(Board* b, immut view[char] fen, size_t start) {
-    size_t i = start
+fn parseSide(Board* b, immut view[char] fen, usize start) (usize nextIdx, FenErr err) {
+    usize i = start
     if i >= fen.len {
         return {i, FenErr.BAD_SIDE}
     }
@@ -111,8 +111,8 @@ public void printFenErr(FenErr e) {
     return {i, FenErr.OK}
 }
 
-(size_t nextIdx, FenErr err) parseCastle(Board* b, immut view[char] fen, size_t start) {
-    size_t i = start
+fn parseCastle(Board* b, immut view[char] fen, usize start) (usize nextIdx, FenErr err) {
+    usize i = start
     bitset[4] cb = bitset[4]{}
     bool sawAny = false
     for step := range 0..7 {
@@ -126,23 +126,23 @@ public void printFenErr(FenErr e) {
             break
         }
         switch ch {
-            case 'K': cb[0] = true; sawAny = true
-            case 'Q': cb[1] = true; sawAny = true
-            case 'k': cb[2] = true; sawAny = true
-            case 'q': cb[3] = true; sawAny = true
-            case '-': sawAny = true
-            default: return {i, FenErr.BAD_CASTLE}
+            case 'K' { cb[0] = true; sawAny = true }
+            case 'Q' { cb[1] = true; sawAny = true }
+            case 'k' { cb[2] = true; sawAny = true }
+            case 'q' { cb[3] = true; sawAny = true }
+            case '-' { sawAny = true }
+            default { return {i, FenErr.BAD_CASTLE} }
         }
     }
     if !sawAny {
         return {i, FenErr.BAD_CASTLE}
     }
-    b.castling = ui8(cb)
+    b.castling = u8(cb)
     return {i, FenErr.OK}
 }
 
-FenErr parseEp(Board* b, immut view[char] fen, size_t start) {
-    size_t i = start
+fn parseEp(Board* b, immut view[char] fen, usize start) FenErr {
+    usize i = start
     if i >= fen.len {
         b.epSq = NO_SQ
         return FenErr.OK
@@ -155,8 +155,8 @@ FenErr parseEp(Board* b, immut view[char] fen, size_t start) {
     if ch >= 'a' && ch <= 'h' && i + 1 < fen.len {
         char rk = fen[i + 1]
         if rk >= '1' && rk <= '8' {
-            ui8 ef = ui8(ch) - ui8('a')
-            ui8 er = ui8(rk) - ui8('1')
+            u8 ef = u8(ch) - u8('a')
+            u8 er = u8(rk) - u8('1')
             if ef < 8 && er < 8 {
                 b.epSq = sqOf(ef, er)
                 return FenErr.OK
@@ -167,7 +167,7 @@ FenErr parseEp(Board* b, immut view[char] fen, size_t start) {
 }
 
 // Parse a FEN string using Karsis `try` error propagation (Clause 9.3)
-public FenErr parseFenInto(Board* b, immut view[char] fen) {
+pub fn parseFenInto(Board* b, immut view[char] fen) FenErr {
     i := try parsePlacement(b, fen)
     j := try parseSide(b, fen, i)
     k := try parseCastle(b, fen, j)
@@ -177,14 +177,14 @@ public FenErr parseFenInto(Board* b, immut view[char] fen) {
     return FenErr.OK
 }
 
-public (Board out, FenErr err) parseFen(immut view[char] fen) {
+pub fn parseFen(immut view[char] fen) (Board out, FenErr err) {
     Board b = emptyBoard()
     FenErr e = parseFenInto(&b, fen)
     return {b, e}
 }
 
 // Parse a UCI square coordinate pair into (from, to, promo) using FenErr
-public (Move m, FenErr err) parseUciMove(immut view[char] uci) {
+pub fn parseUciMove(immut view[char] uci) (Move m, FenErr err) {
     if uci.len < 4 {
         return {emptyMove(), FenErr.BAD_MOVE}
     }
@@ -195,98 +195,103 @@ public (Move m, FenErr err) parseUciMove(immut view[char] uci) {
     if !(f1 >= 'a' && f1 <= 'h' && r1 >= '1' && r1 <= '8' && f2 >= 'a' && f2 <= 'h' && r2 >= '1' && r2 <= '8') {
         return {emptyMove(), FenErr.BAD_MOVE}
     }
-    ui8 fromF = ui8(f1) - ui8('a')
-    ui8 fromR = ui8(r1) - ui8('1')
-    ui8 toF = ui8(f2) - ui8('a')
-    ui8 toR = ui8(r2) - ui8('1')
+    u8 fromF = u8(f1) - u8('a')
+    u8 fromR = u8(r1) - u8('1')
+    u8 toF = u8(f2) - u8('a')
+    u8 toR = u8(r2) - u8('1')
     if fromF >= 8 || fromR >= 8 || toF >= 8 || toR >= 8 {
         return {emptyMove(), FenErr.BAD_MOVE}
     }
-    ui8 promo = NONE_PIECE
+    u8 promo = NONE_PIECE
     if uci.len >= 5 {
         switch uci[4] {
-            case 'q': promo = QUEEN
-            case 'r': promo = ROOK
-            case 'b': promo = BISHOP
-            case 'n': promo = KNIGHT
-            default: return {emptyMove(), FenErr.BAD_MOVE}
+            case 'q' { promo = QUEEN }
+            case 'r' { promo = ROOK }
+            case 'b' { promo = BISHOP }
+            case 'n' { promo = KNIGHT }
+            default { return {emptyMove(), FenErr.BAD_MOVE} }
         }
     }
     return {Move{sqOf(fromF, fromR), sqOf(toF, toR), promo, FLAG_QUIET}, FenErr.OK}
 }
 
-public char pieceChar(ui8 mb) {
+pub fn pieceChar(u8 mb) char {
     switch mb {
-        case 0: return 'P'
-        case 1: return 'N'
-        case 2: return 'B'
-        case 3: return 'R'
-        case 4: return 'Q'
-        case 5: return 'K'
-        case 6: return 'p'
-        case 7: return 'n'
-        case 8: return 'b'
-        case 9: return 'r'
-        case 10: return 'q'
-        case 11: return 'k'
-        default: return '.'
+        case 0 { return 'P' }
+        case 1 { return 'N' }
+        case 2 { return 'B' }
+        case 3 { return 'R' }
+        case 4 { return 'Q' }
+        case 5 { return 'K' }
+        case 6 { return 'p' }
+        case 7 { return 'n' }
+        case 8 { return 'b' }
+        case 9 { return 'r' }
+        case 10 { return 'q' }
+        case 11 { return 'k' }
+        default { return '.' }
     }
 }
 
-public size_t formatMoveUci(Move m, view[char] out) {
-    ui8 mf = m.from
-    ui8 mt = m.to
+pub fn formatMoveUci(Move m, view[char] out) usize {
+    u8 mf = m.from
+    u8 mt = m.to
     if out.len < 5 || mf >= 64 || mt >= 64 {
         return 0
     }
-    ui8 ff = fileOf(mf)
-    ui8 fr = rankOf(mf)
-    ui8 tf = fileOf(mt)
-    ui8 tr = rankOf(mt)
+    u8 ff = fileOf(mf)
+    u8 fr = rankOf(mf)
+    u8 tf = fileOf(mt)
+    u8 tr = rankOf(mt)
     if ff >= 8 || fr >= 8 || tf >= 8 || tr >= 8 {
         return 0
     }
-    out[0] = char(ui8('a') + ff)
-    out[1] = char(ui8('1') + fr)
-    out[2] = char(ui8('a') + tf)
-    out[3] = char(ui8('1') + tr)
-    size_t len = 4
+    out[0] = char(u8('a') + ff)
+    out[1] = char(u8('1') + fr)
+    out[2] = char(u8('a') + tf)
+    out[3] = char(u8('1') + tr)
+    usize len = 4
     switch m.promo {
-        case KNIGHT:
+        case KNIGHT {
             out[4] = 'n'
             len = 5
-        case BISHOP:
+        }
+        case BISHOP {
             out[4] = 'b'
             len = 5
-        case ROOK:
+        }
+        case ROOK {
             out[4] = 'r'
             len = 5
-        case QUEEN:
+        }
+        case QUEEN {
             out[4] = 'q'
             len = 5
-        default:
+        }
+        default {
             len = 4
+        }
     }
     return len
 }
 
-public void printBoard(immut Board* b) {
+pub fn printBoard(immut Board* b) {
     [40]char line = [40]char{}
     _ = io.println("  +---+---+---+---+---+---+---+---+")
     for rIdx := range 7..0 {
         if rIdx >= 0 && rIdx < 8 {
-            ui8 r = ui8(rIdx)
-            size_t pos = 0
-            line[pos] = char(ui8('1') + r)
+            u8 r = u8(rIdx)
+            usize pos = 0
+            line[pos] = char(u8('1') + r)
             pos = pos + 1
             line[pos] = ' '
             pos = pos + 1
             for fIdx := range 0..7 {
                 if fIdx >= 0 && fIdx < 8 && pos <= 35 {
-                    ui8 f = ui8(fIdx)
-                    ui8 sq = sqOf(f, r)
+                    u8 f = u8(fIdx)
+                    u8 sq = sqOf(f, r)
                     if sq < 64 {
-                        ui8 mb = b.mailbox[size_t(sq)]
+                        u8 mb = b.mailbox[usize(sq)]
                         line[pos] = '|'
                         pos = pos + 1
                         line[pos] = ' '
@@ -322,7 +327,7 @@ public void printBoard(immut Board* b) {
     if !anyCastle { _ = io.print("-") }
     _ = io.print("  |  Hash: 0x")
     [24]char hbuf = [24]char{}
-    hn, herr := conv.fmtRadix(ui64(b.hash), 16, hbuf[0:24])
+    hn, herr := conv.fmtRadix(u64(b.hash), 16, hbuf[0:24])
     if herr == conv.Err.OK {
         _ = io.println(hbuf[0:hn])
     } else {

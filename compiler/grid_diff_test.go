@@ -23,15 +23,15 @@ func TestDifferentialContainerOperationGrid(t *testing.T) {
 		{
 			name: "plain_array",
 			src: `package main
-import io
+import std/io
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
-double sumElem(Elem e) { return e.x + e.alive + e.gen + e.tag }
-int main() {
+fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
+fn main() i32 {
     [4]Elem c = [4]Elem{Elem{10.0, 2.0, 3.0, 40.0}, Elem{1.0, 1.0, 1.0, 1.0}, Elem{0.0, 0.0, 0.0, 0.0}, Elem{0.0, 0.0, 0.0, 0.0}}
     c[0].x = 20.0
     c[0].alive = 5.0
@@ -41,7 +41,7 @@ int main() {
     c[0].alive += 1.0
     c[0].gen += 2.0
     c[0].tag += 10.0
-    double total = sumElem(c[0])
+    f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
     return 0
 }
@@ -50,15 +50,15 @@ int main() {
 		{
 			name: "tiled_array",
 			src: `package main
-import io
+import std/io
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
-double sumElem(Elem e) { return e.x + e.alive + e.gen + e.tag }
-int main() {
+fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
+fn main() i32 {
     tiled [4]Elem c = tiled [4]Elem{Elem{10.0, 2.0, 3.0, 40.0}, Elem{1.0, 1.0, 1.0, 1.0}, Elem{0.0, 0.0, 0.0, 0.0}, Elem{0.0, 0.0, 0.0, 0.0}}
     c[0].x = 20.0
     c[0].alive = 5.0
@@ -68,7 +68,7 @@ int main() {
     c[0].alive += 1.0
     c[0].gen += 2.0
     c[0].tag += 10.0
-    double total = sumElem(c[0])
+    f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
     return 0
 }
@@ -77,15 +77,15 @@ int main() {
 		{
 			name: "plain_vec",
 			src: `package main
-import io
+import std/io
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
-double sumElem(Elem e) { return e.x + e.alive + e.gen + e.tag }
-int main() {
+fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
+fn main() i32 {
     vec[Elem] c = vec[Elem]{}
     _ = c.push(Elem{10.0, 2.0, 3.0, 40.0})
     c[0].x = 20.0
@@ -96,7 +96,7 @@ int main() {
     c[0].alive += 1.0
     c[0].gen += 2.0
     c[0].tag += 10.0
-    double total = sumElem(c[0])
+    f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
     return 0
 }
@@ -105,15 +105,15 @@ int main() {
 		{
 			name: "tiled_vec",
 			src: `package main
-import io
+import std/io
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
-double sumElem(Elem e) { return e.x + e.alive + e.gen + e.tag }
-int main() {
+fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
+fn main() i32 {
     tiled vec[Elem] c = tiled vec[Elem]{}
     _ = c.push(Elem{10.0, 2.0, 3.0, 40.0})
     c[0].x = 20.0
@@ -124,7 +124,7 @@ int main() {
     c[0].alive += 1.0
     c[0].gen += 2.0
     c[0].tag += 10.0
-    double total = sumElem(c[0])
+    f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
     return 0
 }
@@ -133,15 +133,15 @@ int main() {
 		{
 			name: "plain_slot_and_handle_eq",
 			src: `package main
-import io
+import std/io
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
-double sumElem(Elem e) { return e.x + e.alive + e.gen + e.tag }
-int main() {
+fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
+fn main() i32 {
     slot[Elem] c = slot[Elem]{}
     slot.Handle h = c.insert(Elem{10.0, 2.0, 3.0, 40.0})
     slot.Handle h2 = c.insert(Elem{1.0, 1.0, 1.0, 1.0})
@@ -154,7 +154,7 @@ int main() {
     c[h].alive += 1.0
     c[h].gen += 2.0
     c[h].tag += 10.0
-    double total = sumElem(c[h])
+    f64 total = sumElem(c[h])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
     return 0
 }
@@ -163,15 +163,15 @@ int main() {
 		{
 			name: "tiled_slot_and_handle_eq",
 			src: `package main
-import io
+import std/io
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
-double sumElem(Elem e) { return e.x + e.alive + e.gen + e.tag }
-int main() {
+fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
+fn main() i32 {
     tiled slot[Elem] c = tiled slot[Elem]{}
     slot.Handle h = c.insert(Elem{10.0, 2.0, 3.0, 40.0})
     slot.Handle h2 = c.insert(Elem{1.0, 1.0, 1.0, 1.0})
@@ -184,7 +184,7 @@ int main() {
     c[h].alive += 1.0
     c[h].gen += 2.0
     c[h].tag += 10.0
-    double total = sumElem(c[h])
+    f64 total = sumElem(c[h])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
     return 0
 }

@@ -30,7 +30,7 @@ func TestWalkExprAllNodes(t *testing.T) {
 			}},
 			{Expr: &syntax.SizeAlignExpr{
 				Op:   syntax.SIZEOF,
-				Type: &syntax.StreamType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}, Len: id("stLen")},
+				Type: &syntax.StreamType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}, Len: id("stLen")},
 			}},
 			{Expr: &syntax.ConversionExpr{
 				Type: &syntax.NamedType{Name: "Box", TypeArgs: []syntax.TypeArg{{Expr: id("convArg")}}},

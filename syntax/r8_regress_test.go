@@ -17,8 +17,8 @@ func TestR8IsValidIdentRejectsNonASCII(t *testing.T) {
 
 func TestR8TiledCompositeLitInHeaderReportsError(t *testing.T) {
 	src := `package main
-int main() {
-    if tiled[4] int{1, 2, 3, 4}[0] == 1 {
+fn main() i32 {
+    if tiled[4] i32{1, 2, 3, 4}[0] == 1 {
         return 1
     }
     return 0

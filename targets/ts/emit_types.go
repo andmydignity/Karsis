@@ -221,10 +221,10 @@ func tsIntBounds(t *sema.Type) (lo, hi string) {
 }
 
 var kindToSemaType = map[syntax.Kind]*sema.Type{
-	syntax.KW_I8: sema.TI8, syntax.KW_I16: sema.TI16, syntax.KW_INT: sema.TI32,
-	syntax.KW_I32: sema.TI32, syntax.KW_I64: sema.TI64, syntax.KW_UI8: sema.TUI8,
-	syntax.KW_CHAR: sema.TChar, syntax.KW_UI16: sema.TUI16, syntax.KW_UI32: sema.TUI32,
-	syntax.KW_SIZE_T: sema.TSizeT, syntax.KW_UI64: sema.TUI64,
+	syntax.KW_I8: sema.TI8, syntax.KW_I16: sema.TI16,
+	syntax.KW_I32: sema.TI32, syntax.KW_I64: sema.TI64, syntax.KW_U8: sema.TUI8,
+	syntax.KW_CHAR: sema.TChar, syntax.KW_U16: sema.TUI16, syntax.KW_U32: sema.TUI32,
+	syntax.KW_USIZE: sema.TSizeT, syntax.KW_U64: sema.TUI64,
 }
 
 func tsTypeBound(k syntax.Kind, bound string) string {

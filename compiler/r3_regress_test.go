@@ -31,7 +31,7 @@ func TestR3GetRestoresModOnLockFailure(t *testing.T) {
 		}
 	}
 	runGit("init", "-b", "main")
-	if err := os.WriteFile(filepath.Join(repoDir, "hello.krs"), []byte("package hello\npublic int answer() { return 42 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repoDir, "hello.krs"), []byte("package hello\npub fn answer() i32 { return 42 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", "hello.krs")
@@ -76,14 +76,14 @@ func TestR3LibModeNameCollisionWithSubpackage(t *testing.T) {
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "sub.krs"), []byte("package mylib\n\npublic int helper() {\n    return 7\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "sub.krs"), []byte("package mylib\n\npub fn helper() i32 {\n    return 7\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rootSrc := `package mylib
 
 import "mylib"
 
-public int answer() {
+pub fn answer() i32 {
     return mylib.helper()
 }
 `
@@ -119,14 +119,14 @@ func TestR3CheckPathSetsLocalRoot(t *testing.T) {
 	if err := os.MkdirAll(helperDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(helperDir, "helper.krs"), []byte("package helper\n\npublic int val() {\n    return 5\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(helperDir, "helper.krs"), []byte("package helper\n\npub fn val() i32 {\n    return 5\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mainSrc := `package main
 
 import "helper"
 
-int main() {
+fn main() i32 {
     return helper.val()
 }
 `

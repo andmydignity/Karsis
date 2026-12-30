@@ -16,6 +16,7 @@ var builtinMultiReturns = map[string][]string{
 	"net.UdpSocket.sendTo":      {"size_t", "int32_t"},
 	"fs.File.read":              {"size_t", "int32_t"},
 	"fs.File.readSecret":        {"size_t", "int32_t"},
+	"net.TcpConn.readSecret":    {"size_t", "int32_t"},
 	"fs.File.write":             {"size_t", "int32_t"},
 	"fs.File.stat":              {"KARSIS_OPT_FS_INFO", "int32_t"},
 	"net.TcpListener.localAddr": {"KARSIS_NET_SOCKADDR", "int32_t"},
@@ -322,6 +323,11 @@ func (g *generator) emitMultiCall(b *strings.Builder, call *ir.CallExpr, outPtrs
 			bufC := g.emitExprC(b, call.Args[0], nil)
 			tmp := g.nextTmp("FRSB")
 			g.line(b, "{ %s %s = %s; KARSIS_STD_fs_file_readSecret(%s, %s, %s, %s.data, %s.len); }",
+				g.cType(call.Args[0].Type()), tmp, bufC, outPtrs[0], outPtrs[1], recv, tmp, tmp)
+		case "net.TcpConn.readSecret":
+			bufC := g.emitExprC(b, call.Args[0], nil)
+			tmp := g.nextTmp("NRSB")
+			g.line(b, "{ %s %s = %s; KARSIS_STD_net_conn_readSecret(%s, %s, %s, %s.data, %s.len); }",
 				g.cType(call.Args[0].Type()), tmp, bufC, outPtrs[0], outPtrs[1], recv, tmp, tmp)
 		case "net.TcpListener.accept":
 			g.line(b, "KARSIS_STD_net_ln_accept(%s, %s, %s, %s);", outPtrs[0], outPtrs[1], outPtrs[2], recv)

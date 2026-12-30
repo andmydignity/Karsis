@@ -86,18 +86,18 @@ func TestResolveTypeExprFundamentalsAndNil(t *testing.T) {
 		want  *sema.Type
 	}{
 		{"nil", syntax.SIZEOF, "sizeof", nil, sema.TInvalid},
-		{"int", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_INT}, sema.TI32},
+		{"i32_sz", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_I32}, sema.TI32},
 		{"i32", syntax.ALIGNOF, "alignof", &syntax.FundamentalType{Kind: syntax.KW_I32}, sema.TI32},
 		{"i8", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_I8}, sema.TI8},
 		{"i16", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_I16}, sema.TI16},
 		{"i64", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_I64}, sema.TI64},
-		{"ui8", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_UI8}, sema.TUI8},
-		{"ui16", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_UI16}, sema.TUI16},
-		{"ui32", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_UI32}, sema.TUI32},
-		{"ui64", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_UI64}, sema.TUI64},
-		{"size_t", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_SIZE_T}, sema.TSizeT},
-		{"float", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_FLOAT}, sema.TFloat},
-		{"double", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_DOUBLE}, sema.TDouble},
+		{"u8", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_U8}, sema.TUI8},
+		{"u16", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_U16}, sema.TUI16},
+		{"u32", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_U32}, sema.TUI32},
+		{"u64", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_U64}, sema.TUI64},
+		{"usize", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_USIZE}, sema.TSizeT},
+		{"f32", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_F32}, sema.TFloat},
+		{"f64", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_F64}, sema.TDouble},
 		{"bool", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_BOOL}, sema.TBool},
 		{"char", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_CHAR}, sema.TChar},
 		{"void", syntax.SIZEOF, "sizeof", &syntax.FundamentalType{Kind: syntax.KW_VOID}, sema.TVoid},
@@ -123,7 +123,7 @@ func TestResolveTypeExprComposites(t *testing.T) {
 	streamLen := &syntax.IntLitExpr{Lexeme: "8"}
 	zeroLen := &syntax.IntLitExpr{Lexeme: "0"}
 	i32 := &syntax.FundamentalType{Kind: syntax.KW_I32}
-	u8 := &syntax.FundamentalType{Kind: syntax.KW_UI8}
+	u8 := &syntax.FundamentalType{Kind: syntax.KW_U8}
 	immutI32 := &syntax.ImmutType{Elem: i32}
 
 	cases := []struct {

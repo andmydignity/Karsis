@@ -1,12 +1,12 @@
 package url
 
-import net
+import std/net
 
 // ============================================================================
 // Zero-Heap HTTP URL Parser + IPv4 Literal Parser
 // ============================================================================
 
-public enum UrlErr {
+pub enum UrlErr {
     OK,
     EMPTY,
     UNSUPPORTED_TLS,
@@ -14,22 +14,21 @@ public enum UrlErr {
     BAD_PORT,
 }
 
-public struct ParsedUrl {
-    public:
-    size_t hostStart
-    size_t hostLen
-    size_t pathStart
-    size_t pathLen
-    ui16 port
-    bool isTls
+pub struct ParsedUrl {
+    pub usize hostStart
+    pub usize hostLen
+    pub usize pathStart
+    pub usize pathLen
+    pub u16 port
+    pub bool isTls
 }
 
-bool startsWith(immut view[char] s, immut view[char] pfx) {
+fn startsWith(immut view[char] s, immut view[char] pfx) bool {
     if s.len < pfx.len {
         return false
     }
     for i := range 0..15 {
-        size_t idx = size_t(i)
+        usize idx = usize(i)
         if idx >= pfx.len || idx >= s.len {
             break
         }
@@ -40,12 +39,12 @@ bool startsWith(immut view[char] s, immut view[char] pfx) {
     return true
 }
 
-public (ParsedUrl out, UrlErr err) parse(immut view[char] raw) {
+pub fn parse(immut view[char] raw) (ParsedUrl out, UrlErr err) {
     if raw.len == 0 {
         return {ParsedUrl{}, UrlErr.EMPTY}
     }
     bool isTls = false
-    size_t start = 0
+    usize start = 0
     if startsWith(raw, "https://") {
         isTls = true
         start = 8
@@ -56,13 +55,13 @@ public (ParsedUrl out, UrlErr err) parse(immut view[char] raw) {
         return {ParsedUrl{}, UrlErr.BAD_HOST}
     }
 
-    size_t hostEnd = raw.len
-    size_t portStart = 0
+    usize hostEnd = raw.len
+    usize portStart = 0
     bool hasPort = false
-    size_t pathStart = raw.len
+    usize pathStart = raw.len
 
     for i := range 0..255 {
-        size_t idx = start + size_t(i)
+        usize idx = start + usize(i)
         if idx >= raw.len {
             break
         }
@@ -84,15 +83,15 @@ public (ParsedUrl out, UrlErr err) parse(immut view[char] raw) {
         return {ParsedUrl{}, UrlErr.BAD_HOST}
     }
 
-    ui16 port = 80
+    u16 port = 80
     if isTls {
         port = 443
     }
     if hasPort {
-        ui32 pAcc = 0
-        size_t pDigits = 0
+        u32 pAcc = 0
+        usize pDigits = 0
         for i := range 0..5 {
-            size_t idx = portStart + size_t(i)
+            usize idx = portStart + usize(i)
             if idx >= pathStart || idx >= raw.len {
                 break
             }
@@ -103,7 +102,7 @@ public (ParsedUrl out, UrlErr err) parse(immut view[char] raw) {
             if pAcc > 6553 {
                 return {ParsedUrl{}, UrlErr.BAD_PORT}
             }
-            pAcc = pAcc * 10 + ui32(ui8(ch) - ui8('0'))
+            pAcc = pAcc * 10 + u32(u8(ch) - u8('0'))
             if pDigits < 10 {
                 pDigits = pDigits + 1
             }
@@ -111,10 +110,10 @@ public (ParsedUrl out, UrlErr err) parse(immut view[char] raw) {
         if pDigits == 0 || pAcc == 0 || pAcc > 65535 {
             return {ParsedUrl{}, UrlErr.BAD_PORT}
         }
-        port = ui16(pAcc)
+        port = u16(pAcc)
     }
 
-    size_t pathLen = 0
+    usize pathLen = 0
     if pathStart < raw.len {
         pathLen = raw.len - pathStart
     }
@@ -122,14 +121,14 @@ public (ParsedUrl out, UrlErr err) parse(immut view[char] raw) {
 }
 
 // Parse a dotted IPv4 literal like "127.0.0.1" (returns valid=false if hostname)
-public (net.IpAddr ip, bool valid) parseIpv4(immut view[char] s) {
-    [4]ui8 octets = [4]ui8{}
-    size_t curOct = 0
-    ui32 val = 0
-    size_t digits = 0
+pub fn parseIpv4(immut view[char] s) (net.IpAddr ip, bool valid) {
+    [4]u8 octets = [4]u8{}
+    usize curOct = 0
+    u32 val = 0
+    usize digits = 0
 
     for i := range 0..31 {
-        size_t idx = size_t(i)
+        usize idx = usize(i)
         if idx > s.len {
             break
         }
@@ -142,7 +141,7 @@ public (net.IpAddr ip, bool valid) parseIpv4(immut view[char] s) {
             if digits == 0 || val > 255 || curOct >= 4 {
                 return {net.IpAddr{}, false}
             }
-            octets[curOct] = ui8(val)
+            octets[curOct] = u8(val)
             curOct = curOct + 1
             val = 0
             digits = 0
@@ -157,7 +156,7 @@ public (net.IpAddr ip, bool valid) parseIpv4(immut view[char] s) {
             if val > 255 {
                 return {net.IpAddr{}, false}
             }
-            val = val * 10 + ui32(ui8(ch) - ui8('0'))
+            val = val * 10 + u32(u8(ch) - u8('0'))
             if digits < 10 {
                 digits = digits + 1
             }

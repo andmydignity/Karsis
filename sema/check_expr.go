@@ -1758,17 +1758,16 @@ var stdReqTable map[string]stdReqCheck
 
 func init() {
 	stdReqTable = map[string]stdReqCheck{
-		"math.absInt": func(c *Checker, ex *syntax.CallExpr, sf *StdFunc, argTypes []*Type, _ *scope) {
+		"math.abs": func(c *Checker, ex *syntax.CallExpr, sf *StdFunc, argTypes []*Type, _ *scope) {
 			if len(ex.Args) == 1 && len(argTypes) > 0 && argTypes[0] != nil && argTypes[0].IsSignedInt() {
 				t := argTypes[0]
 				xIv, tIv := c.vraEval(ex.Args[0].Expr).Iv, TypeInterval(t)
 				if tIv.Lo != nil && (xIv.Lo == nil || xIv.Lo.Cmp(tIv.Lo) <= 0) {
-					c.err(ex.Pos, "VRA: math.absInt precondition not proved: x > %s.min (x=%s)", t, xIv)
+					c.err(ex.Pos, "VRA: math.abs precondition not proved: x > %s.min (x=%s)", t, xIv)
 				}
 			}
 		},
-		"math.clamp":  checkStdClampReq,
-		"math.fclamp": checkStdClampReq,
+		"math.clamp": checkStdClampReq,
 		"io.copyN": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, _ []*Type, _ *scope) {
 			if len(ex.Args) >= 3 {
 				if sIv := c.vraEvalSliceLen(ex.Args[2].Expr); sIv.Lo == nil || sIv.Lo.Sign() <= 0 {
@@ -1776,7 +1775,7 @@ func init() {
 				}
 			}
 		},
-		"slice.toBytes": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, argTypes []*Type, sc *scope) {
+		"binary.toBytes": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, argTypes []*Type, sc *scope) {
 			if len(ex.Args) >= 2 && len(argTypes) >= 2 {
 				valT := StripSecret(argTypes[1])
 				if valT.Kind == UntypedInt || valT.Kind == UntypedFloat {
@@ -1784,11 +1783,11 @@ func init() {
 						valT = StripSecret(gargs[1].Type)
 					}
 				}
-				c.checkBufMinBytes(ex.Pos, ex.Args[0].Expr, valT, "slice.toBytes", "dst", "")
+				c.checkBufMinBytes(ex.Pos, ex.Args[0].Expr, valT, "binary.toBytes", "dst", "")
 			}
 		},
-		"slice.fromBytes": checkStdFromBytesReq("slice.fromBytes", ""),
-		"ct.fromBytes":    checkStdFromBytesReq("ct.fromBytes", ""),
+		"binary.fromBytes": checkStdFromBytesReq("binary.fromBytes", ""),
+		"ct.fromBytes":     checkStdFromBytesReq("ct.fromBytes", ""),
 		"slice.copy":      checkStdSliceRelReq(0, 1, false, "slice.copy", "dst", "src", ""),
 		"slice.shiftLeft": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, _ []*Type, _ *scope) {
 			if len(ex.Args) == 2 {
@@ -1897,20 +1896,23 @@ func init() {
 	}
 }
 
-func checkStdClampReq(c *Checker, ex *syntax.CallExpr, sf *StdFunc, _ []*Type, sc *scope) {
+func checkStdClampReq(c *Checker, ex *syntax.CallExpr, sf *StdFunc, argTypes []*Type, sc *scope) {
 	if len(ex.Args) != 3 {
 		return
 	}
-	if sf.Name == "fclamp" {
+	if sf.Name == "clamp" {
 		if lc, hc := c.evalConst(ex.Args[1].Expr, sc, nil), c.evalConst(ex.Args[2].Expr, sc, nil); lc != nil && hc != nil {
 			if lf, ok1 := constAsFloat(lc); ok1 {
 				if hf, ok2 := constAsFloat(hc); ok2 {
 					if lf > hf {
-						c.err(ex.Pos, "VRA: math.fclamp precondition violated: lo <= hi (%g > %g)", lf, hf)
+						c.err(ex.Pos, "VRA: math.clamp precondition violated: lo <= hi (%g > %g)", lf, hf)
 					}
 					return
 				}
 			}
+		}
+		if len(argTypes) > 0 && argTypes[0] != nil && argTypes[0].IsFloat() {
+			return
 		}
 	}
 	loIv, hiIv := c.vraEval(ex.Args[1].Expr).Iv, c.vraEval(ex.Args[2].Expr).Iv

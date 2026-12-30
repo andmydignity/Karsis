@@ -117,17 +117,17 @@ func TestParserPositive(t *testing.T) {
 		name string
 		src  string
 	}{
-		{"bare_for_range", "void f() {\n\tfor range 0..5 {\n\t}\n}\n"},
-		{"typed_for_range", "void f() {\n\tfor size_t i := range 0..5 {\n\t\t_ = i\n\t}\n}\n"},
-		{"three_clause_for", "void f() {\n\tfor i := 0; i < 5; i++ {\n\t\t_ = i\n\t}\n}\n"},
-		{"tryWith", "void f(int x) {\n\tx.tryWith(h) {\n\t\t_ = h\n\t} else {\n\t}\n}\n"},
-		{"tryWith_typed", "void f(int x) {\n\tx.tryWith(int h) {\n\t\t_ = h\n\t}\n}\n"},
-		{"as_alias", "immut view[char] as Str\nint as MyInt\n"},
-		{"contracts_all", `const require: 1 == 1
-int f(int x) {
-	const require: sizeof(int) >= 4
-	require: x > 0
-	ensure: x > 0
+		{"bare_for_range", "fn f() {\n\tfor range 0..5 {\n\t}\n}\n"},
+		{"typed_for_range", "fn f() {\n\tfor usize i := range 0..5 {\n\t\t_ = i\n\t}\n}\n"},
+		{"three_clause_for", "fn f() {\n\tfor i := 0; i < 5; i++ {\n\t\t_ = i\n\t}\n}\n"},
+		{"try_with", "fn f(i32 x) {\n\tx.try with(h) {\n\t\t_ = h\n\t} else {\n\t}\n}\n"},
+		{"try_with_typed", "fn f(i32 x) {\n\tx.try with(i32 h) {\n\t\t_ = h\n\t}\n}\n"},
+		{"type_alias", "type Str = immut view[char]\ntype MyInt = i32\n"},
+		{"contracts_all", `const require 1 == 1
+fn f(i32 x) i32 {
+	const require sizeof(i32) >= 4
+	require x > 0
+	ensure x > 0
 	return x
 }
 `},
@@ -149,12 +149,12 @@ int f(int x) {
 
 	t.Run("ast_shapes", func(t *testing.T) {
 		f, lerrs, perrs := parseAll(`
-immut view[char] as Str
-void f(int x) {
+type Str = immut view[char]
+fn f(i32 x) {
 	for range 0..5 {}
-	for size_t i := range 0..5 { _ = i }
+	for usize i := range 0..5 { _ = i }
 	for j := 0; j < 5; j++ { _ = j }
-	x.tryWith(h) { _ = h } else {}
+	x.try with(h) { _ = h } else {}
 }
 `)
 		if len(lerrs) > 0 || len(perrs) > 0 {
@@ -182,12 +182,12 @@ void f(int x) {
 		src := `
 import "a/b/foo"
 import bar as baz
-struct Alpha { int x }
-box Beta { int* p }
+struct Alpha { i32 x }
+box Beta { i32* p }
 enum Color { Red, Blue }
-interface Reader { int read() immut }
-int as Num
-void ignore() { struct Inside { int z } }
+interface Reader { fn read() i32 immut }
+type Num = i32
+fn ignore() { struct Inside { i32 z } }
 `
 		toks, lerrs := lexAll(src)
 		if len(lerrs) > 0 {
@@ -211,11 +211,11 @@ func TestParserNegative(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"for_post_decl", "void f() {\n\tfor i := 0; i < 5; j := 1 {\n\t}\n}\n", "post clause cannot be a declaration"},
-		{"for_post_typed_decl", "void f() {\n\tfor i := 0; i < 5; int j = 1 {\n\t}\n}\n", "post clause cannot be a declaration"},
-		{"bare_for_range_non_range", "void f(int[4] a) {\n\tfor range a {\n\t}\n}\n", "range expression"},
-		{"tryWith_missing_var", "void f(int x) {\n\tx.tryWith() {\n\t}\n}\n", "expected IDENT"},
-		{"tryWith_missing_paren", "void f(int x) {\n\tx.tryWith h {\n\t}\n}\n", "expected ident"},
+		{"for_post_decl", "fn f() {\n\tfor i := 0; i < 5; j := 1 {\n\t}\n}\n", "post clause cannot be a declaration"},
+		{"for_post_typed_decl", "fn f() {\n\tfor i := 0; i < 5; i32 j = 1 {\n\t}\n}\n", "post clause cannot be a declaration"},
+		{"bare_for_range_non_range", "fn f(i32[4] a) {\n\tfor range a {\n\t}\n}\n", "range expression"},
+		{"try_with_missing_var", "fn f(i32 x) {\n\tx.try with() {\n\t}\n}\n", "expected IDENT"},
+		{"try_with_missing_paren", "fn f(i32 x) {\n\tx.try with h {\n\t}\n}\n", "expected ident"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

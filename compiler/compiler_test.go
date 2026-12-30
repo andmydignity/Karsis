@@ -104,7 +104,7 @@ func TestVerifyLockfile(t *testing.T) {
 		}
 	})
 
-	pkgSrc := "package foo\npublic i32 val() { return 7 }\n"
+	pkgSrc := "package foo\npub fn val() i32 { return 7 }\n"
 	pkgHash := sha256Pkg(map[string]string{"foo.krs": pkgSrc})
 
 	t.Run("valid_vendored_sha256", func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestVerifyLockfile(t *testing.T) {
 
 	t.Run("tampered_sha256", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "deps/foo/foo.krs", "package foo\npublic i32 val() { return 999 }\n")
+		writeFile(t, dir, "deps/foo/foo.krs", "package foo\npub fn val() i32 { return 999 }\n")
 		writeFile(t, dir, "karsis.lock", fmt.Sprintf("foo v1.0.0 sha256:%s\n", pkgHash))
 		if err := compiler.VerifyLockfile(dir, map[string]string{"foo": "v1.0.0"}); err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
 			t.Fatalf("expected SHA-256 mismatch, got %v", err)
@@ -224,10 +224,10 @@ func TestVerifyLockfile(t *testing.T) {
 
 func TestPackageBoundaries(t *testing.T) {
 	t.Run("ambiguous_import", func(t *testing.T) {
-		depSrc := "package dup\npublic i32 x() { return 1 }\n"
+		depSrc := "package dup\npub fn x() i32 { return 1 }\n"
 		depHash := sha256Pkg(map[string]string{"dup.krs": depSrc})
 		testkit.CheckMultiErr(t, map[string]string{
-			"main.krs":     "import dup\nvoid main() { _ = dup.x() }\n",
+			"main.krs":     "import dup\nfn main() { _ = dup.x() }\n",
 			"dup/dup.krs":  depSrc,
 			"deps/dup/dup.krs":  depSrc,
 			"karsis.lock":              fmt.Sprintf("dup v1.0.0 sha256:%s\n", depHash),
@@ -236,23 +236,23 @@ func TestPackageBoundaries(t *testing.T) {
 
 	t.Run("circular_import", func(t *testing.T) {
 		testkit.CheckMultiErr(t, map[string]string{
-			"main.krs": "import a\nvoid main() {}\n",
-			"a/a.krs":  "package a\nimport b\npublic i32 fa() { return b.fb() }\n",
-			"b/b.krs":  "package b\nimport a\npublic i32 fb() { return a.fa() }\n",
+			"main.krs": "import a\nfn main() {}\n",
+			"a/a.krs":  "package a\nimport b\npub fn fa() i32 { return b.fb() }\n",
+			"b/b.krs":  "package b\nimport a\npub fn fb() i32 { return a.fa() }\n",
 		}, []testkit.Opt{testkit.Mode("app")}, "circular package import")
 	})
 
 	t.Run("krs_importing_krx_prohibited", func(t *testing.T) {
 		testkit.CheckMultiErr(t, map[string]string{
-			"main.krs":    "import ext\nvoid main() { _ = ext.f() }\n",
-			"ext/ext.krx": "package ext\npublic i32 f() { return 1 }\n",
+			"main.krs":    "import ext\nfn main() { _ = ext.f() }\n",
+			"ext/ext.krx": "package ext\npub fn f() i32 { return 1 }\n",
 		}, []testkit.Opt{testkit.Mode("app")}, "cannot import karex (.krx)")
 	})
 
 	t.Run("mixed_krs_krx_same_dir", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "a.krs", "void main() {}\n")
-		writeFile(t, dir, "b.krx", "void helper() {}\n")
+		writeFile(t, dir, "a.krs", "fn main() {}\n")
+		writeFile(t, dir, "b.krx", "fn helper() {}\n")
 		_, _, err := compiler.ListPackageFiles(dir, false)
 		if err == nil || !strings.Contains(err.Error(), "cannot mix .krs and .krx") {
 			t.Fatalf("expected mixed ext error, got %v", err)
@@ -261,7 +261,7 @@ func TestPackageBoundaries(t *testing.T) {
 }
 
 func TestOptionAndTargetValidation(t *testing.T) {
-	src := "void main() {}\n"
+	src := "fn main() {}\n"
 
 	// Unsupported target triples for c17 backend.
 	for _, triple := range []string{"mips64-linux-gnu", "sparc64-linux-gnu"} {
@@ -332,7 +332,7 @@ func TestOptionAndTargetValidation(t *testing.T) {
 
 	t.Run("lib_mode_without_mod", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "lib.krs", "package mylib\npublic i32 val() { return 1 }\n")
+		writeFile(t, dir, "lib.krs", "package mylib\npub fn val() i32 { return 1 }\n")
 		o := baseOpts()
 		o.Input = dir
 		o.Mode = "lib"
@@ -344,7 +344,7 @@ func TestOptionAndTargetValidation(t *testing.T) {
 	t.Run("lib_mode_without_name", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "karsis.mod", "karsis = \"1.0\"\n")
-		writeFile(t, dir, "lib.krs", "package mylib\npublic i32 val() { return 1 }\n")
+		writeFile(t, dir, "lib.krs", "package mylib\npub fn val() i32 { return 1 }\n")
 		o := baseOpts()
 		o.Input = dir
 		o.Mode = "lib"
@@ -356,7 +356,7 @@ func TestOptionAndTargetValidation(t *testing.T) {
 	t.Run("lib_mode_valid_mangle_prefix", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "karsis.mod", "name = \"mylib\"\nkarsis = \"1.0\"\n")
-		writeFile(t, dir, "lib.krs", "package mylib\npublic i32 val() { return 1 }\n")
+		writeFile(t, dir, "lib.krs", "package mylib\npub fn val() i32 { return 1 }\n")
 		o := baseOpts()
 		o.Input = dir
 		o.Mode = "lib"
@@ -371,7 +371,7 @@ func TestOptionAndTargetValidation(t *testing.T) {
 
 	t.Run("single_auto_promotes_to_app", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "main.krs", "void main() {}\n")
+		writeFile(t, dir, "main.krs", "fn main() {}\n")
 		o := baseOpts()
 		o.Input = dir
 		o.Mode = "single"
@@ -386,20 +386,20 @@ func TestOptionAndTargetValidation(t *testing.T) {
 
 	t.Run("mismatched_package_decls", func(t *testing.T) {
 		testkit.CheckMultiErr(t, map[string]string{
-			"a.krs": "package alpha\nvoid main() {}\n",
-			"b.krs": "package beta\nvoid helper() {}\n",
+			"a.krs": "package alpha\nfn main() {}\n",
+			"b.krs": "package beta\nfn helper() {}\n",
 		}, []testkit.Opt{testkit.Mode("app")}, "mismatched package names")
 	})
 
 	t.Run("missing_import_dir", func(t *testing.T) {
 		testkit.CheckMultiErr(t, map[string]string{
-			"main.krs": "import missing_pkg\nvoid main() {}\n",
+			"main.krs": "import missing_pkg\nfn main() {}\n",
 		}, []testkit.Opt{testkit.Mode("app")}, "cannot locate imported package")
 	})
 
 	t.Run("krx_rejected_in_metal", func(t *testing.T) {
 		dir := t.TempDir()
-		writeFile(t, dir, "ext.krx", "void main() {}\n")
+		writeFile(t, dir, "ext.krx", "fn main() {}\n")
 		if _, _, err := compiler.ListPackageFiles(dir, true); err == nil || !strings.Contains(err.Error(), ".krx Karex files are ill-formed in --metal mode") {
 			t.Fatalf("expected .krx metal rejection, got %v", err)
 		}
@@ -414,7 +414,7 @@ func TestOptionAndTargetValidation(t *testing.T) {
 
 	t.Run("parse_files_wrapper", func(t *testing.T) {
 		dir := t.TempDir()
-		f := writeFile(t, dir, "ok.krs", "struct Point { i32 x; i32 y }\nvoid main() { _ = Point{1, 2} }\n")
+		f := writeFile(t, dir, "ok.krs", "struct Point { i32 x; i32 y }\nfn main() { _ = Point{1, 2} }\n")
 		asts, err := compiler.ParseFiles([]string{f})
 		if err != nil {
 			t.Fatalf("unexpected ParseFiles error: %v", err)
@@ -431,9 +431,9 @@ func TestDiagBagPopulation(t *testing.T) {
 		src  string
 		cat  string
 	}{
-		{"lex", "void main() { i32 x = @ }\n", "lexer"},
-		{"syntax", "void main() { i32 x = }\n", "syntax"},
-		{"type", "void main() { i32 x = true }\n", "type"},
+		{"lex", "fn main() { i32 x = @ }\n", "lexer"},
+		{"syntax", "fn main() { i32 x = }\n", "syntax"},
+		{"type", "fn main() { i32 x = true }\n", "type"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -460,9 +460,9 @@ func TestDiagBagPopulation(t *testing.T) {
 
 func TestHierarchicalNestedPackages(t *testing.T) {
 	res := testkit.CheckMultiOK(t, map[string]string{
-		"main.krs":        "import \"a/util\" as au\nimport \"b/util\" as bu\nvoid main() { _ = au.val()\n _ = bu.val() }\n",
-		"a/util/util.krs": "package util\npublic i32 val() { return 10 }\n",
-		"b/util/util.krs": "package util\npublic i32 val() { return 20 }\n",
+		"main.krs":        "import \"a/util\" as au\nimport \"b/util\" as bu\nfn main() { _ = au.val()\n _ = bu.val() }\n",
+		"a/util/util.krs": "package util\npub fn val() i32 { return 10 }\n",
+		"b/util/util.krs": "package util\npub fn val() i32 { return 20 }\n",
 	}, testkit.Mode("app"))
 
 	want := map[string]bool{
@@ -487,7 +487,7 @@ func TestHierarchicalNestedPackages(t *testing.T) {
 }
 
 func TestCompilerExtraPaths(t *testing.T) {
-	src := "void main() {}\n"
+	src := "fn main() {}\n"
 
 	t.Run("missing_input", func(t *testing.T) {
 		_, err := compiler.Run(compiler.Options{
@@ -520,7 +520,7 @@ func TestCompilerExtraPaths(t *testing.T) {
 	})
 
 	t.Run("default_backend_and_outdir_single", func(t *testing.T) {
-		in := writeFile(t, t.TempDir(), "main.krs", "void main() { secret ui32 s = secret(ui32(1)); _ = s }\n")
+		in := writeFile(t, t.TempDir(), "main.krs", "fn main() { secret u32 s = secret(u32(1)); _ = s }\n")
 		res, err := compiler.Run(compiler.Options{
 			Input:       in,
 			Mode:        "single",
@@ -565,8 +565,8 @@ func TestCompilerExtraPaths(t *testing.T) {
 	t.Run("app_mode_with_mod_name_and_local_import", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "karsis.mod", "name = \"myapp\"\nkarsis = \"1.0\"\n")
-		writeFile(t, dir, "main.krs", "import helper\nvoid main() { _ = helper.one() }\n")
-		writeFile(t, dir, "helper/helper.krs", "package helper\npublic i32 one() { return 1 }\n")
+		writeFile(t, dir, "main.krs", "import helper\nfn main() { _ = helper.one() }\n")
+		writeFile(t, dir, "helper/helper.krs", "package helper\npub fn one() i32 { return 1 }\n")
 		res, err := compiler.Run(compiler.Options{
 			Input:       dir,
 			Mode:        "app",
@@ -607,7 +607,7 @@ func TestCompilerExtraPaths(t *testing.T) {
 		}
 
 		dir2 := t.TempDir()
-		writeFile(t, dir2, "main.krs", "void main() { i32 x = true }\n")
+		writeFile(t, dir2, "main.krs", "fn main() { i32 x = true }\n")
 		res2, err2 := compiler.Run(compiler.Options{
 			Input:       dir2,
 			Mode:        "app",
@@ -646,7 +646,7 @@ func TestCompilerExtraPaths(t *testing.T) {
 
 	t.Run("lockfile_ignores_non_source_files", func(t *testing.T) {
 		dir := t.TempDir()
-		pkgSrc := "package foo\npublic i32 val() { return 7 }\n"
+		pkgSrc := "package foo\npub fn val() i32 { return 7 }\n"
 		pkgHash := sha256Pkg(map[string]string{"foo.krs": pkgSrc})
 		writeFile(t, dir, "deps/foo/foo.krs", pkgSrc)
 		writeFile(t, dir, "deps/foo/README.md", "ignored")
@@ -679,7 +679,7 @@ func TestCompilerExtraPaths(t *testing.T) {
 		// Lockfile mismatch fails Run in app mode.
 		dirBad := t.TempDir()
 		writeFile(t, dirBad, "main.krs", src)
-		writeFile(t, dirBad, "deps/foo/foo.krs", "package foo\npublic i32 v() { return 1 }\n")
+		writeFile(t, dirBad, "deps/foo/foo.krs", "package foo\npub fn v() i32 { return 1 }\n")
 		writeFile(t, dirBad, "karsis.lock", "foo v1.0.0 sha256:0000\n")
 		if _, err := compiler.Run(compiler.Options{
 			Input:       dirBad,
@@ -697,7 +697,7 @@ func TestCompilerExtraPaths(t *testing.T) {
 		}
 
 		// ParseFiles with nil diag.Bag reports error to stderr.
-		badFile := writeFile(t, t.TempDir(), "bad.krs", "void main() { @ }\n")
+		badFile := writeFile(t, t.TempDir(), "bad.krs", "fn main() { @ }\n")
 		if _, err := compiler.ParseFiles([]string{badFile}); err == nil {
 			t.Fatal("expected ParseFiles lex error")
 		}

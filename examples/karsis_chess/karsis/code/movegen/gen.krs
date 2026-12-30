@@ -6,25 +6,25 @@ import board
 // Complete Legal Move Generator (Pawns, EP, Promos, Castling, All Pieces)
 // ============================================================================
 
-void pushPromos(board.MoveList* list, ui8 from, ui8 to, ui8 flags) {
+fn pushPromos(board.MoveList* list, u8 from, u8 to, u8 flags) {
     board.moveListPush(list, board.Move{from, to, board.QUEEN, flags})
     board.moveListPush(list, board.Move{from, to, board.ROOK, flags})
     board.moveListPush(list, board.Move{from, to, board.BISHOP, flags})
     board.moveListPush(list, board.Move{from, to, board.KNIGHT, flags})
 }
 
-public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool capturesOnly) {
+pub fn generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool capturesOnly) {
     board.moveListClear(list)
-    ui8 us = b.side
+    u8 us = b.side
     if us >= 2 {
         return
     }
-    ui8 them = board.oppColor(us)
+    u8 them = board.oppColor(us)
     if them >= 2 {
         return
     }
-    size_t usIdx = size_t(us)
-    size_t themIdx = size_t(them)
+    usize usIdx = usize(us)
+    usize themIdx = usize(them)
     bitset[64] empty = ~b.allOcc
     bitset[64] enemyOcc = b.occ[themIdx]
     bitset[64] friendlyOcc = b.occ[usIdx]
@@ -34,7 +34,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 
     // 1. Pawns
-    bitset[64] pawns = b.pieces[usIdx][size_t(board.PAWN)]
+    bitset[64] pawns = b.pieces[usIdx][usize(board.PAWN)]
     if us == board.WHITE {
         // Single pushes
         bitset[64] single = board.shiftN(pawns) & empty
@@ -46,7 +46,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
         for i := range 0..15 {
             _ = i
             if pbb == board.ZERO_BB { break }
-            ui8 to = board.ctz64(pbb)
+            u8 to = board.ctz64(pbb)
             pbb = board.clearLsb(pbb)
             if to >= 8 && to < 64 {
                 pushPromos(list, to - 8, to, board.FLAG_QUIET)
@@ -57,7 +57,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
             for i := range 0..15 {
                 _ = i
                 if qbb == board.ZERO_BB { break }
-                ui8 to = board.ctz64(qbb)
+                u8 to = board.ctz64(qbb)
                 qbb = board.clearLsb(qbb)
                 if to >= 8 && to < 64 {
                     board.moveListPush(list, board.Move{to - 8, to, board.NONE_PIECE, board.FLAG_QUIET})
@@ -69,7 +69,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
             for i := range 0..15 {
                 _ = i
                 if dbb == board.ZERO_BB { break }
-                ui8 to = board.ctz64(dbb)
+                u8 to = board.ctz64(dbb)
                 dbb = board.clearLsb(dbb)
                 if to >= 16 && to < 64 {
                     board.moveListPush(list, board.Move{to - 16, to, board.NONE_PIECE, board.FLAG_DOUBLE_PUSH})
@@ -82,7 +82,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
         for i := range 0..15 {
             _ = i
             if cbb == board.ZERO_BB { break }
-            ui8 to = board.ctz64(cbb)
+            u8 to = board.ctz64(cbb)
             cbb = board.clearLsb(cbb)
             if to >= 7 && to < 64 {
                 if to >= 56 {
@@ -98,7 +98,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
         for i := range 0..15 {
             _ = i
             if cbb == board.ZERO_BB { break }
-            ui8 to = board.ctz64(cbb)
+            u8 to = board.ctz64(cbb)
             cbb = board.clearLsb(cbb)
             if to >= 9 && to < 64 {
                 if to >= 56 {
@@ -109,13 +109,13 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
             }
         }
         // En passant
-        ui8 epSqW = b.epSq
+        u8 epSqW = b.epSq
         if epSqW < 64 {
             bitset[64] epAttackers = pawnAttacksBB(board.BLACK, epSqW) & pawns
             for i := range 0..3 {
                 _ = i
                 if epAttackers == board.ZERO_BB { break }
-                ui8 from = board.ctz64(epAttackers)
+                u8 from = board.ctz64(epAttackers)
                 epAttackers = board.clearLsb(epAttackers)
                 if from < 64 {
                     board.moveListPush(list, board.Move{from, epSqW, board.NONE_PIECE, board.FLAG_EN_PASSANT})
@@ -132,7 +132,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
         for i := range 0..15 {
             _ = i
             if pbb == board.ZERO_BB { break }
-            ui8 to = board.ctz64(pbb)
+            u8 to = board.ctz64(pbb)
             pbb = board.clearLsb(pbb)
             if to < 56 {
                 pushPromos(list, to + 8, to, board.FLAG_QUIET)
@@ -143,7 +143,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
             for i := range 0..15 {
                 _ = i
                 if qbb == board.ZERO_BB { break }
-                ui8 to = board.ctz64(qbb)
+                u8 to = board.ctz64(qbb)
                 qbb = board.clearLsb(qbb)
                 if to < 56 {
                     board.moveListPush(list, board.Move{to + 8, to, board.NONE_PIECE, board.FLAG_QUIET})
@@ -154,7 +154,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
             for i := range 0..15 {
                 _ = i
                 if dbb == board.ZERO_BB { break }
-                ui8 to = board.ctz64(dbb)
+                u8 to = board.ctz64(dbb)
                 dbb = board.clearLsb(dbb)
                 if to < 48 {
                     board.moveListPush(list, board.Move{to + 16, to, board.NONE_PIECE, board.FLAG_DOUBLE_PUSH})
@@ -167,7 +167,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
         for i := range 0..15 {
             _ = i
             if cbb == board.ZERO_BB { break }
-            ui8 to = board.ctz64(cbb)
+            u8 to = board.ctz64(cbb)
             cbb = board.clearLsb(cbb)
             if to < 55 {
                 if to < 8 {
@@ -183,7 +183,7 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
         for i := range 0..15 {
             _ = i
             if cbb == board.ZERO_BB { break }
-            ui8 to = board.ctz64(cbb)
+            u8 to = board.ctz64(cbb)
             cbb = board.clearLsb(cbb)
             if to < 57 {
                 if to < 8 {
@@ -194,13 +194,13 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
             }
         }
         // En passant
-        ui8 epSqB = b.epSq
+        u8 epSqB = b.epSq
         if epSqB < 64 {
             bitset[64] epAttackers = pawnAttacksBB(board.WHITE, epSqB) & pawns
             for i := range 0..3 {
                 _ = i
                 if epAttackers == board.ZERO_BB { break }
-                ui8 from = board.ctz64(epAttackers)
+                u8 from = board.ctz64(epAttackers)
                 epAttackers = board.clearLsb(epAttackers)
                 if from < 64 {
                     board.moveListPush(list, board.Move{from, epSqB, board.NONE_PIECE, board.FLAG_EN_PASSANT})
@@ -210,21 +210,21 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 
     // 2. Knights
-    bitset[64] knights = b.pieces[usIdx][size_t(board.KNIGHT)]
+    bitset[64] knights = b.pieces[usIdx][usize(board.KNIGHT)]
     for i := range 0..15 {
         _ = i
         if knights == board.ZERO_BB { break }
-        ui8 from = board.ctz64(knights)
+        u8 from = board.ctz64(knights)
         knights = board.clearLsb(knights)
         if from >= 64 { break }
         bitset[64] atk = knightAttacks(from) & targetMask
         for j := range 0..7 {
             _ = j
             if atk == board.ZERO_BB { break }
-            ui8 to = board.ctz64(atk)
+            u8 to = board.ctz64(atk)
             atk = board.clearLsb(atk)
             if to < 64 {
-                ui8 fl = board.FLAG_QUIET
+                u8 fl = board.FLAG_QUIET
                 if board.isSet(enemyOcc, to) { fl = board.FLAG_CAPTURE }
                 board.moveListPush(list, board.Move{from, to, board.NONE_PIECE, fl})
             }
@@ -232,21 +232,21 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 
     // 3. Bishops
-    bitset[64] bishops = b.pieces[usIdx][size_t(board.BISHOP)]
+    bitset[64] bishops = b.pieces[usIdx][usize(board.BISHOP)]
     for i := range 0..15 {
         _ = i
         if bishops == board.ZERO_BB { break }
-        ui8 from = board.ctz64(bishops)
+        u8 from = board.ctz64(bishops)
         bishops = board.clearLsb(bishops)
         if from >= 64 { break }
         bitset[64] atk = bishopAttacks(from, b.allOcc) & targetMask
         for j := range 0..15 {
             _ = j
             if atk == board.ZERO_BB { break }
-            ui8 to = board.ctz64(atk)
+            u8 to = board.ctz64(atk)
             atk = board.clearLsb(atk)
             if to < 64 {
-                ui8 fl = board.FLAG_QUIET
+                u8 fl = board.FLAG_QUIET
                 if board.isSet(enemyOcc, to) { fl = board.FLAG_CAPTURE }
                 board.moveListPush(list, board.Move{from, to, board.NONE_PIECE, fl})
             }
@@ -254,21 +254,21 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 
     // 4. Rooks
-    bitset[64] rooks = b.pieces[usIdx][size_t(board.ROOK)]
+    bitset[64] rooks = b.pieces[usIdx][usize(board.ROOK)]
     for i := range 0..15 {
         _ = i
         if rooks == board.ZERO_BB { break }
-        ui8 from = board.ctz64(rooks)
+        u8 from = board.ctz64(rooks)
         rooks = board.clearLsb(rooks)
         if from >= 64 { break }
         bitset[64] atk = rookAttacks(from, b.allOcc) & targetMask
         for j := range 0..15 {
             _ = j
             if atk == board.ZERO_BB { break }
-            ui8 to = board.ctz64(atk)
+            u8 to = board.ctz64(atk)
             atk = board.clearLsb(atk)
             if to < 64 {
-                ui8 fl = board.FLAG_QUIET
+                u8 fl = board.FLAG_QUIET
                 if board.isSet(enemyOcc, to) { fl = board.FLAG_CAPTURE }
                 board.moveListPush(list, board.Move{from, to, board.NONE_PIECE, fl})
             }
@@ -276,21 +276,21 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 
     // 5. Queens
-    bitset[64] queens = b.pieces[usIdx][size_t(board.QUEEN)]
+    bitset[64] queens = b.pieces[usIdx][usize(board.QUEEN)]
     for i := range 0..15 {
         _ = i
         if queens == board.ZERO_BB { break }
-        ui8 from = board.ctz64(queens)
+        u8 from = board.ctz64(queens)
         queens = board.clearLsb(queens)
         if from >= 64 { break }
         bitset[64] atk = queenAttacks(from, b.allOcc) & targetMask
         for j := range 0..27 {
             _ = j
             if atk == board.ZERO_BB { break }
-            ui8 to = board.ctz64(atk)
+            u8 to = board.ctz64(atk)
             atk = board.clearLsb(atk)
             if to < 64 {
-                ui8 fl = board.FLAG_QUIET
+                u8 fl = board.FLAG_QUIET
                 if board.isSet(enemyOcc, to) { fl = board.FLAG_CAPTURE }
                 board.moveListPush(list, board.Move{from, to, board.NONE_PIECE, fl})
             }
@@ -298,16 +298,16 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 
     // 6. King
-    ui8 kSq = board.kingSquare(b, us)
+    u8 kSq = board.kingSquare(b, us)
     if kSq < 64 {
         bitset[64] katks = kingAttacks(kSq) & targetMask
         for j := range 0..7 {
             _ = j
             if katks == board.ZERO_BB { break }
-            ui8 to = board.ctz64(katks)
+            u8 to = board.ctz64(katks)
             katks = board.clearLsb(katks)
             if to < 64 {
-                ui8 fl = board.FLAG_QUIET
+                u8 fl = board.FLAG_QUIET
                 if board.isSet(enemyOcc, to) { fl = board.FLAG_CAPTURE }
                 board.moveListPush(list, board.Move{kSq, to, board.NONE_PIECE, fl})
             }
@@ -350,20 +350,20 @@ public void generatePseudoLegal(immut board.Board* b, board.MoveList* list, bool
     }
 }
 
-public void generateLegal(board.Board* b, board.MoveList* out, bool capturesOnly) {
+pub fn generateLegal(board.Board* b, board.MoveList* out, bool capturesOnly) {
     board.MoveList pseudo = board.MoveList{}
     generatePseudoLegal(b, &pseudo, capturesOnly)
     board.moveListClear(out)
-    ui8 us = b.side
+    u8 us = b.side
     if us >= 2 {
         return
     }
     for i := range 0..255 {
         _ = i
-        if size_t(i) >= pseudo.count {
+        if usize(i) >= pseudo.count {
             break
         }
-        board.Move m = pseudo.moves[size_t(i)]
+        board.Move m = pseudo.moves[usize(i)]
         board.UndoState u = board.makeMove(b, m)
         // Block-scoped LIFO `defer` (Clause 9.3): unmakes the move on every iteration exit!
         defer board.unmakeMove(b, m, u)

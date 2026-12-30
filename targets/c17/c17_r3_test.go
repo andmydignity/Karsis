@@ -60,9 +60,9 @@ func r3CompileAndRunStdin(t *testing.T, src, stdin string) (int, string, string)
 func TestR3ParseStream(t *testing.T) {
 	t.Run("emit_all_scalar_types", func(t *testing.T) {
 		src := `package main
-import io
+import std/io
 
-int main() {
+fn main() i32 {
     s1 := io.readStream[16]()
     p1 := io.parseStream[i32, 16](s1, '\n')
     _ = p1
@@ -70,10 +70,10 @@ int main() {
     p2 := io.parseStream[bool, 16](s2, '\n')
     _ = p2
     s3 := io.readStream[16]()
-    p3 := io.parseStream[float, 16](s3, '\n')
+    p3 := io.parseStream[f32, 16](s3, '\n')
     _ = p3
     s4 := io.readStream[16]()
-    p4 := io.parseStream[double, 16](s4, '\n')
+    p4 := io.parseStream[f64, 16](s4, '\n')
     _ = p4
     s5 := io.readStream[16]()
     p5 := io.parseStream[i8, 16](s5, '\n')
@@ -85,16 +85,16 @@ int main() {
     p7 := io.parseStream[i64, 16](s7, '\n')
     _ = p7
     s8 := io.readStream[16]()
-    p8 := io.parseStream[ui8, 16](s8, '\n')
+    p8 := io.parseStream[u8, 16](s8, '\n')
     _ = p8
     s9 := io.readStream[16]()
-    p9 := io.parseStream[ui16, 16](s9, '\n')
+    p9 := io.parseStream[u16, 16](s9, '\n')
     _ = p9
     s10 := io.readStream[16]()
-    p10 := io.parseStream[ui32, 16](s10, '\n')
+    p10 := io.parseStream[u32, 16](s10, '\n')
     _ = p10
     s11 := io.readStream[16]()
-    p11 := io.parseStream[ui64, 16](s11, '\n')
+    p11 := io.parseStream[u64, 16](s11, '\n')
     _ = p11
     return 0
 }
@@ -127,10 +127,10 @@ int main() {
 			t.Skip("skipping GCC execution in -short mode")
 		}
 		src := `package main
-import io
-import conv
+import std/io
+import std/conv
 
-int main() {
+fn main() i32 {
     raw := io.readStream[16]()
     parsed := io.parseStream[i32, 16](raw, '\n')
     i32 sum = 0
@@ -163,9 +163,9 @@ int main() {
 
 	t.Run("reject_invalid_parse_stream_elem", func(t *testing.T) {
 		src := `package main
-import io
+import std/io
 struct Pair { i32 a; i32 b }
-int main() {
+fn main() i32 {
     s := io.readStream[8]()
     _ = io.parseStream[Pair, 8](s, '\n')
     return 0
@@ -179,15 +179,14 @@ func TestR3MangleKeywords(t *testing.T) {
 	src := `package main
 
 struct KwBox {
-public:
-    i32 class
-    i32 template
-    i32 errno
-    i32 major
+    pub i32 class
+    pub i32 template
+    pub i32 errno
+    pub i32 major
 }
 
-i32 compute(i32 self, i32 namespace, i32 new, i32 minor) {
-    require: self >= 0, self <= 100, namespace >= 0, namespace <= 100, new >= 0, new <= 100, minor >= 0, minor <= 100
+fn compute(i32 self, i32 namespace, i32 new, i32 minor) i32 {
+    require self >= 0, self <= 100, namespace >= 0, namespace <= 100, new >= 0, new <= 100, minor >= 0, minor <= 100
     KwBox b = KwBox{self, namespace, new, minor}
     i32 volatile = self + namespace + new + minor
     if b.class == self && b.template == namespace && b.errno == new && b.major == minor {
@@ -196,7 +195,7 @@ i32 compute(i32 self, i32 namespace, i32 new, i32 minor) {
     return 0
 }
 
-int main() {
+fn main() i32 {
     return compute(10, 12, 8, 12)
 }
 `
@@ -227,23 +226,23 @@ int main() {
 
 func TestR3CTByteShiftAndViewCast(t *testing.T) {
 	files := map[string]string{
-		"karsis.mod": "name = \"ctlib\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"ctlib\"\nkarsis = \"0.6\"\n",
 		"main.krs": `package ctlib
-import ct
+import std/ct
 
-public ui32 roundtrip(view[secret ui8] buf, secret ui32 v) {
-    require: buf.len >= 4
-    ct.toBytes[ct.Endian.LE, ui32](buf, v)
-    secret ui32 outLE = ct.fromBytes[ui32, ct.Endian.LE](buf)
-    ct.toBytes[ct.Endian.BE, ui32](buf, outLE)
-    secret ui32 outBE = ct.fromBytes[ui32, ct.Endian.BE](buf)
+pub fn roundtrip(view[secret u8] buf, secret u32 v) u32 {
+    require buf.len >= 4
+    ct.toBytes[ct.Endian.LE, u32](buf, v)
+    secret u32 outLE = ct.fromBytes[u32, ct.Endian.LE](buf)
+    ct.toBytes[ct.Endian.BE, u32](buf, outLE)
+    secret u32 outBE = ct.fromBytes[u32, ct.Endian.BE](buf)
     return declassify(outBE)
 }
 
-public int viewLen() {
-    [4]ui8 raw = [4]ui8{65, 66, 67, 68}
+pub fn viewLen() i32 {
+    [4]u8 raw = [4]u8{65, 66, 67, 68}
     view[char] cv = view[char](raw[0:4])
-    return int(cv.len)
+    return i32(cv.len)
 }
 `,
 	}
@@ -267,11 +266,11 @@ public int viewLen() {
 func TestR3CTCmp(t *testing.T) {
 	src := `package main
 
-int main() {
-    secret ui64 a = secret(ui64(5))
-    secret ui64 b = secret(ui64(10))
-    secret ui32 c = secret(ui32(1))
-    secret ui32 d = secret(ui32(7))
+fn main() i32 {
+    secret u64 a = secret(u64(5))
+    secret u64 b = secret(u64(10))
+    secret u32 c = secret(u32(1))
+    secret u32 d = secret(u32(7))
 
     i32 score = 0
     if declassify(a < b)  { score = score + 1 }
@@ -303,19 +302,18 @@ int main() {
 
 func TestR3ConstExprAndBoundaryChecks(t *testing.T) {
 	files := map[string]string{
-		"karsis.mod": "name = \"mylib\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"mylib\"\nkarsis = \"0.6\"\n",
 		"main.krs": `package mylib
 
-public enum SignedKind {
+pub enum SignedKind {
     MIN = -2147483648,
     ZERO = 0,
     ONE = 1
 }
 
-public struct Point {
-public:
-    i32 x
-    i32 y
+pub struct Point {
+    pub i32 x
+    pub i32 y
 }
 
 const [3]i32 ARR = [3]i32{1, 2, 3}
@@ -325,33 +323,33 @@ const bitset[128] BS128 = bitset[128]{}
 const SignedKind SK = SignedKind.ONE
 const bool BT = true
 const bool BF = false
-const double FL = 1.5
+const f64 FL = 1.5
 const i64 I64_MIN = -9223372036854775808
 const i32 I32_MIN = -2147483648
-const ui64 U64_BIG = 18446744073709551615
+const u64 U64_BIG = 18446744073709551615
 
-public i32 checkBoolView(view[bool] flags) {
+pub fn checkBoolView(view[bool] flags) i32 {
     if flags.len > 0 && flags[0] {
         return 1
     }
     return 0
 }
 
-public i32 checkEnumView(view[SignedKind] kinds) {
+pub fn checkEnumView(view[SignedKind] kinds) i32 {
     if kinds.len > 0 && kinds[0] == SignedKind.ONE {
         return 1
     }
     return 0
 }
 
-public i32 checkPointView(view[Point] pts) {
+pub fn checkPointView(view[Point] pts) i32 {
     if pts.len > 0 {
         return pts[0].x
     }
     return 0
 }
 
-public i32 useConsts() {
+pub fn useConsts() i32 {
     if BT && !BF && SK == SignedKind.ONE && FL > 1.0 && U64_BIG > 0 && I64_MIN < 0 && I32_MIN < 0 {
         return ARR[0]
     }
@@ -381,38 +379,37 @@ public i32 useConsts() {
 
 func TestR3MultiReturnDiscardAndSecretStmts(t *testing.T) {
 	src := `package main
-import conv
-import os
+import std/conv
+import std/os
 
-(secret ui64, i32) pairSecret(i32 x) {
-    require: x >= 0, x <= 100
-    return {secret(ui64(x)), x + 1}
+fn pairSecret(i32 x) (secret u64, i32) {
+    require x >= 0, x <= 100
+    return {secret(u64(x)), x + 1}
 }
 
 struct Holder {
-public:
-    i32 base
+    pub i32 base
 
-    ui64 touchSecret(i32 n) {
-        require: n >= 0, n <= 10
-        secret ui64 acc = secret(ui64(n))
+    pub fn touchSecret(i32 n) u64 {
+        require n >= 0, n <= 10
+        secret u64 acc = secret(u64(n))
         s := acc
         if n > 0 {
             acc = s
         } else {
             for i32 i = 0; i < 2; i = i + 1 {
-                acc = secret(ui64(i))
+                acc = secret(u64(i))
             }
         }
         return declassify(acc)
     }
 
-    (i32, i32) pairMethod() {
+    pub fn pairMethod() (i32, i32) {
         return {this.base, this.base}
     }
 }
 
-int main() {
+fn main() i32 {
     _, b := pairSecret(10)
     if b != 11 { return 1 }
 

@@ -1,7 +1,7 @@
-import io
-import net
-import time
-import conv
+import std/io
+import std/net
+import std/time
+import std/conv
 import pgwire
 
 // ============================================================================
@@ -10,13 +10,13 @@ import pgwire
 // executes SELECT, INSERT, and an invalid query (ErrorResponse), then closes.
 // ============================================================================
 
-void writeAll(net.TcpConn* conn, immut view[ui8] data) {
+fn writeAll(net.TcpConn* conn, immut view[u8] data) {
     _, _ = conn.write(data)
 }
 
-(int rows, pgwire.PgErr err) runSimpleQuery(net.TcpConn* conn, immut view[ui8] sql, view[ui8] txBuf, view[ui8] rxBuf) {
-    require: txBuf.len >= 512, rxBuf.len >= 4096
-    size_t qLen = pgwire.encodeQuery(txBuf, sql)
+fn runSimpleQuery(net.TcpConn* conn, immut view[u8] sql, view[u8] txBuf, view[u8] rxBuf) (i32 rows, pgwire.PgErr err) {
+    require txBuf.len >= 512, rxBuf.len >= 4096
+    usize qLen = pgwire.encodeQuery(txBuf, sql)
     if qLen > txBuf.len {
         return {0, pgwire.PgErr.BUFFER_TOO_SMALL}
     }
@@ -25,33 +25,33 @@ void writeAll(net.TcpConn* conn, immut view[ui8] data) {
         return {0, pgwire.PgErr.IO_FAIL}
     }
 
-    int rowCount = 0
+    i32 rowCount = 0
     pgwire.PgErr finalErr = pgwire.PgErr.OK
-    size_t nread = 0
+    usize nread = 0
     io.Err rErr = io.Err.OK
     nread, rErr = conn.read(rxBuf)
     if rErr != io.Err.OK || nread == 0 {
         return {0, pgwire.PgErr.IO_FAIL}
     }
 
-    size_t off = 0
+    usize off = 0
     for step := range 0..31 {
         _ = step
         if off + 5 > nread || off > 4091 {
             return {rowCount, finalErr}
         }
-        ui8 msgType = rxBuf[off]
-        ui32 msgLenU = pgwire.readU32BE(rxBuf, off + 1)
+        u8 msgType = rxBuf[off]
+        u32 msgLenU = pgwire.readU32BE(rxBuf, off + 1)
         if msgLenU < 4 || msgLenU > 4096 {
             return {rowCount, pgwire.PgErr.PROTO_ERR}
         }
-        size_t bodyLen = size_t(msgLenU - 4)
-        size_t bodyStart = off + 5
-        size_t bodyEnd = bodyStart + bodyLen
+        usize bodyLen = usize(msgLenU - 4)
+        usize bodyStart = off + 5
+        usize bodyEnd = bodyStart + bodyLen
         if bodyEnd > nread || bodyEnd > rxBuf.len {
             return {rowCount, pgwire.PgErr.PROTO_ERR}
         }
-        immut view[ui8] body = rxBuf[bodyStart:bodyEnd]
+        immut view[u8] body = rxBuf[bodyStart:bodyEnd]
 
         if msgType == pgwire.MSG_DATA_ROW {
             pgwire.printDataRow(body)
@@ -73,7 +73,7 @@ void writeAll(net.TcpConn* conn, immut view[ui8] data) {
     return {rowCount, finalErr}
 }
 
-int main() {
+fn main() i32 {
     _ = io.println("====================================================================")
     _ = io.println("  KARSIS POSTGRESQL v3.0 CLIENT  |  Pure .krs (Zero Heap, No libpq)")
     _ = io.println("====================================================================")
@@ -81,18 +81,18 @@ int main() {
     net.IpAddr ip = net.ipv4(127, 0, 0, 1)
     net.SocketAddr addr = net.SocketAddr{ip, 15432}
     connOpt, cErr := net.tcpConnect(addr, time.from[time.MS](5000))
-    if cErr != io.Err.OK || connOpt == NIL {
+    if cErr != io.Err.OK || connOpt == nil {
         _ = io.println("  [FAIL] TCP connect to 127.0.0.1:15432 failed")
         return 1
     }
     net.TcpConn conn = net.TcpConn(connOpt)
     _ = io.println("  [PASS] Connected to PostgreSQL v3.0 over TCP 127.0.0.1:15432")
 
-    [1024]ui8 txBuf = [1024]ui8{}
-    [4096]ui8 rxBuf = [4096]ui8{}
+    [1024]u8 txBuf = [1024]u8{}
+    [4096]u8 rxBuf = [4096]u8{}
 
     // 1. Send StartupMessage (protocol 3.0)
-    size_t stLen = pgwire.encodeStartup(txBuf[0:1024], view[ui8]("karsis"), view[ui8]("appdb"))
+    usize stLen = pgwire.encodeStartup(txBuf[0:1024], view[u8]("karsis"), view[u8]("appdb"))
     if stLen > 1024 {
         _ = conn.close()
         return 1
@@ -107,10 +107,10 @@ int main() {
         return 1
     }
     if rxBuf[0] == pgwire.MSG_AUTH {
-        ui32 authCode = pgwire.readU32BE(rxBuf[0:4096], 5)
+        u32 authCode = pgwire.readU32BE(rxBuf[0:4096], 5)
         if authCode == 3 {
             _ = io.println("  [PASS] Server requested CleartextPassword (auth code 3)")
-            size_t pwLen = pgwire.encodePassword(txBuf[0:1024], view[ui8]("secret_pw"))
+            usize pwLen = pgwire.encodePassword(txBuf[0:1024], view[u8]("secret_pw"))
             if pwLen <= 1024 {
                 _, _ = conn.write(txBuf[0:pwLen])
             }
@@ -128,7 +128,7 @@ int main() {
 
     // 3. SELECT query
     _ = io.println("\n[1] SELECT id, name, score FROM karsis_users ORDER BY id;")
-    rows, qErr := runSimpleQuery(&conn, view[ui8]("SELECT id, name, score FROM karsis_users ORDER BY id;"), txBuf[0:1024], rxBuf[0:4096])
+    rows, qErr := runSimpleQuery(&conn, view[u8]("SELECT id, name, score FROM karsis_users ORDER BY id;"), txBuf[0:1024], rxBuf[0:4096])
     [32]char nb = [32]char{}
     nFmt, _ := conv.fmt(rows, nb[0:32])
     _ = io.print("  rows returned: ")
@@ -137,16 +137,16 @@ int main() {
 
     // 4. INSERT query
     _ = io.println("\n[2] INSERT INTO karsis_users VALUES (4, 'grace', 100);")
-    _, insErr := runSimpleQuery(&conn, view[ui8]("INSERT INTO karsis_users VALUES (4, 'grace', 100);"), txBuf[0:1024], rxBuf[0:4096])
+    _, insErr := runSimpleQuery(&conn, view[u8]("INSERT INTO karsis_users VALUES (4, 'grace', 100);"), txBuf[0:1024], rxBuf[0:4096])
     bool ok2 = (insErr == pgwire.PgErr.OK)
 
     // 5. Invalid SQL query -> clean ErrorResponse ('E') handling
     _ = io.println("\n[3] BAD SQL (expect ErrorResponse 'E')")
-    _, badErr := runSimpleQuery(&conn, view[ui8]("BAD SQL;"), txBuf[0:1024], rxBuf[0:4096])
+    _, badErr := runSimpleQuery(&conn, view[u8]("BAD SQL;"), txBuf[0:1024], rxBuf[0:4096])
     bool ok3 = (badErr == pgwire.PgErr.SERVER_ERR)
 
     // 6. Send Terminate ('X') and close socket
-    size_t termLen = pgwire.encodeTerminate(txBuf[0:1024])
+    usize termLen = pgwire.encodeTerminate(txBuf[0:1024])
     if termLen <= 1024 {
         _, _ = conn.write(txBuf[0:termLen])
     }

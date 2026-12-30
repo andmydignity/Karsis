@@ -58,7 +58,7 @@ func mustLexErr(t *testing.T, src, want string) {
 func TestParseRelationalChains(t *testing.T) {
 	t.Run("valid_chains", func(t *testing.T) {
 		f := mustParseOK(t, `
-void f(i32 a, i32 b, i32 c) {
+fn f(i32 a, i32 b, i32 c) {
 	_ = a < b < c
 	_ = a <= b < c
 	_ = a > b >= c
@@ -82,9 +82,9 @@ void f(i32 a, i32 b, i32 c) {
 		name string
 		src  string
 	}{
-		{"lt_gt", "void f(i32 a, i32 b, i32 c) { _ = a < b > c }\n"},
-		{"le_ge", "void f(i32 a, i32 b, i32 c) { _ = a <= b >= c }\n"},
-		{"gt_lt", "void f(i32 a, i32 b, i32 c) { _ = a > b < c }\n"},
+		{"lt_gt", "fn f(i32 a, i32 b, i32 c) { _ = a < b > c }\n"},
+		{"le_ge", "fn f(i32 a, i32 b, i32 c) { _ = a <= b >= c }\n"},
+		{"gt_lt", "fn f(i32 a, i32 b, i32 c) { _ = a > b < c }\n"},
 	}
 	for _, tc := range mixed {
 		t.Run(tc.name, func(t *testing.T) {
@@ -97,9 +97,9 @@ func TestParseTypeArgsAndGenericCalls(t *testing.T) {
 	f := mustParseOK(t, `
 import pkg
 struct Pair[type T, i32 N] { T val }
-void f([4]i32 arr, i32 lo, i32 hi, i32 x) {
-	_ = foo[ui64](x)
-	_ = foo[ui64.max](x)
+fn f([4]i32 arr, i32 lo, i32 hi, i32 x) {
+	_ = foo[u64](x)
+	_ = foo[u64.max](x)
 	_ = foo[T*](x)
 	_ = foo[T**](x)
 	_ = foo[T*?](x)
@@ -129,8 +129,8 @@ void f([4]i32 arr, i32 lo, i32 hi, i32 x) {
 		}
 	}
 
-	checkArg(0, true)  // ui64
-	checkArg(1, false) // ui64.max
+	checkArg(0, true)  // u64
+	checkArg(1, false) // u64.max
 	checkArg(2, true)  // T*
 	checkArg(3, true)  // T**
 	checkArg(4, true)  // T*?
@@ -155,7 +155,7 @@ void f([4]i32 arr, i32 lo, i32 hi, i32 x) {
 func TestParseCompositeLitBody(t *testing.T) {
 	f := mustParseOK(t, `
 struct S { i32 a; i32 b }
-void f() {
+fn f() {
 	_ = [4]i32{0..3}
 	_ = S{1, 2,}
 }
@@ -173,12 +173,12 @@ void f() {
 		t.Fatalf("expected 2 elems with trailing comma, got %d", len(cl1.Elems))
 	}
 
-	mustParseErr(t, "void f() { _ = [4]i32{0..3, 9} }\n", "range initializer cannot be combined")
+	mustParseErr(t, "fn f() { _ = [4]i32{0..3, 9} }\n", "range initializer cannot be combined")
 }
 
 func TestParsePrimaryForms(t *testing.T) {
 	f := mustParseOK(t, `
-void f(i32 e, slot.Handle h) {
+fn f(i32 e, slot.Handle h) {
 	_ = secret(e)
 	_ = sizeof(i32)
 	_ = alignof(i64)
@@ -212,18 +212,20 @@ void f(i32 e, slot.Handle h) {
 		t.Fatalf("expected SlotHandleType, got %T", paramTy)
 	}
 
-	mustParseErr(t, "void f() { if [2]i32{1, 2} == [2]i32{1, 2} {} }\n", "unparenthesized composite literal")
-	mustParseErr(t, "void f(slot.Other h) {}\n", "expected 'Handle'")
+	mustParseErr(t, "fn f() { if [2]i32{1, 2} == [2]i32{1, 2} {} }\n", "unparenthesized composite literal")
+	mustParseErr(t, "fn f(slot.Other h) {}\n", "expected 'Handle'")
 }
 
 func TestParseSwitchIfDefer(t *testing.T) {
 	f := mustParseOK(t, `
-void f(i32 x) {
+fn f(i32 x) {
 	switch x {
-	case 1, 2:
+	case 1, 2 {
 		break
-	default:
+	}
+	default {
 		break
+	}
 	}
 	if x < 0 {
 		x = 0
@@ -252,19 +254,19 @@ void f(i32 x) {
 		t.Fatalf("expected DeferStmt (block), got %T", stmts[3])
 	}
 
-	mustParseErr(t, "void f(i32 x) { switch x { default: break; case 1: break } }\n", "must be the last clause")
-	mustParseErr(t, "void f(i32 x) { switch x { default: break; default: break } }\n", "duplicate 'default'")
-	mustParseErr(t, "void f(i32 x) { defer x.with(h) {} }\n", "cannot wrap .with or .tryWith")
-	mustParseErr(t, "void f(i32 x) { defer x.tryWith(h) {} }\n", "cannot wrap .with or .tryWith")
+	mustParseErr(t, "fn f(i32 x) { switch x { default { break } case 1 { break } } }\n", "must be the last clause")
+	mustParseErr(t, "fn f(i32 x) { switch x { default { break } default { break } } }\n", "duplicate 'default'")
+	mustParseErr(t, "fn f(i32 x) { defer x.with(h) {} }\n", "cannot wrap")
+	mustParseErr(t, "fn f(i32 x) { defer x.try with(h) {} }\n", "cannot wrap")
 }
 
 func TestParseWithStreamAssignForReturn(t *testing.T) {
 	f := mustParseOK(t, `
 struct S { i32 v; bool ok }
-(i32 a, i32 b) pair(i32 x, i32 y) {
+fn pair(i32 x, i32 y) (i32 a, i32 b) {
 	return {x, y}
 }
-void f(i32 x, i32 a, i32 b) {
+fn f(i32 x, i32 a, i32 b) {
 	x.with(f(a, b), v) { _ = v }
 	x <- 42
 	a += 1
@@ -302,9 +304,9 @@ void f(i32 x, i32 a, i32 b) {
 		t.Fatalf("expected braced ReturnStmt with 2 values, got %#v", retPair)
 	}
 
-	mustParseErr(t, "(void, i32) bad() {}\n", "void cannot be used inside a tuple return type")
-	mustParseErr(t, "() bad() {}\n", "empty return type tuple")
-	mustParseErr(t, "(i32) bad() {}\n", "single unnamed parenthesized return type")
+	mustParseErr(t, "fn bad() (void, i32) {}\n", "void cannot be used inside a tuple return type")
+	mustParseErr(t, "fn bad() () {}\n", "empty return type tuple")
+	mustParseErr(t, "fn bad() (i32) {}\n", "single unnamed parenthesized return type")
 }
 
 func TestParseDeclsStructEnumInterfaceImportGlobal(t *testing.T) {
@@ -314,18 +316,15 @@ import "a/b/c" as my_c
 const i32 MAX = 10
 immut THRESH := 5
 struct Widget[type T, i32 N] {
-public:
 	i32 x: x >= 0
-private:
 	T item
-public:
 	Widget(i32 v) { this.x = v }
 }
 enum Mode { Idle = 0, Run = 1 }
 interface Runner {
-	void run(i32 n) {
-		require: n > 0
-		ensure: n > 0
+	fn run(i32 n) {
+		require n > 0
+		ensure n > 0
 	}
 }
 `)
@@ -341,7 +340,7 @@ interface Runner {
 	if len(sd.TypeParams) != 2 || sd.Ctor == nil || len(sd.Fields) != 2 {
 		t.Fatalf("unexpected StructDecl: %#v", sd)
 	}
-	if sd.Fields[0].Vis != syntax.VisPublic || len(sd.Fields[0].Invariants) != 1 || sd.Fields[1].Vis != syntax.VisPrivate {
+	if sd.Fields[0].Vis != syntax.VisPrivate || len(sd.Fields[0].Invariants) != 1 || sd.Fields[1].Vis != syntax.VisPrivate {
 		t.Fatalf("unexpected field visibility/invariants: %#v", sd.Fields)
 	}
 	ed := f.Decls[3].(*syntax.EnumDecl)
@@ -356,7 +355,7 @@ interface Runner {
 	mustParseErr(t, "struct S { S() {} S() {} }\n", "duplicate constructor")
 	mustParseErr(t, "box B { B() {} }\n", "expected type")
 	mustParseErr(t, "enum E {}\n", "at least one enumerator")
-	mustParseErr(t, "interface I { void f() { i32 x = 1 } }\n", "expected require or ensure")
+	mustParseErr(t, "interface I { fn f() { i32 x = 1 } }\n", "expected require or ensure")
 }
 
 func TestIsValidIdentAndLexerNegatives(t *testing.T) {
@@ -387,6 +386,7 @@ func TestIsValidIdentAndLexerNegatives(t *testing.T) {
 	mustLexErr(t, "0x", "invalid hexadecimal literal")
 	mustLexErr(t, "1f", "requires a decimal point or exponent")
 	mustLexErr(t, "1e", "invalid floating-point exponent")
+	mustLexErr(t, `u"hi"`, "C encoding prefix")
 	mustLexErr(t, `u8"hi"`, "C encoding prefix")
 
 	// Multi-line block comment triggers ASI.
@@ -402,7 +402,7 @@ func TestIsValidIdentAndLexerNegatives(t *testing.T) {
 
 func TestWalkDFSAndPrune(t *testing.T) {
 	f := mustParseOK(t, `
-void main() {
+fn main() {
 	if true {
 		_ = 1
 	} else {
@@ -459,17 +459,17 @@ void main() {
 func TestParseTypeLitOrConvAndLocalAliases(t *testing.T) {
 	f := mustParseOK(t, `
 import pkg
-immut view[char] as Str
-const require: { 1 == 1, 2 == 2 }
+type Str = immut view[char]
+const require { 1 == 1, 2 == 2 }
 struct S {
 	i32 v
 	S(i32 x) { this.v = x }
-	i32 get() { return this.v }
+	fn get() i32 { return this.v }
 }
-service void serve() {
-	require: { 1 == 1 }
-	i32 as MyInt
-	immut ui64 as MyU64
+service fn serve() {
+	require { 1 == 1 }
+	type MyInt = i32
+	type MyU64 = immut u64
 	const i32 C = 1
 	immut i32 I = 2
 	const D := 3
@@ -499,13 +499,13 @@ service void serve() {
 	for range 0..3 {}
 	for i := range 0..3 {}
 	for i, v := range (vec[i32]{1}) { _ = i; _ = v }
-	for size_t i := range 0..3 { _ = i }
+	for usize i := range 0..3 { _ = i }
 	for pkg.Idx i := range 0..3 { _ = i }
 	for ; x < 5; x++ { continue }
 	loop { break }
-	x.tryWith(v) { _ = v } else { _ = 0 }
+	x.try with(v) { _ = v } else { _ = 0 }
 	{ _ = 1 }
-	const require: 1 == 1
+	const require 1 == 1
 	_ = x == 1 || x != 2 && x <= 3 && x >= 0
 	x -= 1; x *= 2; x /= 2; x %= 3; x &= 1; x |= 2; x ^= 1; x <<= 1; x >>= 1
 	_ = (x << 1) >> 1
@@ -563,12 +563,14 @@ service void serve() {
 
 	// Walk remaining node types: SwitchStmt, WithStmt, DeferStmt, StreamSendStmt, ChainedCmpExpr, CallExpr, IndexExpr, SliceExpr, MemberExpr, DeclassifyExpr.
 	f2 := mustParseOK(t, `
-void g([4]i32 a, i32 x) {
+fn g([4]i32 a, i32 x) {
 	switch x {
-	case 1:
+	case 1 {
 		a[0] = 1
-	default:
+	}
+	default {
 		_ = a[0:2]
+	}
 	}
 	x.with(h, v) { _ = declassify(v) }
 	defer g(a, x)
@@ -628,7 +630,7 @@ func TestLexerAndParserErrorFormatting(t *testing.T) {
 	}
 
 	// ParseError.Error() and syncDecl recovery.
-	_, _, perrs := parseAll("public const require: 1 == 1\n???\nstruct OK { i32 x }\n")
+	_, _, perrs := parseAll("pub const require 1 == 1\n???\nstruct OK { i32 x }\n")
 	if len(perrs) < 2 {
 		t.Fatalf("expected >=2 parse errors, got %v", perrs)
 	}
@@ -642,14 +644,14 @@ func TestLexerAndParserErrorFormatting(t *testing.T) {
 	}
 
 	// Negative cases for uncovered parser branches.
-	mustParseErr(t, "void f() { for range x {} }\n", "requires a range expression")
-	mustParseErr(t, "void f() { for i := 0; i < 3; j := 1 {} }\n", "cannot be a declaration")
-	mustParseErr(t, "void f() { for i := 0; i < 3; f() {} }\n", "must be an assignment or increment/decrement")
-	mustParseErr(t, "void f() { _ = [4]i32 }\n", "expected '{'")
-	mustParseErr(t, "void f() { _ = : }\n", "unexpected token")
-	mustParseErr(t, "void f() { x := 1; _ = x[0 }\n", "expected ]")
-	mustParseErr(t, "void f() { require: { 1 == 1 2 == 2 } }\n", "expected ',' or ';' or '}'")
-	mustParseErr(t, "void f() { switch 1 { foo } }\n", "expected 'case' or 'default'")
+	mustParseErr(t, "fn f() { for range x {} }\n", "requires a range expression")
+	mustParseErr(t, "fn f() { for i := 0; i < 3; j := 1 {} }\n", "cannot be a declaration")
+	mustParseErr(t, "fn f() { for i := 0; i < 3; f() {} }\n", "must be an assignment or increment/decrement")
+	mustParseErr(t, "fn f() { _ = [4]i32 }\n", "expected '{'")
+	mustParseErr(t, "fn f() { _ = : }\n", "unexpected token")
+	mustParseErr(t, "fn f() { x := 1; _ = x[0 }\n", "expected ]")
+	mustParseErr(t, "fn f() { require { 1 == 1 2 == 2 } }\n", "expected ',' or ';' or '}'")
+	mustParseErr(t, "fn f() { switch 1 { foo } }\n", "expected 'case' or 'default'")
 }
 
 func TestRound3SyntaxBranches(t *testing.T) {
@@ -692,13 +694,13 @@ func TestRound3SyntaxBranches(t *testing.T) {
 	// Parser branches: slash import, private decl, const require in struct,
 	// generic method, secret/secret* unqual type, nil expr, multi-name short decl.
 	f, lerrs, perrs := parseAll(`import "a/b/pkg"
-private i32 helper() { return 0 }
+fn helper() i32 { return 0 }
 struct Boxed {
-	const require: 1 == 1
+	const require 1 == 1
 	i32 x
-	T id[type T](T v) { return v }
+	fn id[type T](T v) T { return v }
 }
-void f() {
+fn f() {
 	_ = sizeof(secret i32)
 	_ = sizeof(secret i32*)
 	i32* p = nil

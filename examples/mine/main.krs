@@ -1,24 +1,22 @@
-import conv
-import io
+import std/conv
+import std/io
 
 struct Woman{
-  private:
-  ui64 tc: tc % 2 == 0, 10000000000<=tc<=99999999999
-  ui8 age
-  public:
-  [20]char name
-  [20]char surname
-  Woman(ui8 age, [20]char name, [20]char surname, i64 tc){
+  u64 tc: tc % 2 == 0, 10000000000<=tc<=99999999999
+  u8 age
+  pub [20]char name
+  pub [20]char surname
+  Woman(u8 age, [20]char name, [20]char surname, i64 tc){
     this.age=age
     this.name=name
     this.surname=surname
     if (tc % 2 !=0 || !(10000000000<=tc<=99999999999)){
       this.tc=10000000000
     } else{
-      this.tc=ui64(tc)
+      this.tc=u64(tc)
     }
   }
-  void printAbouts(){
+  pub fn printAbouts() {
     _=io.println(this.name)
     _=io.println(this.surname)
     a:=conv.StrBuf[4]()
@@ -30,8 +28,8 @@ struct Woman{
   }
 }
 
-([N]char answer, io.Err err) askUser[size_t N](immut view[char]msg){
-  const require: N > 0
+fn askUser[usize N](immut view[char]msg) ([N]char answer, io.Err err) {
+  const require N > 0
   err = io.println(msg)
   answer=[N]char{}
   _=try io.readLine(answer[:])
@@ -39,7 +37,7 @@ struct Woman{
   return
 }
 
-int main(){
+fn main() i32 {
  name,err:=askUser[20]("Name:") 
  if err!=io.Err.OK{
   return 1

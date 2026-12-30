@@ -371,8 +371,9 @@ func (p *Parser) parsePostfix() Expr {
 				}
 			}
 		case DOT:
-			// Stop before `.with(` and `.tryWith(` (Annex C.5)
-			if (p.peek(1).Kind == WITH || p.peek(1).Kind == TRYWITH) && p.peek(2).Kind == LPAREN {
+			// Stop before `.with(` and `.try with(` (Annex C.5)
+			if (p.peek(1).Kind == WITH && p.peek(2).Kind == LPAREN) ||
+				(p.peek(1).Kind == TRY && p.peek(2).Kind == WITH && p.peek(3).Kind == LPAREN) {
 				return expr
 			}
 			pos := p.advance().Pos

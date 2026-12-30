@@ -89,17 +89,17 @@ func TestR2IOAndFSReadStream(t *testing.T) {
 		subDir := filepath.Join(workDir, "sub")
 
 		src := `package main
-import io
-import fs
-import os
+import std/io
+import std/fs
+import std/os
 
-int main() {
+fn main() i32 {
     if os.argc() < 1 { return 1 }
 
     err := fs.mkdir("` + filepath.ToSlash(subDir) + `")
     if err != io.Err.OK { return 2 }
 
-    [5]ui8 data = [5]ui8{104, 101, 108, 108, 111}
+    [5]u8 data = [5]u8{104, 101, 108, 108, 111}
     err = fs.writeFile("` + filepath.ToSlash(filePath) + `", data[0:5])
     if err != io.Err.OK { return 3 }
 
@@ -107,7 +107,7 @@ int main() {
     if err != io.Err.OK { return 4 }
 
     fopt, oerr := fs.open("` + filepath.ToSlash(renamedPath) + `", fs.OpenMode.READ)
-    if oerr != io.Err.OK || fopt == NIL { return 5 }
+    if oerr != io.Err.OK || fopt == nil { return 5 }
     f := fs.File(fopt)
     _, serr := f.stat()
     if serr != io.Err.OK {
@@ -123,7 +123,7 @@ int main() {
 
     // fs.readStream[8](f)
     rs := fs.readStream[8](f)
-    int chunks = 0
+    i32 chunks = 0
     for pkt := range rs {
         _ = pkt
         if chunks < 100 {
@@ -136,11 +136,11 @@ int main() {
 
     // openDir + next + close
     dopt, derr := fs.openDir("` + filepath.ToSlash(workDir) + `")
-    if derr != io.Err.OK || dopt == NIL { return 10 }
+    if derr != io.Err.OK || dopt == nil { return 10 }
     d := fs.Dir(dopt)
     [64]char nameBuf = [64]char{'\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0'}
-    int entries = 0
-    for int i = 0; i < 16; i++ {
+    i32 entries = 0
+    for i32 i = 0; i < 16; i++ {
         nlen, _, nerr := d.next(nameBuf[0:64])
         if nerr == io.Err.END_OF_DIR {
             break
@@ -157,7 +157,7 @@ int main() {
     if entries < 2 { return 12 }
 
     // os.randomBytes + os.chdir
-    [8]ui8 rbuf = [8]ui8{0,0,0,0,0,0,0,0}
+    [8]u8 rbuf = [8]u8{0,0,0,0,0,0,0,0}
     err = os.randomBytes(rbuf[0:8])
     if err != io.Err.OK { return 13 }
     err = os.chdir("` + filepath.ToSlash(subDir) + `")
@@ -178,9 +178,9 @@ int main() {
 
 	t.Run("io_readStream_emit", func(t *testing.T) {
 		src := `package main
-import io
+import std/io
 
-int main() {
+fn main() i32 {
     rs := io.readStream[8]()
     for pkt := range rs {
         _ = pkt
@@ -204,18 +204,18 @@ int main() {
 func TestR2NetLoopbackTCPUDP(t *testing.T) {
 	t.Run("udp_and_ipv6", func(t *testing.T) {
 		src := `package main
-import io
-import net
+import std/io
+import std/net
 
-int main() {
+fn main() i32 {
     net.IpAddr lo = net.ipv4(127, 0, 0, 1)
     net.SocketAddr bindAddr = net.SocketAddr{lo, 0}
 
     s1Opt, e1 := net.udpBind(bindAddr)
-    if e1 != io.Err.OK || s1Opt == NIL { return 1 }
+    if e1 != io.Err.OK || s1Opt == nil { return 1 }
     s1 := net.UdpSocket(s1Opt)
 
-    [16]ui8 v6bytes = [16]ui8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1}
+    [16]u8 v6bytes = [16]u8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1}
     _ = net.ipv6(v6bytes)
 
     _ = s1.close()
@@ -230,16 +230,16 @@ int main() {
 
 	t.Run("tcp_loopback_and_readstream", func(t *testing.T) {
 		src := `package main
-import io
-import net
-import time
+import std/io
+import std/net
+import std/time
 
-int main() {
+fn main() i32 {
     net.IpAddr lo = net.ipv4(127, 0, 0, 1)
     net.SocketAddr bindAddr = net.SocketAddr{lo, 0}
 
     lnOpt, lerr := net.tcpListen(bindAddr)
-    if lerr != io.Err.OK || lnOpt == NIL { return 1 }
+    if lerr != io.Err.OK || lnOpt == nil { return 1 }
     ln := net.TcpListener(lnOpt)
 
     addr, aerr := ln.localAddr()
@@ -249,14 +249,14 @@ int main() {
     }
 
     cOpt, cerr := net.tcpConnect(addr, time.from[time.SEC](5))
-    if cerr != io.Err.OK || cOpt == NIL {
+    if cerr != io.Err.OK || cOpt == nil {
         _ = ln.close()
         return 3
     }
     client := net.TcpConn(cOpt)
 
     sOpt, _, acerr := ln.accept()
-    if acerr != io.Err.OK || sOpt == NIL {
+    if acerr != io.Err.OK || sOpt == nil {
         _ = client.close()
         _ = ln.close()
         return 4
@@ -271,7 +271,7 @@ int main() {
         return 5
     }
 
-    [4]ui8 msg = [4]ui8{112, 105, 110, 103}
+    [4]u8 msg = [4]u8{112, 105, 110, 103}
     nw, werr := client.write(msg[0:4])
     if werr != io.Err.OK || nw != 4 {
         _ = server.close()
@@ -281,7 +281,7 @@ int main() {
     }
     _ = client.shutdownWrite()
 
-    [8]ui8 rbuf = [8]ui8{0,0,0,0,0,0,0,0}
+    [8]u8 rbuf = [8]u8{0,0,0,0,0,0,0,0}
     nr, rerr := server.read(rbuf[0:8])
     if rerr != io.Err.OK || nr != 4 || rbuf[0] != 112 || rbuf[3] != 103 {
         _ = server.close()
@@ -311,9 +311,9 @@ int main() {
 
 func TestR2MetalEmit(t *testing.T) {
 	src := `package main
-import metal
+import std/metal
 
-int main() {
+fn main() i32 {
     metal.fence(metal.BarrierKind.FULL)
     bool saved = metal.irqSave()
     _ = metal.irqEnabled()
@@ -363,9 +363,9 @@ func TestR2MetalFreestandingCompile(t *testing.T) {
 		t.Skip("gcc not available")
 	}
 	src := `package main
-import metal
+import std/metal
 
-int main() {
+fn main() i32 {
     metal.fence(metal.BarrierKind.FULL)
     bool saved = metal.irqSave()
     metal.irqDisable()
@@ -373,7 +373,7 @@ int main() {
     _ = metal.cpuId()
     _ = metal.hwCpuId()
     metal.tlbFlushAll()
-    metal.tlbFlushAsid(ui16(1))
+    metal.tlbFlushAsid(u16(1))
     metal.irqRestore(saved)
     return 0
 }
@@ -407,23 +407,23 @@ int main() {
 
 func TestR2SecretAndCTBranches(t *testing.T) {
 	src := `package main
-import ct
+import std/ct
 
-(secret ui64 a, int b) secPair(secret ui64 x) {
+fn secPair(secret u64 x) (secret u64 a, i32 b) {
     return {x, 7}
 }
 
-secret ui64 secReturn(secret ui64 x, bool early) {
-    secret ui64 tmp = x
+fn secReturn(secret u64 x, bool early) secret u64 {
+    secret u64 tmp = x
     if early {
         return tmp
     }
     return tmp
 }
 
-int main() {
-    secret ui64 u = 10
-    secret ui64 u2 = 20
+fn main() i32 {
+    secret u64 u = 10
+    secret u64 u2 = 20
     secret bool c3 = u < u2
     secret bool c4 = u > u2
     secret bool c5 = u <= u2
@@ -442,7 +442,7 @@ int main() {
     _ = res
 
     // ct.select
-    secret ui32 sel = ct.select(c3, secret(ui32(1)), secret(ui32(2)))
+    secret u32 sel = ct.select(c3, secret(u32(1)), secret(u32(2)))
     _ = sel
 
     return 0
@@ -475,49 +475,48 @@ enum NegEnum {
     HI = 1
 }
 
-struct Pair[type T, size_t N] {
-public:
-    [N]T arr
-    T? maybe
-    bitset[8] bits
-    i8 a8
-    i16 a16
-    i64 a64
-    ui8 u8
-    ui16 u16
-    ui32 u32
-    ui64 u64
-    float f32
-    double f64
-    bool flag
-    char ch
+struct Pair[type T, usize N] {
+    pub [N]T arr
+    pub T? maybe
+    pub bitset[8] bits
+    pub i8 a8
+    pub i16 a16
+    pub i64 a64
+    pub u8 v8
+    pub u16 v16
+    pub u32 v32
+    pub u64 v64
+    pub f32 vf32
+    pub f64 vf64
+    pub bool flag
+    pub char ch
 
-    Pair([N]T arr, T? maybe, bitset[8] bits, i8 a8, i16 a16, i64 a64, ui8 u8, ui16 u16, ui32 u32, ui64 u64, float f32, double f64, bool flag, char ch) {
+    Pair([N]T arr, T? maybe, bitset[8] bits, i8 a8, i16 a16, i64 a64, u8 v8, u16 v16, u32 v32, u64 v64, f32 vf32, f64 vf64, bool flag, char ch) {
         this.arr = arr
         this.maybe = maybe
         this.bits = bits
         this.a8 = a8
         this.a16 = a16
         this.a64 = a64
-        this.u8 = u8
-        this.u16 = u16
-        this.u32 = u32
-        this.u64 = u64
-        this.f32 = f32
-        this.f64 = f64
+        this.v8 = v8
+        this.v16 = v16
+        this.v32 = v32
+        this.v64 = v64
+        this.vf32 = vf32
+        this.vf64 = vf64
         this.flag = flag
         this.ch = ch
     }
 }
 
-const [3]int CARRAY = [3]int{1, 2, 3}
+const [3]i32 CARRAY = [3]i32{1, 2, 3}
 const NegEnum CENUM = NegEnum.LO
 const bool CBOOL = true
-const double CFLOAT = 3.5
+const f64 CFLOAT = 3.5
 
-int main() {
+fn main() i32 {
     // Ascending constant range
-    int sum = 0
+    i32 sum = 0
     for i := range 1..5 {
         if sum >= 0 && sum < 1000 && i >= 0 && i < 100 {
             sum += i
@@ -526,7 +525,7 @@ int main() {
     if sum != 15 { return 1 }
 
     // Descending constant range
-    int dsum = 0
+    i32 dsum = 0
     for i := range 5..1 {
         if dsum >= 0 && dsum < 1000 && i >= 0 && i < 100 {
             dsum += i
@@ -535,9 +534,9 @@ int main() {
     if dsum != 15 { return 2 }
 
     // Dynamic range
-    int lo = 2
-    int hi = 4
-    int rsum = 0
+    i32 lo = 2
+    i32 hi = 4
+    i32 rsum = 0
     for i := range lo..hi {
         if rsum >= 0 && rsum < 1000 && i >= 0 && i < 100 {
             rsum += i
@@ -552,12 +551,12 @@ int main() {
     if CFLOAT < 3.0 { return 7 }
 
     // Slot iteration
-    s := slot[int]{}
+    s := slot[i32]{}
     _ = s.insert(10)
     _ = s.insert(20)
-    int ssum = 0
+    i32 ssum = 0
     for _, v := range s {
-        int tmp = v
+        i32 tmp = v
         if ssum >= 0 && ssum < 1000 && tmp >= 0 && tmp < 1000 {
             ssum += tmp
         }
@@ -565,12 +564,12 @@ int main() {
     if ssum != 30 { return 8 }
 
     // Vec iteration
-    v := vec[int]{}
+    v := vec[i32]{}
     _ = v.push(3)
     _ = v.push(7)
-    int vsum = 0
+    i32 vsum = 0
     for _, x := range v {
-        int tmp = x
+        i32 tmp = x
         if vsum >= 0 && vsum < 1000 && tmp >= 0 && tmp < 1000 {
             vsum += tmp
         }
@@ -578,11 +577,11 @@ int main() {
     if vsum != 10 { return 9 }
 
     // Generic struct ctor instantiation
-    int dummy = 5
-    [2]int arr2 = [2]int{1, 2}
+    i32 dummy = 5
+    [2]i32 arr2 = [2]i32{1, 2}
     bitset[8] bs = bitset[8]{}
-    Pair[int, 2] p = Pair[int, 2](arr2, dummy, bs, 1, 2, 3, 4, 5, 6, 7, 1.5, 2.5, true, 'a')
-    if p.arr[0] != 1 || p.u64 != 7 || !p.flag { return 10 }
+    Pair[i32, 2] p = Pair[i32, 2](arr2, dummy, bs, 1, 2, 3, 4, 5, 6, 7, 1.5, 2.5, true, 'a')
+    if p.arr[0] != 1 || p.v64 != 7 || !p.flag { return 10 }
 
     return 0
 }
@@ -596,28 +595,27 @@ int main() {
 func TestR2LibBoundaryAndPointerTags(t *testing.T) {
 	t.Run("lib_boundary_checks_valid_and_invalid", func(t *testing.T) {
 		files := map[string]string{
-			"karsis.mod": "name = \"bnd\"\nkarsis = \"0.5\"\n",
+			"karsis.mod": "name = \"bnd\"\nkarsis = \"0.6\"\n",
 			"main.krs": `package bnd
-public enum Code {
+pub enum Code {
     MIN = -2147483648,
     OK = 0,
     ERR = 1
 }
 
-public struct Msg {
-public:
-    bool active
-    Code code
+pub struct Msg {
+    pub bool active
+    pub Code code
 }
 
-public int checkMsg(Msg m) {
+pub fn checkMsg(Msg m) i32 {
     if m.active && m.code == Code.OK {
         return 1
     }
     return 0
 }
 
-public int checkEnum(Code c) {
+pub fn checkEnum(Code c) i32 {
     if c == Code.MIN {
         return 42
     }

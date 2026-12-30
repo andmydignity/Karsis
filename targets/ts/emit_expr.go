@@ -980,21 +980,23 @@ var tsStdCalls = map[string]stdSpec{
 	"time.cancelNone": {fn: "rt.karsisTimeCancelNone"}, "time.cancelWithDeadline": {fn: "rt.karsisTimeCancelWithDeadline"},
 	"time.cancelWithFlag": {fn: "rt.karsisTimeCancelWithFlag"},
 	"time.from": {kind: stdSpecial},
+	"time.ns":   {kind: stdSpecial}, "time.us": {kind: stdSpecial},
+	"time.ms": {kind: stdSpecial}, "time.sec": {kind: stdSpecial},
 	// math
-	"math.sqrt": {fn: "Math.sqrt"}, "math.abs": {fn: "Math.abs"}, "math.sin": {fn: "Math.sin"},
+	"math.sqrt": {fn: "Math.sqrt"}, "math.abs": {kind: stdSpecial}, "math.sin": {fn: "Math.sin"},
 	"math.cos": {fn: "Math.cos"}, "math.tan": {fn: "Math.tan"}, "math.atan2": {fn: "Math.atan2"},
 	"math.log": {fn: "Math.log"}, "math.exp": {fn: "Math.exp"}, "math.pow": {fn: "Math.pow"},
 	"math.floor": {fn: "Math.floor"}, "math.ceil": {fn: "Math.ceil"}, "math.round": {fn: "Math.round"},
-	"math.fmin": {fn: "Math.min"}, "math.fmax": {fn: "Math.max"},
 	"math.isNan": {fn: "Number.isNaN"}, "math.isFinite": {fn: "Number.isFinite"},
 	"math.tryToI64":   {fn: "rt.karsisMathTryToI64"},
 	"math.min":        {kind: stdBigOrMath, fn: "rt.karsisMinBig", alt: "Math.min"},
 	"math.max":        {kind: stdBigOrMath, fn: "rt.karsisMaxBig", alt: "Math.max"},
-	"math.absInt":     {kind: stdSpecial},
 	"math.checkedAdd": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedAdd"},
 	"math.checkedSub": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedSub"},
 	"math.checkedMul": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedMul"},
-	"math.isInf":      {kind: stdSpecial}, "math.clamp": {kind: stdSpecial}, "math.fclamp": {kind: stdSpecial},
+	"math.isInf":      {kind: stdSpecial}, "math.clamp": {kind: stdSpecial},
+	// binary
+	"binary.toBytes": {kind: stdBytesConv, fn: "toBytes"}, "binary.fromBytes": {kind: stdBytesConv, fn: "fromBytes"},
 	// slice
 	"slice.copy": {fn: "rt.karsisSliceCopy"}, "slice.fill": {fn: "rt.karsisSliceFill"},
 	"slice.eq": {fn: "rt.karsisSliceEq"}, "slice.shiftLeft": {fn: "rt.karsisSliceShiftLeft"},
@@ -1002,7 +1004,6 @@ var tsStdCalls = map[string]stdSpec{
 	"slice.startsWith": {fn: "rt.karsisSliceStartsWith"}, "slice.endsWith": {fn: "rt.karsisSliceEndsWith"},
 	"slice.findSub": {fn: "rt.karsisSliceFindSub"},
 	"slice.swap":    {kind: stdSwap, alt: "rt.karsisSliceSwap"},
-	"slice.toBytes": {kind: stdBytesConv, fn: "toBytes"}, "slice.fromBytes": {kind: stdBytesConv, fn: "fromBytes"},
 	// ct
 	"ct.eq": {fn: "rt.karsisCTEq"}, "ct.isZero": {fn: "rt.karsisCTIsZero"},
 	"ct.wipe": {fn: "rt.karsisCTWipe"}, "ct.selectSlice": {fn: "rt.karsisCTSelectSlice"},
@@ -1157,9 +1158,17 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 			unit = ct.TypeArgs[0].IntVal.String()
 		}
 		return fmt.Sprintf("rt.karsisTimeFrom(%s, %sn)", argStr, unit)
+	case "time.ns":
+		return fmt.Sprintf("rt.karsisTimeFrom(%s, 1n)", argStr)
+	case "time.us":
+		return fmt.Sprintf("rt.karsisTimeFrom(%s, 1000n)", argStr)
+	case "time.ms":
+		return fmt.Sprintf("rt.karsisTimeFrom(%s, 1000000n)", argStr)
+	case "time.sec":
+		return fmt.Sprintf("rt.karsisTimeFrom(%s, 1000000000n)", argStr)
 	case "math.isInf":
 		return fmt.Sprintf("(!Number.isFinite(%s) && !Number.isNaN(%s))", args[0], args[0])
-	case "math.absInt":
+	case "math.abs":
 		t := e.stdTypeArg(call, ct, 0)
 		if isBigIntType(t) {
 			return fmt.Sprintf("rt.karsisAbsBig(%s)", args[0])
@@ -1170,19 +1179,18 @@ func (e *emitter) emitStdCall(call *ir.CallExpr, ct *sema.CallTarget, pkg, name 
 		}
 		return fmt.Sprintf("Math.abs(%s)", args[0])
 	case "math.clamp":
-		if isBigIntType(e.stdTypeArg(call, ct, 0)) {
+		t := e.stdTypeArg(call, ct, 0)
+		if isBigIntType(t) {
 			return fmt.Sprintf("rt.karsisClampBig(%s, %s, %s)", args[0], args[1], args[2])
 		}
+		if t != nil && t.IsFloat() {
+			out := fmt.Sprintf("rt.karsisFClamp(%s, %s, %s)", args[0], args[1], args[2])
+			if call.Type() != nil && call.Type().Kind == sema.Float {
+				return fmt.Sprintf("Math.fround(%s)", out)
+			}
+			return out
+		}
 		out := fmt.Sprintf("Math.min(Math.max(%s, %s), %s)", args[0], args[1], args[2])
-		if call.Type() != nil && call.Type().Kind == sema.Float {
-			return fmt.Sprintf("Math.fround(%s)", out)
-		}
-		return out
-	case "math.fclamp":
-		out := fmt.Sprintf("rt.karsisFClamp(%s, %s, %s)", args[0], args[1], args[2])
-		if call.Type() != nil && call.Type().Kind == sema.Float {
-			return fmt.Sprintf("Math.fround(%s)", out)
-		}
 		return out
 	case "ct.select":
 		return fmt.Sprintf("(%s ? %s : %s)", args[0], args[1], args[2])

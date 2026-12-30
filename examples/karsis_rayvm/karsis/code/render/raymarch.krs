@@ -1,7 +1,7 @@
 package render
 
-import io
-import math
+import std/io
+import std/math
 import shader
 
 // ============================================================================
@@ -10,7 +10,7 @@ import shader
 // Drives the compiled `shader` bytecode VM for every single distance sample!
 // ============================================================================
 
-private char shadeGlyph(double lum) {
+fn shadeGlyph(f64 lum) char {
     // 10-level crisp luminance ramp
     if lum > 0.90 {
         return '@'
@@ -42,9 +42,9 @@ private char shadeGlyph(double lum) {
     return ' '
 }
 
-private (double nx, double ny, double nz) estimateNormal(immut view[int] ops, immut view[double] imm, int progLen, double px, double py, double pz) {
-    require: 0 <= progLen <= 64
-    double eps = 0.008
+fn estimateNormal(immut view[i32] ops, immut view[f64] imm, i32 progLen, f64 px, f64 py, f64 pz) (f64 nx, f64 ny, f64 nz) {
+    require 0 <= progLen <= 64
+    f64 eps = 0.008
     dx1, _ := shader.evalSdf(ops, imm, progLen, px + eps, py, pz)
     dx2, _ := shader.evalSdf(ops, imm, progLen, px - eps, py, pz)
     dy1, _ := shader.evalSdf(ops, imm, progLen, px, py + eps, pz)
@@ -52,73 +52,73 @@ private (double nx, double ny, double nz) estimateNormal(immut view[int] ops, im
     dz1, _ := shader.evalSdf(ops, imm, progLen, px, py, pz + eps)
     dz2, _ := shader.evalSdf(ops, imm, progLen, px, py, pz - eps)
 
-    double gx = dx1 - dx2
-    double gy = dy1 - dy2
-    double gz = dz1 - dz2
-    double len = math.sqrt(gx * gx + gy * gy + gz * gz)
+    f64 gx = dx1 - dx2
+    f64 gy = dy1 - dy2
+    f64 gz = dz1 - dz2
+    f64 len = math.sqrt(gx * gx + gy * gy + gz * gz)
     if len < 0.00001 {
         return {0.0, 0.0, 1.0}
     }
     return {gx / len, gy / len, gz / len}
 }
 
-private double computeAO(immut view[int] ops, immut view[double] imm, int progLen, double px, double py, double pz, double nx, double ny, double nz) {
-    require: 0 <= progLen <= 64
-    double occ = 0.0
-    double sca = 1.0
+fn computeAO(immut view[i32] ops, immut view[f64] imm, i32 progLen, f64 px, f64 py, f64 pz, f64 nx, f64 ny, f64 nz) f64 {
+    require 0 <= progLen <= 64
+    f64 occ = 0.0
+    f64 sca = 1.0
     for k := range 1..4 {
-        double h = 0.04 + 0.10 * double(k)
+        f64 h = 0.04 + 0.10 * f64(k)
         d, _ := shader.evalSdf(ops, imm, progLen, px + h * nx, py + h * ny, pz + h * nz)
         occ = occ + (h - d) * sca
         sca = sca * 0.72
     }
-    return math.fclamp(1.0 - 2.2 * occ, 0.15, 1.0)
+    return math.clamp(1.0 - 2.2 * occ, 0.15, 1.0)
 }
 
 // Renders a 72x28 shaded 3D ASCII frame using the verified bytecode shader VM.
 // Returns total surface hits and total SDF evaluations executed by the VM.
-public (int hits, i64 vmEvals) renderFrame(immut view[int] ops, immut view[double] imm, int progLen) {
-    require: 0 <= progLen <= 64
-    int totalHits = 0
+pub fn renderFrame(immut view[i32] ops, immut view[f64] imm, i32 progLen) (i32 hits, i64 vmEvals) {
+    require 0 <= progLen <= 64
+    i32 totalHits = 0
     i64 totalEvals = 0
 
     // Normalized key light direction (upper-right-front)
-    double lx = 0.577
-    double ly = 0.620
-    double lz = 0.531
+    f64 lx = 0.577
+    f64 ly = 0.620
+    f64 lz = 0.531
 
     [72]char row = [72]char{}
 
     for y := range 0..27 {
-        double ndcY = (1.0 - (double(y) + 0.5) / 14.0) * 1.38
+        f64 ndcY = (1.0 - (f64(y) + 0.5) / 14.0) * 1.38
         for x := range 0..71 {
             // 2:1 terminal cell aspect correction
-            double ndcX = ((double(x) + 0.5) / 36.0 - 1.0) * 1.82
+            f64 ndcX = ((f64(x) + 0.5) / 36.0 - 1.0) * 1.82
 
             // Camera at (0, 0.15, 3.6) looking toward origin
-            double ox = 0.0
-            double oy = 0.12
-            double oz = 3.65
-            double rdx = ndcX
-            double rdy = ndcY - 0.06
-            double rdz = -1.95
-            double rlen = math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
+            f64 ox = 0.0
+            f64 oy = 0.12
+            f64 oz = 3.65
+            f64 rdx = ndcX
+            f64 rdy = ndcY - 0.06
+            f64 rdz = -1.95
+            f64 rlen = math.sqrt(rdx * rdx + rdy * rdy + rdz * rdz)
             rdx = rdx / rlen
             rdy = rdy / rlen
             rdz = rdz / rlen
 
-            double t = 0.0
+            f64 t = 0.0
             bool hit = false
-            double hx = 0.0
-            double hy = 0.0
-            double hz = 0.0
+            f64 hx = 0.0
+            f64 hy = 0.0
+            f64 hz = 0.0
 
             // Bounded sphere tracing (32 steps max — VRA proved!)
             for step := range 0..31 {
                 if !hit && t < 8.5 {
-                    double px = ox + t * rdx
-                    double py = oy + t * rdy
-                    double pz = oz + t * rdz
+                    f64 px = ox + t * rdx
+                    f64 py = oy + t * rdy
+                    f64 pz = oz + t * rdz
                     d, err := shader.evalSdf(ops, imm, progLen, px, py, pz)
                     ne, ov := math.checkedAdd(totalEvals, 1)
                     if !ov {
@@ -130,7 +130,7 @@ public (int hits, i64 vmEvals) renderFrame(immut view[int] ops, immut view[doubl
                         hy = py
                         hz = pz
                     } else {
-                        t = t + math.fmax(d, 0.015)
+                        t = t + math.max(d, 0.015)
                     }
                 }
             }
@@ -145,35 +145,35 @@ public (int hits, i64 vmEvals) renderFrame(immut view[int] ops, immut view[doubl
                 if !ov2 {
                     totalEvals = ne2
                 }
-                double ao = computeAO(ops, imm, progLen, hx, hy, hz, nx, ny, nz)
-                double diff = math.fmax(nx * lx + ny * ly + nz * lz, 0.0)
+                f64 ao = computeAO(ops, imm, progLen, hx, hy, hz, nx, ny, nz)
+                f64 diff = math.max(nx * lx + ny * ly + nz * lz, 0.0)
 
                 // Blinn-Phong specular highlight
-                double hfx = lx - rdx
-                double hfy = ly - rdy
-                double hfz = lz - rdz
-                double hlen = math.sqrt(hfx * hfx + hfy * hfy + hfz * hfz)
-                double spec = 0.0
+                f64 hfx = lx - rdx
+                f64 hfy = ly - rdy
+                f64 hfz = lz - rdz
+                f64 hlen = math.sqrt(hfx * hfx + hfy * hfy + hfz * hfz)
+                f64 spec = 0.0
                 if hlen > 0.0001 {
-                    double ndh = math.fmax((nx * hfx + ny * hfy + nz * hfz) / hlen, 0.0)
+                    f64 ndh = math.max((nx * hfx + ny * hfy + nz * hfz) / hlen, 0.0)
                     spec = math.pow(ndh, 18.0)
                 }
 
                 // Subtle Fresnel rim light for crisp 3D silhouette separation
-                double ndv = math.fmax(-(nx * rdx + ny * rdy + nz * rdz), 0.0)
-                double rim = math.pow(1.0 - ndv, 3.0) * 0.30
+                f64 ndv = math.max(-(nx * rdx + ny * rdy + nz * rdz), 0.0)
+                f64 rim = math.pow(1.0 - ndv, 3.0) * 0.30
 
-                double lum = math.fclamp((0.10 + 0.72 * diff) * ao + 0.55 * spec + rim, 0.0, 1.0)
+                f64 lum = math.clamp((0.10 + 0.72 * diff) * ao + 0.55 * spec + rim, 0.0, 1.0)
                 ch = shadeGlyph(lum)
             } else {
                 // Faint star/depth backdrop vignette
-                double rad = math.sqrt(ndcX * ndcX * 0.4 + ndcY * ndcY)
+                f64 rad = math.sqrt(ndcX * ndcX * 0.4 + ndcY * ndcY)
                 if (x + y * 3) % 47 == 0 && rad > 1.2 {
                     ch = '.'
                 }
             }
             if x >= 0 && x < 72 {
-                row[size_t(x)] = ch
+                row[usize(x)] = ch
             }
         }
         _ = io.println(row[0:72])

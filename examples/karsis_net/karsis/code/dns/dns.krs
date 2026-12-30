@@ -1,19 +1,19 @@
 package dns
 
-import net
-import io
+import std/net
+import std/io
 
 // ============================================================================
 // RFC 1035 Zero-Heap DNS Wire Codec (UDP)
 // All bounds, lengths, and compression-pointer jumps are VRA-proved!
 // ============================================================================
 
-public const ui16 TYPE_A     = 1
-public const ui16 TYPE_CNAME = 5
-public const ui16 TYPE_AAAA  = 28
-public const ui16 CLASS_IN   = 1
+pub const u16 TYPE_A     = 1
+pub const u16 TYPE_CNAME = 5
+pub const u16 TYPE_AAAA  = 28
+pub const u16 CLASS_IN   = 1
 
-public enum DnsErr {
+pub enum DnsErr {
     OK,
     TOO_SHORT,
     BAD_NAME,
@@ -23,61 +23,59 @@ public enum DnsErr {
     NO_ANSWER,
 }
 
-public struct DnsHeader {
-    public:
-    ui16 id
-    ui16 flags
-    ui16 qdCount
-    ui16 anCount
-    ui16 nsCount
-    ui16 arCount
+pub struct DnsHeader {
+    pub u16 id
+    pub u16 flags
+    pub u16 qdCount
+    pub u16 anCount
+    pub u16 nsCount
+    pub u16 arCount
 }
 
-public struct DnsAnswer {
-    public:
-    net.IpAddr ip
-    ui32 ttl
-    ui16 rtype
-    bool valid
+pub struct DnsAnswer {
+    pub net.IpAddr ip
+    pub u32 ttl
+    pub u16 rtype
+    pub bool valid
 }
 
-public ui16 readBe16(immut view[ui8] buf, size_t off) {
+pub fn readBe16(immut view[u8] buf, usize off) u16 {
     if off >= 65536 || off + 1 >= buf.len {
         return 0
     }
-    return ui16(buf[off]) * 256 + ui16(buf[off + 1])
+    return u16(buf[off]) * 256 + u16(buf[off + 1])
 }
 
-public ui32 readBe32(immut view[ui8] buf, size_t off) {
+pub fn readBe32(immut view[u8] buf, usize off) u32 {
     if off >= 65536 || off + 3 >= buf.len {
         return 0
     }
-    ui32 b0 = ui32(buf[off])
-    ui32 b1 = ui32(buf[off + 1])
-    ui32 b2 = ui32(buf[off + 2])
-    ui32 b3 = ui32(buf[off + 3])
+    u32 b0 = u32(buf[off])
+    u32 b1 = u32(buf[off + 1])
+    u32 b2 = u32(buf[off + 2])
+    u32 b3 = u32(buf[off + 3])
     return b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
 }
 
-public void writeBe16(view[ui8] buf, size_t off, ui16 val) {
+pub fn writeBe16(view[u8] buf, usize off, u16 val) {
     if off >= 65536 || off + 1 >= buf.len {
         return
     }
-    buf[off] = ui8(val / 256)
-    buf[off + 1] = ui8(val % 256)
+    buf[off] = u8(val / 256)
+    buf[off + 1] = u8(val % 256)
 }
 
-public void writeBe32(view[ui8] buf, size_t off, ui32 val) {
+pub fn writeBe32(view[u8] buf, usize off, u32 val) {
     if off >= 65536 || off + 3 >= buf.len {
         return
     }
-    buf[off] = ui8((val / 16777216) % 256)
-    buf[off + 1] = ui8((val / 65536) % 256)
-    buf[off + 2] = ui8((val / 256) % 256)
-    buf[off + 3] = ui8(val % 256)
+    buf[off] = u8((val / 16777216) % 256)
+    buf[off + 1] = u8((val / 65536) % 256)
+    buf[off + 2] = u8((val / 256) % 256)
+    buf[off + 3] = u8(val % 256)
 }
 
-public (size_t written, DnsErr err) encodeQuery(view[ui8] dst, ui16 txId, immut view[char] hostname, ui16 qtype) {
+pub fn encodeQuery(view[u8] dst, u16 txId, immut view[char] hostname, u16 qtype) (usize written, DnsErr err) {
     if dst.len < 20 || hostname.len == 0 || hostname.len > 253 {
         return {0, DnsErr.BUF_TOO_SMALL}
     }
@@ -90,10 +88,10 @@ public (size_t written, DnsErr err) encodeQuery(view[ui8] dst, ui16 txId, immut 
     writeBe16(dst, 10, 0)
 
     // Encode QNAME labels: e.g. "example.com" -> [7]example[3]com[0]
-    size_t outPos = 12
-    size_t labelStart = 0
+    usize outPos = 12
+    usize labelStart = 0
     for i := range 0..255 {
-        size_t idx = size_t(i)
+        usize idx = usize(i)
         if idx > hostname.len {
             break
         }
@@ -106,23 +104,23 @@ public (size_t written, DnsErr err) encodeQuery(view[ui8] dst, ui16 txId, immut 
             if idx < labelStart {
                 return {0, DnsErr.BAD_NAME}
             }
-            size_t labelLen = idx - labelStart
+            usize labelLen = idx - labelStart
             if labelLen == 0 || labelLen > 63 {
                 return {0, DnsErr.BAD_NAME}
             }
             if outPos >= dst.len || outPos + 1 > dst.len {
                 return {0, DnsErr.BUF_TOO_SMALL}
             }
-            dst[outPos] = ui8(labelLen)
+            dst[outPos] = u8(labelLen)
             outPos = outPos + 1
             for j := range 0..62 {
-                size_t jj = size_t(j)
+                usize jj = usize(j)
                 if jj >= labelLen {
                     break
                 }
-                size_t srcIdx = labelStart + jj
+                usize srcIdx = labelStart + jj
                 if srcIdx < hostname.len && outPos < dst.len {
-                    dst[outPos] = ui8(hostname[srcIdx])
+                    dst[outPos] = u8(hostname[srcIdx])
                     outPos = outPos + 1
                 } else {
                     return {0, DnsErr.BUF_TOO_SMALL}
@@ -149,7 +147,7 @@ public (size_t written, DnsErr err) encodeQuery(view[ui8] dst, ui16 txId, immut 
     return {outPos + 4, DnsErr.OK}
 }
 
-public (DnsHeader hdr, DnsErr err) parseHeader(immut view[ui8] pkt) {
+pub fn parseHeader(immut view[u8] pkt) (DnsHeader hdr, DnsErr err) {
     if pkt.len < 12 {
         return {DnsHeader{}, DnsErr.TOO_SHORT}
     }
@@ -165,11 +163,11 @@ public (DnsHeader hdr, DnsErr err) parseHeader(immut view[ui8] pkt) {
 }
 
 // Skip/decode a DNS domain name with bounded RFC 1035 compression pointer jumps (0xC0)
-public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] pkt, size_t startOff, view[char] nameOut) {
-    size_t cur = startOff
-    size_t retOff = startOff
+pub fn decodeName(immut view[u8] pkt, usize startOff, view[char] nameOut) (usize afterOff, usize nameLen, DnsErr err) {
+    usize cur = startOff
+    usize retOff = startOff
     bool jumped = false
-    size_t outLen = 0
+    usize outLen = 0
 
     // Bounded loop guarantees immunity to malicious compression-pointer cycles!
     for step := range 0..63 {
@@ -177,7 +175,7 @@ public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] 
         if cur >= pkt.len {
             return {0, 0, DnsErr.TOO_SHORT}
         }
-        ui8 b = pkt[cur]
+        u8 b = pkt[cur]
         if b == 0 {
             if !jumped {
                 retOff = cur + 1
@@ -189,8 +187,8 @@ public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] 
             if cur + 1 >= pkt.len {
                 return {0, 0, DnsErr.BAD_POINTER}
             }
-            ui16 ptr = ui16(b - 192) * 256 + ui16(pkt[cur + 1])
-            size_t target = size_t(ptr)
+            u16 ptr = u16(b - 192) * 256 + u16(pkt[cur + 1])
+            usize target = usize(ptr)
             if target >= pkt.len {
                 return {0, 0, DnsErr.BAD_POINTER}
             }
@@ -205,7 +203,7 @@ public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] 
         if b > 63 {
             return {0, 0, DnsErr.BAD_NAME}
         }
-        size_t lLen = size_t(b)
+        usize lLen = usize(b)
         if cur >= 65536 || cur >= pkt.len || lLen >= pkt.len - cur {
             return {0, 0, DnsErr.TOO_SHORT}
         }
@@ -214,11 +212,11 @@ public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] 
             outLen = outLen + 1
         }
         for k := range 0..62 {
-            size_t kk = size_t(k)
+            usize kk = usize(k)
             if kk >= lLen {
                 break
             }
-            size_t sIdx = cur + 1 + kk
+            usize sIdx = cur + 1 + kk
             if sIdx < pkt.len && outLen < nameOut.len {
                 nameOut[outLen] = char(pkt[sIdx])
                 outLen = outLen + 1
@@ -230,13 +228,13 @@ public (size_t afterOff, size_t nameLen, DnsErr err) decodeName(immut view[ui8] 
 }
 
 // Build a synthetic RFC 1035 A-record response with compression pointer (0xC00C)
-public (size_t written, DnsErr err) encodeAResponse(immut view[ui8] query, view[ui8] dst, ui8 a, ui8 b, ui8 c, ui8 d, ui32 ttl) {
+pub fn encodeAResponse(immut view[u8] query, view[u8] dst, u8 a, u8 b, u8 c, u8 d, u32 ttl) (usize written, DnsErr err) {
     if query.len < 12 || dst.len < 16 || query.len > dst.len - 16 {
         return {0, DnsErr.BUF_TOO_SMALL}
     }
     // Copy query bytes
     for i := range 0..511 {
-        size_t idx = size_t(i)
+        usize idx = usize(i)
         if idx >= query.len || idx >= dst.len {
             break
         }
@@ -246,7 +244,7 @@ public (size_t written, DnsErr err) encodeAResponse(immut view[ui8] query, view[
     writeBe16(dst, 2, 0x8180)
     writeBe16(dst, 6, 1)
 
-    size_t pos = query.len
+    usize pos = query.len
     if pos + 16 > dst.len {
         return {0, DnsErr.BUF_TOO_SMALL}
     }
@@ -265,7 +263,7 @@ public (size_t written, DnsErr err) encodeAResponse(immut view[ui8] query, view[
 }
 
 // Parse first A record from a DNS response packet
-public (DnsAnswer ans, DnsErr err) parseFirstA(immut view[ui8] pkt, ui16 expectedTxId, view[char] nameOut) {
+pub fn parseFirstA(immut view[u8] pkt, u16 expectedTxId, view[char] nameOut) (DnsAnswer ans, DnsErr err) {
     hdr, hErr := parseHeader(pkt)
     if hErr != DnsErr.OK {
         return {DnsAnswer{}, hErr}
@@ -273,10 +271,10 @@ public (DnsAnswer ans, DnsErr err) parseFirstA(immut view[ui8] pkt, ui16 expecte
     if hdr.id != expectedTxId {
         return {DnsAnswer{}, DnsErr.BAD_HEADER}
     }
-    size_t off = 12
+    usize off = 12
     // Skip questions
     for q := range 0..7 {
-        if ui16(q) >= hdr.qdCount {
+        if u16(q) >= hdr.qdCount {
             break
         }
         nextOff, _, nErr := decodeName(pkt, off, nameOut)
@@ -290,7 +288,7 @@ public (DnsAnswer ans, DnsErr err) parseFirstA(immut view[ui8] pkt, ui16 expecte
     }
     // Scan answers
     for a := range 0..15 {
-        if ui16(a) >= hdr.anCount {
+        if u16(a) >= hdr.anCount {
             break
         }
         nextOff, _, nErr := decodeName(pkt, off, nameOut)
@@ -300,11 +298,11 @@ public (DnsAnswer ans, DnsErr err) parseFirstA(immut view[ui8] pkt, ui16 expecte
         if nextOff >= 65536 || pkt.len < 10 || nextOff > pkt.len - 10 {
             return {DnsAnswer{}, DnsErr.TOO_SHORT}
         }
-        ui16 rtype = readBe16(pkt, nextOff)
-        ui32 ttl = readBe32(pkt, nextOff + 4)
-        ui16 rdLen = readBe16(pkt, nextOff + 8)
-        size_t rdataOff = nextOff + 10
-        size_t rdSz = size_t(rdLen)
+        u16 rtype = readBe16(pkt, nextOff)
+        u32 ttl = readBe32(pkt, nextOff + 4)
+        u16 rdLen = readBe16(pkt, nextOff + 8)
+        usize rdataOff = nextOff + 10
+        usize rdSz = usize(rdLen)
         if rdataOff >= pkt.len || rdSz > pkt.len - rdataOff {
             return {DnsAnswer{}, DnsErr.TOO_SHORT}
         }
@@ -317,14 +315,14 @@ public (DnsAnswer ans, DnsErr err) parseFirstA(immut view[ui8] pkt, ui16 expecte
     return {DnsAnswer{}, DnsErr.NO_ANSWER}
 }
 
-public void printDnsErr(DnsErr e) {
+pub fn printDnsErr(DnsErr e) {
     switch e {
-        case DnsErr.OK:            _ = io.print("OK")
-        case DnsErr.TOO_SHORT:     _ = io.print("packet too short")
-        case DnsErr.BAD_NAME:      _ = io.print("invalid DNS name")
-        case DnsErr.BAD_POINTER:   _ = io.print("invalid/cyclic compression pointer")
-        case DnsErr.BUF_TOO_SMALL: _ = io.print("buffer too small")
-        case DnsErr.BAD_HEADER:    _ = io.print("transaction ID mismatch")
-        case DnsErr.NO_ANSWER:     _ = io.print("no A record in response")
+        case DnsErr.OK { _ = io.print("OK") }
+        case DnsErr.TOO_SHORT { _ = io.print("packet too short") }
+        case DnsErr.BAD_NAME { _ = io.print("invalid DNS name") }
+        case DnsErr.BAD_POINTER { _ = io.print("invalid/cyclic compression pointer") }
+        case DnsErr.BUF_TOO_SMALL { _ = io.print("buffer too small") }
+        case DnsErr.BAD_HEADER { _ = io.print("transaction ID mismatch") }
+        case DnsErr.NO_ANSWER { _ = io.print("no A record in response") }
     }
 }

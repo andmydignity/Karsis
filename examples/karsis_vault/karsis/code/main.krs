@@ -1,4 +1,4 @@
-import io
+import std/io
 import vault
 
 // ============================================================================
@@ -18,29 +18,29 @@ import vault
 // ============================================================================
 
 // Writes the lower-case hex encoding of data into buf; returns chars written.
-(size_t n) toHex(immut view[ui8] data, view[char] buf) {
-    require: data.len <= 64, buf.len >= 128
-    ensure: n <= 128
+fn toHex(immut view[u8] data, view[char] buf) (usize n) {
+    require data.len <= 64, buf.len >= 128
+    ensure n <= 128
     immut view[char] digits = "0123456789abcdef"
     for i := range 0..63 {
-        size_t k = size_t(i)
+        usize k = usize(i)
         if k < data.len {
-            ui8 byte = data[k]
-            buf[k * 2] = digits[size_t(byte / 16)]
-            buf[k * 2 + 1] = digits[size_t(byte % 16)]
+            u8 byte = data[k]
+            buf[k * 2] = digits[usize(byte / 16)]
+            buf[k * 2 + 1] = digits[usize(byte % 16)]
         }
     }
     n = data.len * 2
     return
 }
 
-bool textEq(immut view[char] a, immut view[char] b) {
+fn textEq(immut view[char] a, immut view[char] b) bool {
     if a.len != b.len {
         return false
     }
     bool same = true
     for i := range 0..127 {
-        size_t k = size_t(i)
+        usize k = usize(i)
         if k < a.len && k < b.len {
             if a[k] != b[k] {
                 same = false
@@ -51,7 +51,7 @@ bool textEq(immut view[char] a, immut view[char] b) {
 }
 
 // Prints "  [PASS] label" / "  [FAIL] label" and returns the verdict.
-bool check(immut view[char] label, immut view[ui8] got, immut view[char] expectedHex) {
+fn check(immut view[char] label, immut view[u8] got, immut view[char] expectedHex) bool {
     if got.len > 64 {
         return false
     }
@@ -73,7 +73,7 @@ bool check(immut view[char] label, immut view[ui8] got, immut view[char] expecte
     return ok
 }
 
-bool verdict(immut view[char] label, bool ok) {
+fn verdict(immut view[char] label, bool ok) bool {
     if ok {
         _ = io.print("  [PASS] ")
     } else {
@@ -83,58 +83,58 @@ bool verdict(immut view[char] label, bool ok) {
     return ok
 }
 
-void section(immut view[char] title) {
+fn section(immut view[char] title) {
     _ = io.println("")
     _ = io.println(title)
 }
 
 // ---- Test-vector helpers ---------------------------------------------------
 
-bool testSha(immut view[char] label, immut view[ui8] msg, immut view[char] expected) {
+fn testSha(immut view[char] label, immut view[u8] msg, immut view[char] expected) bool {
     if msg.len > 4096 {
         return false
     }
-    [32]ui8 d = [32]ui8{}
+    [32]u8 d = [32]u8{}
     vault.sha256Digest(msg, d[0:32])
     return check(label, d[0:32], expected)
 }
 
-bool testShaLen(immut view[char] label, size_t n, immut view[char] expected) {
-    require: n <= 4096
-    [4096]ui8 m = [4096]ui8{}
+fn testShaLen(immut view[char] label, usize n, immut view[char] expected) bool {
+    require n <= 4096
+    [4096]u8 m = [4096]u8{}
     for i := range 0..4095 {
-        m[size_t(i)] = 0x78 // 'x'
+        m[usize(i)] = 0x78 // 'x'
     }
     return testSha(label, m[0:n], expected)
 }
 
-bool testHmac(immut view[char] label, immut view[ui8] key, immut view[ui8] msg, immut view[char] expected) {
+fn testHmac(immut view[char] label, immut view[u8] key, immut view[u8] msg, immut view[char] expected) bool {
     if key.len > 4096 || msg.len > 4096 {
         return false
     }
-    [32]ui8 t = [32]ui8{}
+    [32]u8 t = [32]u8{}
     vault.hmacSha256(key, msg, t[0:32])
     return check(label, t[0:32], expected)
 }
 
-bool testPbkdf2(immut view[char] label, immut view[ui8] pw, immut view[ui8] salt, ui32 iters, size_t dkLen, immut view[char] expected) {
-    require: iters >= 1, dkLen <= 64
+fn testPbkdf2(immut view[char] label, immut view[u8] pw, immut view[u8] salt, u32 iters, usize dkLen, immut view[char] expected) bool {
+    require iters >= 1, dkLen <= 64
     if pw.len > 4096 || salt.len > 128 {
         return false
     }
-    [64]ui8 dk = [64]ui8{}
+    [64]u8 dk = [64]u8{}
     vault.pbkdf2Sha256(pw, salt, iters, dk[0:dkLen])
     return check(label, dk[0:dkLen], expected)
 }
 
-void tagOf(immut view[ui8] key, immut view[ui8] msg, view[ui8] out) {
-    require: out.len >= 32
+fn tagOf(immut view[u8] key, immut view[u8] msg, view[u8] out) {
+    require out.len >= 32
     if key.len <= 4096 && msg.len <= 4096 {
         vault.hmacSha256(key, msg, out)
     }
 }
 
-int main() {
+fn main() i32 {
     _ = io.println("======================================================================")
     _ = io.println("  KARSIS VAULT  |  constant-time SHA-256 / HMAC / PBKDF2 / HKDF")
     _ = io.println("  pure .krs: zero heap, zero recursion, secrets proven non-interfering")
@@ -144,13 +144,13 @@ int main() {
 
     // ---- 1. SHA-256 (FIPS 180-4) -------------------------------------------
     section("[1] SHA-256 — NIST FIPS 180-4 vectors")
-    immut view[ui8] empty = view[ui8]("")
-    immut view[ui8] abc = view[ui8]("abc")
-    immut view[ui8] two = view[ui8]("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+    immut view[u8] empty = view[u8]("")
+    immut view[u8] abc = view[u8]("abc")
+    immut view[u8] two = view[u8]("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
     r1 := testSha("SHA-256(\"\")", empty, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
     r2 := testSha("SHA-256(\"abc\")", abc, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     r3 := testSha("SHA-256(448-bit NIST message)", two, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
-    [32]ui8 mil = [32]ui8{}
+    [32]u8 mil = [32]u8{}
     vault.sha256Repeated(0x61, 15625, mil[0:32]) // 15625 * 64 = 1,000,000 x 'a'
     r4 := check("SHA-256(1,000,000 x 'a')  [streamed]", mil[0:32], "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
     all = all && r1 && r2 && r3 && r4
@@ -168,63 +168,63 @@ int main() {
 
     // ---- 3. HMAC-SHA-256 (RFC 4231) ----------------------------------------
     section("[3] HMAC-SHA-256 — RFC 4231 vectors")
-    [20]ui8 key20 = [20]ui8{}
+    [20]u8 key20 = [20]u8{}
     for i := range 0..19 {
-        key20[size_t(i)] = 0x0b
+        key20[usize(i)] = 0x0b
     }
-    [20]ui8 keyAA20 = [20]ui8{}
+    [20]u8 keyAA20 = [20]u8{}
     for i := range 0..19 {
-        keyAA20[size_t(i)] = 0xaa
+        keyAA20[usize(i)] = 0xaa
     }
-    [50]ui8 dd50 = [50]ui8{}
+    [50]u8 dd50 = [50]u8{}
     for i := range 0..49 {
-        dd50[size_t(i)] = 0xdd
+        dd50[usize(i)] = 0xdd
     }
-    [25]ui8 key25 = [25]ui8{}
+    [25]u8 key25 = [25]u8{}
     for i := range 0..24 {
-        key25[size_t(i)] = ui8(i + 1)
+        key25[usize(i)] = u8(i + 1)
     }
-    [50]ui8 cd50 = [50]ui8{}
+    [50]u8 cd50 = [50]u8{}
     for i := range 0..49 {
-        cd50[size_t(i)] = 0xcd
+        cd50[usize(i)] = 0xcd
     }
-    [131]ui8 keyAA131 = [131]ui8{}
+    [131]u8 keyAA131 = [131]u8{}
     for i := range 0..130 {
-        keyAA131[size_t(i)] = 0xaa
+        keyAA131[usize(i)] = 0xaa
     }
-    h1 := testHmac("case 1: key = 0x0b x 20, \"Hi There\"", key20[0:20], view[ui8]("Hi There"),
+    h1 := testHmac("case 1: key = 0x0b x 20, \"Hi There\"", key20[0:20], view[u8]("Hi There"),
         "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7")
-    h2 := testHmac("case 2: key = \"Jefe\"", view[ui8]("Jefe"), view[ui8]("what do ya want for nothing?"),
+    h2 := testHmac("case 2: key = \"Jefe\"", view[u8]("Jefe"), view[u8]("what do ya want for nothing?"),
         "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
     h3 := testHmac("case 3: key = 0xaa x 20, data = 0xdd x 50", keyAA20[0:20], dd50[0:50],
         "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe")
     h4 := testHmac("case 4: key = 01..19, data = 0xcd x 50", key25[0:25], cd50[0:50],
         "82558a389a443c0ea4cc819899f2083a85f0faa3e578f8077a2e3ff46729665b")
-    h6 := testHmac("case 6: 131-byte key (hashed first)", keyAA131[0:131], view[ui8]("Test Using Larger Than Block-Size Key - Hash Key First"),
+    h6 := testHmac("case 6: 131-byte key (hashed first)", keyAA131[0:131], view[u8]("Test Using Larger Than Block-Size Key - Hash Key First"),
         "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54")
     h7 := testHmac("case 7: 131-byte key, 152-byte data", keyAA131[0:131],
-        view[ui8]("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm."),
+        view[u8]("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm."),
         "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2")
     all = all && h1 && h2 && h3 && h4 && h6 && h7
 
     // ---- 4. PBKDF2 -----------------------------------------------------------
     section("[4] PBKDF2-HMAC-SHA-256 — RFC 6070-style vectors (4096 iterations = 8192 HMACs)")
-    immut view[ui8] pw = view[ui8]("password")
-    immut view[ui8] salt = view[ui8]("salt")
+    immut view[u8] pw = view[u8]("password")
+    immut view[u8] salt = view[u8]("salt")
     k1 := testPbkdf2("c = 1,    dkLen = 32", pw, salt, 1, 32, "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b")
     k2 := testPbkdf2("c = 2,    dkLen = 32", pw, salt, 2, 32, "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43")
     k3 := testPbkdf2("c = 4096, dkLen = 32", pw, salt, 4096, 32, "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a")
     k4 := testPbkdf2("c = 4096, dkLen = 40 (spans two PRF blocks)",
-        view[ui8]("passwordPASSWORDpassword"), view[ui8]("saltSALTsaltSALTsaltSALTsaltSALTsalt"), 4096, 40,
+        view[u8]("passwordPASSWORDpassword"), view[u8]("saltSALTsaltSALTsaltSALTsaltSALTsalt"), 4096, 40,
         "348c89dbcbd32b2f32d814b8116e84cf2b17347ebc1800181c4e2a1fb8dd53e1c635518c7dac47e9")
-    [9]ui8 pwNul = [9]ui8{0x70, 0x61, 0x73, 0x73, 0x00, 0x77, 0x6f, 0x72, 0x64}
-    [5]ui8 saltNul = [5]ui8{0x73, 0x61, 0x00, 0x6c, 0x74}
+    [9]u8 pwNul = [9]u8{0x70, 0x61, 0x73, 0x73, 0x00, 0x77, 0x6f, 0x72, 0x64}
+    [5]u8 saltNul = [5]u8{0x73, 0x61, 0x00, 0x6c, 0x74}
     k5 := testPbkdf2("embedded NUL bytes in password and salt", pwNul[0:9], saltNul[0:5], 4096, 16, "89b69d0516f829893c696226650a8687")
-    [100]ui8 p100 = [100]ui8{}
-    [100]ui8 s100 = [100]ui8{}
+    [100]u8 p100 = [100]u8{}
+    [100]u8 s100 = [100]u8{}
     for i := range 0..99 {
-        p100[size_t(i)] = 0x70
-        s100[size_t(i)] = 0x73
+        p100[usize(i)] = 0x70
+        s100[usize(i)] = 0x73
     }
     k6 := testPbkdf2("100-byte password + salt, dkLen = 64", p100[0:100], s100[0:100], 3, 64,
         "ffb040e47aa346b314e219567af2e6a1dbc8a24f43d87a23377d2d63b6d00444defecc131e7be91acdeb1f7c9e26c760db78936825fec10178200b551fd24251")
@@ -232,23 +232,23 @@ int main() {
 
     // ---- 5. HKDF -------------------------------------------------------------
     section("[5] HKDF-SHA-256 — RFC 5869 test cases 1 and 3")
-    [22]ui8 ikm = [22]ui8{}
+    [22]u8 ikm = [22]u8{}
     for i := range 0..21 {
-        ikm[size_t(i)] = 0x0b
+        ikm[usize(i)] = 0x0b
     }
-    [13]ui8 hsalt = [13]ui8{}
+    [13]u8 hsalt = [13]u8{}
     for i := range 0..12 {
-        hsalt[size_t(i)] = ui8(i)
+        hsalt[usize(i)] = u8(i)
     }
-    [10]ui8 hinfo = [10]ui8{}
+    [10]u8 hinfo = [10]u8{}
     for i := range 0..9 {
-        hinfo[size_t(i)] = ui8(0xf0 + i)
+        hinfo[usize(i)] = u8(0xf0 + i)
     }
-    [42]ui8 okm1 = [42]ui8{}
+    [42]u8 okm1 = [42]u8{}
     vault.hkdfSha256(ikm[0:22], hsalt[0:13], hinfo[0:10], okm1[0:42])
     g1 := check("test case 1: OKM (42 bytes), salt + info", okm1[0:42],
         "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
-    [42]ui8 okm3 = [42]ui8{}
+    [42]u8 okm3 = [42]u8{}
     vault.hkdfSha256(ikm[0:22], hsalt[0:0], hinfo[0:0], okm3[0:42])
     g3 := check("test case 3: OKM (42 bytes), empty salt + empty info", okm3[0:42],
         "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8")
@@ -256,13 +256,13 @@ int main() {
 
     // ---- 6. Constant-time tag verification --------------------------------
     section("[6] Constant-time tag verification (ct.eq — no early exit, 1-bit declassify)")
-    [32]ui8 good = [32]ui8{}
-    tagOf(view[ui8]("Jefe"), view[ui8]("what do ya want for nothing?"), good[0:32])
-    [32]ui8 same = [32]ui8{}
-    tagOf(view[ui8]("Jefe"), view[ui8]("what do ya want for nothing?"), same[0:32])
-    [32]ui8 forged = [32]ui8{}
-    tagOf(view[ui8]("Jefe"), view[ui8]("what do ya want for nothing!"), forged[0:32])
-    [32]ui8 flipped = same
+    [32]u8 good = [32]u8{}
+    tagOf(view[u8]("Jefe"), view[u8]("what do ya want for nothing?"), good[0:32])
+    [32]u8 same = [32]u8{}
+    tagOf(view[u8]("Jefe"), view[u8]("what do ya want for nothing?"), same[0:32])
+    [32]u8 forged = [32]u8{}
+    tagOf(view[u8]("Jefe"), view[u8]("what do ya want for nothing!"), forged[0:32])
+    [32]u8 flipped = same
     flipped[31] = 0x00 // tamper with the very last byte
     if same[31] == 0 {
         flipped[31] = 0x01

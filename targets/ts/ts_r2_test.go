@@ -11,32 +11,32 @@ import (
 
 func TestR2BytesConvSliceAndCT(t *testing.T) {
 	src := `package main
-import slice
-import ct
+import std/binary
+import std/ct
 
-secret ui64 useCTBytes(secret ui32 v32, secret ui64 v64, view[secret ui8] buf4, view[secret ui8] buf8, immut view[secret ui8] in4, immut view[secret ui8] in8) {
-    require: buf4.len == 4 && buf8.len == 8 && in4.len == 4 && in8.len == 8
-    ct.toBytes[slice.Endian.LE, ui32](buf4, v32)
-    ct.toBytes[slice.Endian.BE, ui64](buf8, v64)
-    secret ui32 r32 = ct.fromBytes[ui32, slice.Endian.LE](in4)
-    secret ui64 r64 = ct.fromBytes[ui64, slice.Endian.BE](in8)
+fn useCTBytes(secret u32 v32, secret u64 v64, view[secret u8] buf4, view[secret u8] buf8, immut view[secret u8] in4, immut view[secret u8] in8) secret u64 {
+    require buf4.len == 4 && buf8.len == 8 && in4.len == 4 && in8.len == 8
+    ct.toBytes[binary.Endian.LE, u32](buf4, v32)
+    ct.toBytes[binary.Endian.BE, u64](buf8, v64)
+    secret u32 r32 = ct.fromBytes[u32, binary.Endian.LE](in4)
+    secret u64 r64 = ct.fromBytes[u64, binary.Endian.BE](in8)
     _ = r32
     return r64
 }
 
-int main() {
-    [4]ui8 b4 = [4]ui8{0, 0, 0, 0}
-    [8]ui8 b8 = [8]ui8{0, 0, 0, 0, 0, 0, 0, 0}
-    slice.toBytes[slice.Endian.LE, ui32](b4, ui32(0x12345678))
-    slice.toBytes[slice.Endian.BE, ui32](b4, ui32(0x12345678))
-    slice.toBytes[slice.Endian.LE, i64](b8, i64(42))
-    slice.toBytes[slice.Endian.BE, ui64](b8, ui64(99))
+fn main() i32 {
+    [4]u8 b4 = [4]u8{0, 0, 0, 0}
+    [8]u8 b8 = [8]u8{0, 0, 0, 0, 0, 0, 0, 0}
+    binary.toBytes[binary.Endian.LE, u32](b4, u32(0x12345678))
+    binary.toBytes[binary.Endian.BE, u32](b4, u32(0x12345678))
+    binary.toBytes[binary.Endian.LE, i64](b8, i64(42))
+    binary.toBytes[binary.Endian.BE, u64](b8, u64(99))
 
-    ui32 u32le = slice.fromBytes[ui32, slice.Endian.LE](b4)
-    ui32 u32be = slice.fromBytes[ui32, slice.Endian.BE](b4)
-    i32 s32le = slice.fromBytes[i32, slice.Endian.LE](b4)
-    i64 s64le = slice.fromBytes[i64, slice.Endian.LE](b8)
-    ui64 u64be = slice.fromBytes[ui64, slice.Endian.BE](b8)
+    u32 u32le = binary.fromBytes[u32, binary.Endian.LE](b4)
+    u32 u32be = binary.fromBytes[u32, binary.Endian.BE](b4)
+    i32 s32le = binary.fromBytes[i32, binary.Endian.LE](b4)
+    i64 s64le = binary.fromBytes[i64, binary.Endian.LE](b8)
+    u64 u64be = binary.fromBytes[u64, binary.Endian.BE](b8)
 
     _ = u32le; _ = u32be; _ = s32le; _ = s64le; _ = u64be
     return 0
@@ -63,22 +63,22 @@ int main() {
 func TestR2ExprsBoundsDeclassifyChainedAndSlices(t *testing.T) {
 	src := `package main
 
-secret ui32 hide(secret ui32 x) {
+fn hide(secret u32 x) secret u32 {
     return x
 }
 
-ui32 testDeclassify(secret ui32 s) {
-    secret ui32 s2 = hide(s)
+fn testDeclassify(secret u32 s) u32 {
+    secret u32 s2 = hide(s)
     return declassify(s2)
 }
 
-int main() {
+fn main() i32 {
     char ch = 'A'
     i8 lo8 = i8.min
     i8 hi8 = i8.max
     i32 hi32 = i32.max
     i64 lo64 = i64.min
-    ui64 hi64 = ui64.max
+    u64 hi64 = u64.max
     _ = ch; _ = lo8; _ = hi8; _ = hi32; _ = lo64; _ = hi64
 
     i32 x = 5
@@ -96,7 +96,7 @@ int main() {
     _ = p; _ = pb; _ = mb; _ = mix1; _ = mix2; _ = dv; _ = mul
 
     [4]i32 arr = [4]i32{1, 2, 3, 4}
-    size_t n = arr.len
+    usize n = arr.len
     i32 e0 = arr[0]
     immut view[i32] v1 = arr[1:3]
     immut view[i32] v2 = v1[0:1]
@@ -136,34 +136,34 @@ int main() {
 func TestR2ConversionsAndMasks(t *testing.T) {
 	src := `package main
 
-int main() {
+fn main() i32 {
     bool fl = true
     i32 i = 5
     i64 s64 = 10
-    ui64 u64 = 20
+    u64 u64v = 20
 
     i64 b2s = i64(fl)
-    ui64 i2u = ui64(i)
+    u64 i2u = u64(i)
     i64 i2s = i64(i)
-    ui64 s2u = ui64(s64)
-    i64 u2s = i64(u64)
+    u64 s2u = u64(s64)
+    i64 u2s = i64(u64v)
 
     bool s2b = bool(s64)
     bool i2b = bool(i)
-    double s2f = double(s64)
-    double b2f = double(fl)
-    double i2f = double(i)
+    f64 s2f = f64(s64)
+    f64 b2f = f64(fl)
+    f64 i2f = f64(i)
 
     i8 s2i8 = i8(s64)
-    ui8 s2u8 = ui8(s64)
+    u8 s2u8 = u8(s64)
     i16 s2i16 = i16(s64)
-    ui16 s2u16 = ui16(s64)
+    u16 s2u16 = u16(s64)
     i32 s2i32 = i32(s64)
-    ui32 s2u32 = ui32(s64)
+    u32 s2u32 = u32(s64)
 
     i32 b2i = i32(fl)
     i16 i2i16 = i16(i)
-    ui16 i2u16 = ui16(i)
+    u16 i2u16 = u16(i)
 
     i32? opt = i
     [3]i32 arr = [3]i32{1, 2, 3}
@@ -182,7 +182,7 @@ int main() {
 		"BigInt.asUintN(64, BigInt(i))",
 		"BigInt.asIntN(64, BigInt(i))",
 		"BigInt.asUintN(64, s64)",
-		"BigInt.asIntN(64, u64)",
+		"BigInt.asIntN(64, u64v)",
 		"((s64) !== 0n)",
 		"Boolean(i)",
 		"Number(s64)",
@@ -204,32 +204,32 @@ func TestR2StmtsAssignmentsTryWithAndControl(t *testing.T) {
 	src := `package main
 
 struct Box {
-    double val
+    f64 val
 }
 
-(i32, i32) pair() {
+fn pair() (i32, i32) {
     return {1, 2}
 }
 
-void bumpBox(Box* pb) {
+fn bumpBox(Box* pb) {
     pb.val += 1.0
     pb.val++
 }
 
-void bareVoid(i32 x) {
+fn bareVoid(i32 x) {
     if x == 0 {
         return
     }
 }
 
-(i32 res) bareNamed(i32 x) {
+fn bareNamed(i32 x) (i32 res) {
     res = x
     if x == 0 {
         return
     }
 }
 
-(i32 a, i32 b) bareMulti(i32 x) {
+fn bareMulti(i32 x) (i32 a, i32 b) {
     a = x
     b = x
     if x == 0 {
@@ -237,7 +237,7 @@ void bareVoid(i32 x) {
     }
 }
 
-int main() {
+fn main() i32 {
     const i32 c = 42
     _ = c
     c2 := 10
@@ -253,14 +253,14 @@ int main() {
 
     i32 x = 10
 
-    [3]double arr = [3]double{1.0, 2.0, 3.0}
+    [3]f64 arr = [3]f64{1.0, 2.0, 3.0}
     arr[0] += 1.0
     Box bx = Box{1.0}
     Box* pbx = &bx
     pbx.val += 2.0
     bumpBox(pbx)
 
-    double f = 1.0
+    f64 f = 1.0
     f += 2.0
     f++
     f--
@@ -271,7 +271,7 @@ int main() {
     bitset[64] bs64 = bitset[64](0)
     bs64[1] = flag
 
-    v := vec[double]{}
+    v := vec[f64]{}
     _ = v.push(1.0)
     v[0] += 2.0
     v[0]++
@@ -310,8 +310,8 @@ int main() {
 
 func TestR2TypesZeroExprConstValAndIO(t *testing.T) {
 	src := `package main
-import io
-import time
+import std/io
+import std/time
 
 enum Color {
     Red = 0
@@ -336,20 +336,20 @@ struct AllFields {
 
 const bool CT = true
 const bool CF = false
-const double CPI = 3.14
+const f64 CPI = 3.14
 
-(stream[ui8, 4] out) bytesGen() {
-    out <- [4]ui8{1, 2, 3, 4}
+fn bytesGen() (stream[u8, 4] out) {
+    out <- [4]u8{1, 2, 3, 4}
     out.close()
 }
 
-int main() {
+fn main() i32 {
     AllFields af = AllFields{}
     _ = af.b; _ = af.i; _ = af.bs; _ = af.c; _ = af.arr
     _ = af.opt; _ = af.sub; _ = af.inst; _ = af.dur; _ = af.sys
     _ = CT; _ = CF; _ = CPI
 
-    [4]ui8 buf = [4]ui8{1, 2, 3, 4}
+    [4]u8 buf = [4]u8{1, 2, 3, 4}
     _ = io.write(buf)
     _ = io.ewrite(buf)
     _ = io.readStream[4]()
@@ -381,18 +381,18 @@ int main() {
 func TestR2ServiceAndAsyncPropagation(t *testing.T) {
 	src := `package main
 
-(stream[i32, 4] out) gen() {
+fn gen() (stream[i32, 4] out) {
     out <- [4]i32{1, 0, 0, 0}
     out.close()
 }
 
-service void worker() {
+service fn worker() {
     for ch := range gen() {
         _ = ch[0]
     }
 }
 
-int main() {
+fn main() i32 {
     return 0
 }
 `

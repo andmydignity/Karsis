@@ -433,19 +433,29 @@ func (c *Checker) collectDecls(files []*syntax.File) {
 					alias = alias[idx+1:]
 				}
 			}
+			cmpPath := imp.Path
+			if strings.HasPrefix(imp.Path, "std/") {
+				cmpPath = strings.TrimPrefix(imp.Path, "std/")
+			}
 			if seenFileImports[alias] {
 				c.err(imp.Pos, "duplicate import alias %q in file", alias)
-			} else if prevPath, dup := c.imports[alias]; dup && prevPath != imp.Path {
+			} else if prevPath, dup := c.imports[alias]; dup && prevPath != cmpPath {
 				c.err(imp.Pos, "import alias %q collides with existing import of %q", alias, prevPath)
 			}
 			seenFileImports[alias] = true
-			c.imports[alias] = imp.Path
-			if mod := GetStdModule(imp.Path); mod != nil {
-				c.prog.UsedStd[imp.Path] = true
-				if c.prog.Opts.Metal && mod.HostedOnly {
-					c.err(imp.Pos, "hosted module <%s> is ill-formed in --metal mode", imp.Path)
+			if strings.HasPrefix(imp.Path, "std/") {
+				stdName := strings.TrimPrefix(imp.Path, "std/")
+				c.imports[alias] = stdName
+				if mod := GetStdModule(stdName); mod != nil {
+					c.prog.UsedStd[stdName] = true
+				} else {
+					c.err(imp.Pos, "unknown standard library module %q", imp.Path)
 				}
+			} else if mod := GetStdModule(imp.Path); mod != nil {
+				c.imports[alias] = imp.Path
+				c.err(imp.Pos, "standard library imports require the std/ prefix: use 'import std/%s'", imp.Path)
 			} else if dep, ok := c.prog.Opts.ImportedPkgs[imp.Path]; ok && dep != nil {
+				c.imports[alias] = imp.Path
 				// Mode isolation: .krs cannot import .krx
 				if !c.prog.Opts.IsKarex && dep.Opts.IsKarex {
 					c.err(imp.Pos, "standard-mode (.krs) package cannot import Karex-mode (.krx) package %q", imp.Path)

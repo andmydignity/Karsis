@@ -728,6 +728,7 @@ var builtinMutViewElem = map[string]*Type{
 	"net.UdpSocket.recvFrom": TUI8,
 	"fs.File.read":           TUI8,
 	"fs.File.readSecret":     TUI8,
+	"net.TcpConn.readSecret": TUI8,
 	"fs.Dir.next":            TChar,
 }
 

@@ -1,6 +1,6 @@
 package shader
 
-import math
+import std/math
 
 // ============================================================================
 // Pure-.krs Zero-Heap SDF Bytecode VM — Stack Execution Engine
@@ -8,267 +8,291 @@ import math
 // Every stack push/pop and instruction fetch is statically proved in-bounds.
 // ============================================================================
 
-private double smoothMin(double a, double b, double k) {
+fn smoothMin(f64 a, f64 b, f64 k) f64 {
     if k <= 0.0001 {
-        return math.fmin(a, b)
+        return math.min(a, b)
     }
-    double h = math.fclamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    f64 h = math.clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
     return b * (1.0 - h) + a * h - k * h * (1.0 - h)
 }
 
-private double sdfSphere(double px, double py, double pz, double r) {
+fn sdfSphere(f64 px, f64 py, f64 pz, f64 r) f64 {
     return math.sqrt(px * px + py * py + pz * pz) - r
 }
 
-private double sdfTorus(double px, double py, double pz, double majorR, double minorR) {
-    double qx = math.sqrt(px * px + pz * pz) - majorR
+fn sdfTorus(f64 px, f64 py, f64 pz, f64 majorR, f64 minorR) f64 {
+    f64 qx = math.sqrt(px * px + pz * pz) - majorR
     return math.sqrt(qx * qx + py * py) - minorR
 }
 
-private double sdfBox(double px, double py, double pz, double b) {
-    double qx = math.abs(px) - b
-    double qy = math.abs(py) - b
-    double qz = math.abs(pz) - b
-    double ox = math.fmax(qx, 0.0)
-    double oy = math.fmax(qy, 0.0)
-    double oz = math.fmax(qz, 0.0)
-    double outside = math.sqrt(ox * ox + oy * oy + oz * oz)
-    double inside = math.fmin(math.fmax(qx, math.fmax(qy, qz)), 0.0)
+fn sdfBox(f64 px, f64 py, f64 pz, f64 b) f64 {
+    f64 qx = math.abs(px) - b
+    f64 qy = math.abs(py) - b
+    f64 qz = math.abs(pz) - b
+    f64 ox = math.max(qx, 0.0)
+    f64 oy = math.max(qy, 0.0)
+    f64 oz = math.max(qz, 0.0)
+    f64 outside = math.sqrt(ox * ox + oy * oy + oz * oz)
+    f64 inside = math.min(math.max(qx, math.max(qy, qz)), 0.0)
     return outside + inside
 }
 
 // Evaluates a compiled SDF shader program at 3D point (x, y, z).
 // `ops` holds opcodes (0..63), `imm` holds immediate double constants (0..63).
 // Returns signed distance `d` and a `VmErr` status code.
-public (double dist, VmErr err) evalSdf(immut view[int] ops, immut view[double] imm, int progLen, double x, double y, double z) {
-    require: 0 <= progLen <= 64
-    [16]double stack = [16]double{}
-    int sp = 0
+pub fn evalSdf(immut view[i32] ops, immut view[f64] imm, i32 progLen, f64 x, f64 y, f64 z) (f64 dist, VmErr err) {
+    require 0 <= progLen <= 64
+    [16]f64 stack = [16]f64{}
+    i32 sp = 0
 
-    double px = x
-    double py = y
-    double pz = z
+    f64 px = x
+    f64 py = y
+    f64 pz = z
 
     for step := range 0..63 {
         if step < 0 || step >= progLen {
             return {100.0, VmErr.STEP_LIMIT}
         }
-        size_t pc = size_t(step)
+        usize pc = usize(step)
         if pc >= ops.len || pc >= imm.len {
             return {100.0, VmErr.BAD_OPCODE}
         }
-        int op = ops[pc]
-        double kVal = imm[pc]
+        i32 op = ops[pc]
+        f64 kVal = imm[pc]
 
         switch op {
-            case OP_HALT:
+            case OP_HALT {
                 if sp >= 1 && sp <= 16 {
-                    return {stack[size_t(sp - 1)], VmErr.OK}
+                    return {stack[usize(sp - 1)], VmErr.OK}
                 }
                 return {100.0, VmErr.STACK_UNDERFLOW}
+            }
 
-            case OP_PUSH_X:
+            case OP_PUSH_X {
                 if sp >= 0 && sp < 16 {
-                    stack[size_t(sp)] = px
+                    stack[usize(sp)] = px
                     sp = sp + 1
                 } else {
                     return {100.0, VmErr.STACK_OVERFLOW}
                 }
+            }
 
-            case OP_PUSH_Y:
+            case OP_PUSH_Y {
                 if sp >= 0 && sp < 16 {
-                    stack[size_t(sp)] = py
+                    stack[usize(sp)] = py
                     sp = sp + 1
                 } else {
                     return {100.0, VmErr.STACK_OVERFLOW}
                 }
+            }
 
-            case OP_PUSH_Z:
+            case OP_PUSH_Z {
                 if sp >= 0 && sp < 16 {
-                    stack[size_t(sp)] = pz
+                    stack[usize(sp)] = pz
                     sp = sp + 1
                 } else {
                     return {100.0, VmErr.STACK_OVERFLOW}
                 }
+            }
 
-            case OP_PUSH_K:
+            case OP_PUSH_K {
                 if sp >= 0 && sp < 16 {
-                    stack[size_t(sp)] = kVal
+                    stack[usize(sp)] = kVal
                     sp = sp + 1
                 } else {
                     return {100.0, VmErr.STACK_OVERFLOW}
                 }
+            }
 
-            case OP_ADD:
+            case OP_ADD {
                 if sp >= 2 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    double a = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = a + b
+                    f64 b = stack[usize(sp - 1)]
+                    f64 a = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = a + b
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_SUB:
+            case OP_SUB {
                 if sp >= 2 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    double a = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = a - b
+                    f64 b = stack[usize(sp - 1)]
+                    f64 a = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = a - b
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_MUL:
+            case OP_MUL {
                 if sp >= 2 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    double a = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = a * b
+                    f64 b = stack[usize(sp - 1)]
+                    f64 a = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = a * b
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_MIN:
+            case OP_MIN {
                 if sp >= 2 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    double a = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = math.fmin(a, b)
+                    f64 b = stack[usize(sp - 1)]
+                    f64 a = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = math.min(a, b)
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_MAX:
+            case OP_MAX {
                 if sp >= 2 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    double a = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = math.fmax(a, b)
+                    f64 b = stack[usize(sp - 1)]
+                    f64 a = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = math.max(a, b)
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_NEG:
+            case OP_NEG {
                 if sp >= 1 && sp <= 16 {
-                    stack[size_t(sp - 1)] = -stack[size_t(sp - 1)]
+                    stack[usize(sp - 1)] = -stack[usize(sp - 1)]
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_ABS:
+            case OP_ABS {
                 if sp >= 1 && sp <= 16 {
-                    stack[size_t(sp - 1)] = math.abs(stack[size_t(sp - 1)])
+                    stack[usize(sp - 1)] = math.abs(stack[usize(sp - 1)])
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_SPHERE:
+            case OP_SPHERE {
                 if sp >= 1 && sp <= 16 {
-                    double r = stack[size_t(sp - 1)]
-                    stack[size_t(sp - 1)] = sdfSphere(px, py, pz, r)
+                    f64 r = stack[usize(sp - 1)]
+                    stack[usize(sp - 1)] = sdfSphere(px, py, pz, r)
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_TORUS:
+            case OP_TORUS {
                 if sp >= 2 && sp <= 16 {
-                    double minorR = stack[size_t(sp - 1)]
-                    double majorR = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = sdfTorus(px, py, pz, majorR, minorR)
+                    f64 minorR = stack[usize(sp - 1)]
+                    f64 majorR = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = sdfTorus(px, py, pz, majorR, minorR)
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_BOX:
+            case OP_BOX {
                 if sp >= 1 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    stack[size_t(sp - 1)] = sdfBox(px, py, pz, b)
+                    f64 b = stack[usize(sp - 1)]
+                    stack[usize(sp - 1)] = sdfBox(px, py, pz, b)
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_SHIFT_X:
+            case OP_SHIFT_X {
                 if sp >= 1 && sp <= 16 {
-                    px = px - stack[size_t(sp - 1)]
+                    px = px - stack[usize(sp - 1)]
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_SHIFT_Y:
+            case OP_SHIFT_Y {
                 if sp >= 1 && sp <= 16 {
-                    py = py - stack[size_t(sp - 1)]
+                    py = py - stack[usize(sp - 1)]
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_SHIFT_Z:
+            case OP_SHIFT_Z {
                 if sp >= 1 && sp <= 16 {
-                    pz = pz - stack[size_t(sp - 1)]
+                    pz = pz - stack[usize(sp - 1)]
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_RESET_P:
+            case OP_RESET_P {
                 px = x
                 py = y
                 pz = z
+            }
 
-            case OP_SMOOTH_UNION:
+            case OP_SMOOTH_UNION {
                 if sp >= 3 && sp <= 16 {
-                    double k = stack[size_t(sp - 1)]
-                    double b = stack[size_t(sp - 2)]
-                    double a = stack[size_t(sp - 3)]
-                    stack[size_t(sp - 3)] = smoothMin(a, b, k)
+                    f64 k = stack[usize(sp - 1)]
+                    f64 b = stack[usize(sp - 2)]
+                    f64 a = stack[usize(sp - 3)]
+                    stack[usize(sp - 3)] = smoothMin(a, b, k)
                     sp = sp - 2
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_CARVE:
+            case OP_CARVE {
                 if sp >= 2 && sp <= 16 {
-                    double b = stack[size_t(sp - 1)]
-                    double a = stack[size_t(sp - 2)]
-                    stack[size_t(sp - 2)] = math.fmax(a, -b)
+                    f64 b = stack[usize(sp - 1)]
+                    f64 a = stack[usize(sp - 2)]
+                    stack[usize(sp - 2)] = math.max(a, -b)
                     sp = sp - 1
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_ROT_X:
+            case OP_ROT_X {
                 if sp >= 1 && sp <= 16 {
-                    double ang = stack[size_t(sp - 1)]
+                    f64 ang = stack[usize(sp - 1)]
                     sp = sp - 1
-                    double ca = math.cos(ang)
-                    double sa = math.sin(ang)
-                    double ny = py * ca - pz * sa
-                    double nz = py * sa + pz * ca
+                    f64 ca = math.cos(ang)
+                    f64 sa = math.sin(ang)
+                    f64 ny = py * ca - pz * sa
+                    f64 nz = py * sa + pz * ca
                     py = ny
                     pz = nz
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            case OP_ROT_Y:
+            case OP_ROT_Y {
                 if sp >= 1 && sp <= 16 {
-                    double ang = stack[size_t(sp - 1)]
+                    f64 ang = stack[usize(sp - 1)]
                     sp = sp - 1
-                    double ca = math.cos(ang)
-                    double sa = math.sin(ang)
-                    double nx = px * ca + pz * sa
-                    double nz = -px * sa + pz * ca
+                    f64 ca = math.cos(ang)
+                    f64 sa = math.sin(ang)
+                    f64 nx = px * ca + pz * sa
+                    f64 nz = -px * sa + pz * ca
                     px = nx
                     pz = nz
                 } else {
                     return {100.0, VmErr.STACK_UNDERFLOW}
                 }
+            }
 
-            default:
+            default {
                 return {100.0, VmErr.BAD_OPCODE}
+            }
         }
     }
     return {100.0, VmErr.STEP_LIMIT}
@@ -278,8 +302,8 @@ public (double dist, VmErr err) evalSdf(immut view[int] ops, immut view[double] 
 //   Torus(R=1.05, r=0.36) tilted in X & Y
 //   SMOOTH_UNION with an orbiting Sphere(r=0.48) at (0.95, 0.38, 0.25)
 //   CARVE with a cutout Sphere(r=0.32) at (-0.95, 0.15, 0.45)
-public int buildSculptureProgram(view[int] ops, view[double] imm) {
-    require: ops.len >= 36, imm.len >= 36
+pub fn buildSculptureProgram(view[i32] ops, view[f64] imm) i32 {
+    require ops.len >= 36, imm.len >= 36
     // Torus tilted nicely toward the camera
     ops[0] = OP_PUSH_K
     imm[0] = 0.72
@@ -365,8 +389,8 @@ public int buildSculptureProgram(view[int] ops, view[double] imm) {
 
 // Updates the X/Y rotation immediates inside the compiled shader bytecode
 // in place for all 3 CSG primitives (zero allocation, zero recompilation).
-public void setSculptureAngles(view[double] imm, double rotX, double rotY) {
-    require: imm.len >= 32
+pub fn setSculptureAngles(view[f64] imm, f64 rotX, f64 rotY) {
+    require imm.len >= 32
     imm[0] = rotX
     imm[2] = rotY
     imm[8] = rotX

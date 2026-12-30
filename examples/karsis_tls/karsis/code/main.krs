@@ -1,9 +1,9 @@
-import io
-import ct
-import conv
-import os
-import net
-import time
+import std/io
+import std/ct
+import std/conv
+import std/os
+import std/net
+import std/time
 import poly1305
 import aead
 import x25519
@@ -21,33 +21,33 @@ import kdf
 
 const [16]char HEX = [16]char{'0','1','2','3','4','5','6','7','8','9','a','b','c','d','e','f'}
 
-void printHex(immut view[ui8] b) {
+fn printHex(immut view[u8] b) {
     for i := range 0..63 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= b.len { break }
-        ui8 v = b[ii]
-        [2]char pair = [2]char{HEX[size_t(v / 16)], HEX[size_t(v % 16)]}
+        u8 v = b[ii]
+        [2]char pair = [2]char{HEX[usize(v / 16)], HEX[usize(v % 16)]}
         _ = io.print(pair[0:2])
     }
 }
 
-void printHex16(ui16 v) {
-    [2]ui8 b = [2]ui8{ui8(v / 256), ui8(v % 256)}
+fn printHex16(u16 v) {
+    [2]u8 b = [2]u8{u8(v / 256), u8(v % 256)}
     _ = io.print("0x")
     printHex(b[0:2])
 }
 
-bool bytesEq(immut view[ui8] a, immut view[ui8] b) {
+fn bytesEq(immut view[u8] a, immut view[u8] b) bool {
     if a.len != b.len { return false }
     for i := range 0..255 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= a.len || ii >= b.len { break }
         if a[ii] != b[ii] { return false }
     }
     return true
 }
 
-void printResult(immut view[char] name, bool ok) {
+fn printResult(immut view[char] name, bool ok) {
     if ok {
         _ = io.print("  [PASS] ")
     } else {
@@ -57,34 +57,34 @@ void printResult(immut view[char] name, bool ok) {
 }
 
 // 1. Official RFC 8439 Section 2.5.2 Poly1305 Test Vector
-bool testPoly1305Vector() {
-    [32]ui8 keyPub = [32]ui8{
+fn testPoly1305Vector() bool {
+    [32]u8 keyPub = [32]u8{
         0x85, 0xd6, 0xbe, 0x78, 0x57, 0x55, 0x6d, 0x33,
         0x7f, 0x44, 0x52, 0xfe, 0x42, 0xd5, 0x06, 0xa8,
         0x01, 0x03, 0x80, 0x8a, 0xfb, 0x0d, 0xb2, 0xfd,
         0x4a, 0xbf, 0xf6, 0xaf, 0x41, 0x49, 0xf5, 0x1b,
     }
-    immut view[ui8] msgPub = view[ui8]("Cryptographic Forum Research Group")
-    [16]ui8 expected = [16]ui8{
+    immut view[u8] msgPub = view[u8]("Cryptographic Forum Research Group")
+    [16]u8 expected = [16]u8{
         0xa8, 0x06, 0x1d, 0xc1, 0x30, 0x51, 0x36, 0xc6,
         0xc2, 0x2b, 0x8b, 0xaf, 0x0c, 0x01, 0x27, 0xa9,
     }
-    [32](secret ui8) key = [32](secret ui8){}
+    [32](secret u8) key = [32](secret u8){}
     for i := range 0..31 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         key[ii] = secret(keyPub[ii])
     }
-    [64](secret ui8) msg = [64](secret ui8){}
+    [64](secret u8) msg = [64](secret u8){}
     for i := range 0..63 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= msgPub.len { break }
         msg[ii] = secret(msgPub[ii])
     }
-    [16](secret ui8) secTag = [16](secret ui8){}
+    [16](secret u8) secTag = [16](secret u8){}
     if msgPub.len <= 64 {
         poly1305.mac(key[0:32], msg[0:msgPub.len], secTag[0:16])
     }
-    [16]ui8 got = [16]ui8{}
+    [16]u8 got = [16]u8{}
     ct.declassifySlice(got[0:16], secTag[0:16])
     ct.wipe(key[0:32])
     ct.wipe(secTag[0:16])
@@ -97,28 +97,28 @@ bool testPoly1305Vector() {
 }
 
 // 2. Official RFC 8439 Section 2.8.2 AEAD_CHACHA20_POLY1305 Vector
-bool testAeadVector() {
-    [32]ui8 key = [32]ui8{
+fn testAeadVector() bool {
+    [32]u8 key = [32]u8{
         0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87,
         0x88, 0x89, 0x8a, 0x8b, 0x8c, 0x8d, 0x8e, 0x8f,
         0x90, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97,
         0x98, 0x99, 0x9a, 0x9b, 0x9c, 0x9d, 0x9e, 0x9f,
     }
-    [12]ui8 nonce = [12]ui8{
+    [12]u8 nonce = [12]u8{
         0x07, 0x00, 0x00, 0x00,
         0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47,
     }
-    [12]ui8 aad = [12]ui8{
+    [12]u8 aad = [12]u8{
         0x50, 0x51, 0x52, 0x53, 0xc0, 0xc1, 0xc2, 0xc3,
         0xc4, 0xc5, 0xc6, 0xc7,
     }
-    immut view[ui8] pt = view[ui8]("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.")
-    [16]ui8 expectedTag = [16]ui8{
+    immut view[u8] pt = view[u8]("Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.")
+    [16]u8 expectedTag = [16]u8{
         0x1a, 0xe1, 0x0b, 0x59, 0x4f, 0x09, 0xe2, 0x6a,
         0x7e, 0x90, 0x2e, 0xcb, 0xd0, 0x60, 0x06, 0x91,
     }
-    [114]ui8 ctBuf = [114]ui8{}
-    [16]ui8 tag = [16]ui8{}
+    [114]u8 ctBuf = [114]u8{}
+    [16]u8 tag = [16]u8{}
     if pt.len != 114 { return false }
     aead.seal(key[0:32], nonce[0:12], aad[0:12], pt, ctBuf[0:114], tag[0:16])
     bool tagOk = bytesEq(tag[0:16], expectedTag[0:16])
@@ -128,66 +128,66 @@ bool testAeadVector() {
     }
 
     // Open & verify roundtrip
-    [114]ui8 outPt = [114]ui8{}
+    [114]u8 outPt = [114]u8{}
     bool openOk = aead.open(key[0:32], nonce[0:12], aad[0:12], ctBuf[0:114], tag[0:16], outPt[0:114])
     bool ptOk = openOk && bytesEq(outPt[0:114], pt)
     printResult("RFC 8439 AEAD Open roundtrip", ptOk)
 
     // Verify tamper rejection
     bitset[8] tb = bitset[8](ctBuf[0]) ^ bitset[8](1)
-    ctBuf[0] = ui8(tb)
+    ctBuf[0] = u8(tb)
     bool tamperRejected = !aead.open(key[0:32], nonce[0:12], aad[0:12], ctBuf[0:114], tag[0:16], outPt[0:114])
     printResult("RFC 8439 AEAD tamper rejection", tamperRejected)
     return tagOk && ptOk && tamperRejected
 }
 
 // 3. Official RFC 7748 Section 6.1 X25519 Test Vector
-bool testX25519Vector() {
-    [32]ui8 alicePrivP = [32]ui8{
+fn testX25519Vector() bool {
+    [32]u8 alicePrivP = [32]u8{
         0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d,
         0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45,
         0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a,
         0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a,
     }
-    [32]ui8 bobPrivP = [32]ui8{
+    [32]u8 bobPrivP = [32]u8{
         0x5d, 0xab, 0x08, 0x7e, 0x62, 0x4a, 0x8a, 0x4b,
         0x79, 0xe1, 0x7f, 0x8b, 0x83, 0x80, 0x0e, 0xe6,
         0x6f, 0x3b, 0xb1, 0x29, 0x26, 0x18, 0xb6, 0xfd,
         0x1c, 0x2f, 0x8b, 0x27, 0xff, 0x88, 0xe0, 0xeb,
     }
-    [32]ui8 expAlicePub = [32]ui8{
+    [32]u8 expAlicePub = [32]u8{
         0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54,
         0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a,
         0x0d, 0xbf, 0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4,
         0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a,
     }
-    [32]ui8 expShared = [32]ui8{
+    [32]u8 expShared = [32]u8{
         0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1,
         0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25,
         0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33,
         0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42,
     }
 
-    [32](secret ui8) aPriv = [32](secret ui8){}
-    [32](secret ui8) bPriv = [32](secret ui8){}
+    [32](secret u8) aPriv = [32](secret u8){}
+    [32](secret u8) bPriv = [32](secret u8){}
     for i := range 0..31 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         aPriv[ii] = secret(alicePrivP[ii])
         bPriv[ii] = secret(bobPrivP[ii])
     }
-    [32](secret ui8) aPub = [32](secret ui8){}
-    [32](secret ui8) bPub = [32](secret ui8){}
-    [32](secret ui8) aShared = [32](secret ui8){}
-    [32](secret ui8) bShared = [32](secret ui8){}
+    [32](secret u8) aPub = [32](secret u8){}
+    [32](secret u8) bPub = [32](secret u8){}
+    [32](secret u8) aShared = [32](secret u8){}
+    [32](secret u8) bShared = [32](secret u8){}
 
     x25519.publicKey(aPub[0:32], aPriv[0:32])
     x25519.publicKey(bPub[0:32], bPriv[0:32])
     x25519.scalarmult(aShared[0:32], aPriv[0:32], bPub[0:32])
     x25519.scalarmult(bShared[0:32], bPriv[0:32], aPub[0:32])
 
-    [32]ui8 aPubP = [32]ui8{}
-    [32]ui8 aSharedP = [32]ui8{}
-    [32]ui8 bSharedP = [32]ui8{}
+    [32]u8 aPubP = [32]u8{}
+    [32]u8 aSharedP = [32]u8{}
+    [32]u8 bSharedP = [32]u8{}
     ct.declassifySlice(aPubP[0:32], aPub[0:32])
     ct.declassifySlice(aSharedP[0:32], aShared[0:32])
     ct.declassifySlice(bSharedP[0:32], bShared[0:32])
@@ -209,18 +209,18 @@ bool testX25519Vector() {
 }
 
 // 4. TLS 1.3 Key Schedule + Encrypted Record Layer Roundtrip
-bool testTls13RecordLayer() {
-    [32](secret ui8) zeroKey = [32](secret ui8){}
-    [32](secret ui8) sharedSecret = [32](secret ui8){}
+fn testTls13RecordLayer() bool {
+    [32](secret u8) zeroKey = [32](secret u8){}
+    [32](secret u8) sharedSecret = [32](secret u8){}
     for i := range 0..31 {
-        size_t ii = size_t(i)
-        sharedSecret[ii] = secret(ui8(i + 1))
+        usize ii = usize(i)
+        sharedSecret[ii] = secret(u8(i + 1))
     }
-    [32](secret ui8) earlySecret = [32](secret ui8){}
-    [32](secret ui8) derivedSecret = [32](secret ui8){}
-    [32](secret ui8) hsSecret = [32](secret ui8){}
-    [32](secret ui8) emptyHash = [32](secret ui8){}
-    [1](secret ui8) emptyMsg = [1](secret ui8){}
+    [32](secret u8) earlySecret = [32](secret u8){}
+    [32](secret u8) derivedSecret = [32](secret u8){}
+    [32](secret u8) hsSecret = [32](secret u8){}
+    [32](secret u8) emptyHash = [32](secret u8){}
+    [1](secret u8) emptyMsg = [1](secret u8){}
     sha256.digest(emptyMsg[0:0], emptyHash[0:32])
 
     kdf.hkdfExtract(zeroKey[0:32], zeroKey[0:32], earlySecret[0:32])
@@ -232,14 +232,14 @@ bool testTls13RecordLayer() {
     tls13.deriveTrafficKeys(hsSecret[0:32], &tx)
     tls13.deriveTrafficKeys(hsSecret[0:32], &rx)
 
-    immut view[ui8] msg = view[ui8]("GET / HTTP/1.1\r\nHost: karsis.dev\r\n\r\n")
-    [256]ui8 rec = [256]ui8{}
+    immut view[u8] msg = view[u8]("GET / HTTP/1.1\r\nHost: karsis.dev\r\n\r\n")
+    [256]u8 rec = [256]u8{}
     recLen, sErr := tls13.sealRecord(&tx, tls13.CT_APPLICATION_DATA, msg, rec[0:256])
     if sErr != tls13.TlsErr.OK || recLen > 256 {
         printResult("RFC 8446 TLS 1.3 record seal", false)
         return false
     }
-    [256]ui8 ptOut = [256]ui8{}
+    [256]u8 ptOut = [256]u8{}
     ptLen, innerCt, oErr := tls13.openRecord(&rx, rec[0:recLen], ptOut[0:256])
     bool ok = oErr == tls13.TlsErr.OK &&
               innerCt == tls13.CT_APPLICATION_DATA &&
@@ -252,11 +252,11 @@ bool testTls13RecordLayer() {
 }
 
 // 5. LIVE Full End-to-End Encrypted TLS 1.3 HTTPS GET (example.com:443)!
-bool testLiveHttpsGet() {
+fn testLiveHttpsGet() bool {
     net.IpAddr ip = net.ipv4(104, 18, 27, 120)
     net.SocketAddr dst = net.SocketAddr{ip, 443}
     connOpt, cErr := net.tcpConnect(dst, time.from[time.MS](5000))
-    if cErr != io.Err.OK || connOpt == NIL {
+    if cErr != io.Err.OK || connOpt == nil {
         printResult("Live HTTPS connect example.com:443", false)
         return false
     }
@@ -264,13 +264,13 @@ bool testLiveHttpsGet() {
     defer _ = conn.close()
     _ = conn.setTimeout(time.from[time.MS](5000))
 
-    [32]ui8 clientRandom = [32]ui8{}
-    [32]ui8 clientPrivPub = [32]ui8{}
+    [32]u8 clientRandom = [32]u8{}
+    [32]u8 clientPrivPub = [32]u8{}
     _ = os.randomBytes(clientRandom[0:32])
     _ = os.randomBytes(clientPrivPub[0:32])
-    [32](secret ui8) cPriv = [32](secret ui8){}
+    [32](secret u8) cPriv = [32](secret u8){}
     for i := range 0..31 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         cPriv[ii] = secret(clientPrivPub[ii])
     }
 
@@ -283,7 +283,7 @@ bool testLiveHttpsGet() {
     if sum.certParsed {
         _ = io.print("         cert_bytes=")
         [24]char nb = [24]char{}
-        nn, ne := conv.fmt(ui64(sum.certBytes), nb[0:24])
+        nn, ne := conv.fmt(u64(sum.certBytes), nb[0:24])
         if ne == conv.Err.OK { _ = io.print(nb[0:nn]) }
         _ = io.print(" sig_alg=")
         if sum.certIsEd25519 {
@@ -299,7 +299,7 @@ bool testLiveHttpsGet() {
     printResult("Live HTTPS GET https://example.com/ decrypted", sum.ok)
     if sum.ok && sum.httpBytes <= 8192 {
         _ = io.println("         --- Decrypted HTTP/1.1 Response ---")
-        size_t show = sum.httpBytes
+        usize show = sum.httpBytes
         if show > 320 { show = 320 }
         _ = io.println(body[0:show])
         _ = io.println("         -----------------------------------")
@@ -307,7 +307,7 @@ bool testLiveHttpsGet() {
     return sum.serverFinishedOk && sum.certParsed && sum.ok
 }
 
-int main() {
+fn main() i32 {
     _ = io.println("============================================================================")
     _ = io.println("  KARSIS TLS 1.3  |  Pure-Karsis Zero-Heap Constant-Time Crypto + Handshake")
     _ = io.println("  Suite: TLS_CHACHA20_POLY1305_SHA256 (0x1303)  |  KX: X25519 (0x001D)")

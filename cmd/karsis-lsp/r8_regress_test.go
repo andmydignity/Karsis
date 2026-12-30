@@ -16,9 +16,9 @@ func TestR8CheckAndPublishDetectsUnsavedSiblingBuffer(t *testing.T) {
 	}
 	mainPath := filepath.Join(dir, "main.krs")
 	helperPath := filepath.Join(dir, "helper.krs")
-	mainSrc := "package main\nint main() {\n    return helper()\n}\n"
-	helperDisk := "package main\nint helper() {\n    return 1\n}\n"
-	helperUnsavedBroken := "package main\nint other() {\n    return 1\n}\n"
+	mainSrc := "package main\nfn main() i32 {\n    return helper()\n}\n"
+	helperDisk := "package main\nfn helper() i32 {\n    return 1\n}\n"
+	helperUnsavedBroken := "package main\nfn other() i32 {\n    return 1\n}\n"
 
 	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
 		t.Fatal(err)
@@ -62,15 +62,15 @@ func TestR8CheckInMemoryPrescansSiblingTypes(t *testing.T) {
 	mainPath := filepath.Join(dir, "main.krs")
 	typesPath := filepath.Join(dir, "types.krs")
 	mainSrc := `package main
-int main() {
+fn main() i32 {
     Pair p = Pair{1, 2}
     return p.a
 }
 `
 	typesSrc := `package main
 struct Pair {
-    int a
-    int b
+    i32 a
+    i32 b
 }
 `
 	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
@@ -91,8 +91,8 @@ func TestR8CheckInMemoryRejectsMixedKrsAndKrx(t *testing.T) {
 	dir := t.TempDir()
 	mainPath := filepath.Join(dir, "main.krs")
 	sibPath := filepath.Join(dir, "extra.krx")
-	mainSrc := "package main\nint main() { return 0 }\n"
-	sibSrc := "package main\nint foo() { return 1 }\n"
+	mainSrc := "package main\nfn main() i32 { return 0 }\n"
+	sibSrc := "package main\nfn foo() i32 { return 1 }\n"
 	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +121,10 @@ func TestR8CheckInMemoryCategorizesVRA(t *testing.T) {
 	dir := t.TempDir()
 	mainPath := filepath.Join(dir, "main.krs")
 	src := `package main
-int f(int x) {
+fn f(i32 x) i32 {
     return 1 / x
 }
-int main() {
+fn main() i32 {
     return f(0)
 }
 `

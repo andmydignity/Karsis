@@ -1,15 +1,15 @@
 package tls13
 
-import ct
+import std/ct
 import sha256
 import hmac
 import kdf
 import aead
 import x25519
 import x509
-import net
-import io
-import conv
+import std/net
+import std/io
+import std/conv
 
 // ============================================================================
 // RFC 8446 TLS 1.3 Full Encrypted Handshake & Application Data Client
@@ -18,48 +18,48 @@ import conv
 // encrypted HTTP/1.1 GET requests!
 // ============================================================================
 
-public struct TranscriptMeta {
-    public:
-    size_t bufLen
-    ui64 total
+pub struct TranscriptMeta {
+    pub usize bufLen
+    pub u64 total
 }
 
-public void transcriptUpdate(
-    view[secret ui32] h,
-    view[secret ui8] buf,
+pub fn transcriptUpdate(
+    view[secret u32] h,
+    view[secret u8] buf,
     TranscriptMeta* meta,
-    immut view[ui8] data,
+    immut view[u8] data,
 ) {
-    require: { h.len == 8, buf.len == 64 }
-    size_t pos = 0
+    require { h.len == 8, buf.len == 64 }
+    usize pos = 0
     for step := range 0..20000 {
         _ = step
         if pos >= data.len { break }
-        size_t bl = meta.bufLen
+        usize bl = meta.bufLen
         if bl >= 64 {
             _ = sha256.absorb(h, buf)
             meta.bufLen = 0
             bl = 0
         }
-        size_t room = 64 - bl
-        size_t rem = data.len - pos
-        size_t take = room
+        usize room = 64 - bl
+        usize rem = data.len - pos
+        usize take = room
         if rem < take { take = rem }
         if take == 0 || take > 64 { break }
+        usize si = pos
         for i := range 0..63 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii >= take { break }
-            size_t di = bl + ii
-            size_t si = pos + ii
+            usize di = bl + ii
             if di < 64 && si < data.len {
                 buf[di] = secret(data[si])
+                si = si + 1
             }
         }
         meta.bufLen = bl + take
-        pos = pos + take
-        ui64 tot = meta.total
+        pos = si
+        u64 tot = meta.total
         if tot < 1000000000 {
-            meta.total = tot + ui64(take)
+            meta.total = tot + u64(take)
         }
         if meta.bufLen == 64 {
             _ = sha256.absorb(h, buf)
@@ -68,62 +68,62 @@ public void transcriptUpdate(
     }
 }
 
-public void transcriptDigest(
-    immut view[secret ui32] h,
-    immut view[secret ui8] buf,
+pub fn transcriptDigest(
+    immut view[secret u32] h,
+    immut view[secret u8] buf,
     immut TranscriptMeta* meta,
-    view[secret ui8] out,
+    view[secret u8] out,
 ) {
-    require: { h.len == 8, buf.len == 64, out.len == 32 }
-    [8](secret ui32) hCopy = [8](secret ui32){}
-    [64](secret ui8) bCopy = [64](secret ui8){}
+    require { h.len == 8, buf.len == 64, out.len == 32 }
+    [8](secret u32) hCopy = [8](secret u32){}
+    [64](secret u8) bCopy = [64](secret u8){}
     for i := range 0..7 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         hCopy[ii] = h[ii]
     }
-    size_t bl = meta.bufLen
+    usize bl = meta.bufLen
     if bl > 64 { bl = 64 }
     for i := range 0..63 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= bl { break }
         bCopy[ii] = buf[ii]
     }
-    ui64 tot = meta.total
+    u64 tot = meta.total
     if tot > 1000000000 { tot = 1000000000 }
     sha256.finish(hCopy[0:8], bCopy[0:bl], 0, tot, out)
     ct.wipe(bCopy[0:64])
 }
 
-public void computeFinished(
-    immut view[secret ui8] trafficSecret,
-    immut view[secret ui8] trHash,
-    view[secret ui8] out,
+pub fn computeFinished(
+    immut view[secret u8] trafficSecret,
+    immut view[secret u8] trHash,
+    view[secret u8] out,
 ) {
-    require: {
+    require {
         trafficSecret.len == 32
         trHash.len == 32
         out.len == 32
     }
-    [1](secret ui8) emptyCtx = [1](secret ui8){}
-    [32](secret ui8) finKey = [32](secret ui8){}
+    [1](secret u8) emptyCtx = [1](secret u8){}
+    [32](secret u8) finKey = [32](secret u8){}
     hkdfExpandLabel(trafficSecret, "finished", emptyCtx[0:0], finKey[0:32])
     hmac.mac(finKey[0:32], trHash, out)
     ct.wipe(finKey[0:32])
 }
 
-bool readExact(net.TcpConn* conn, view[ui8] dst, size_t want) {
+fn readExact(net.TcpConn* conn, view[u8] dst, usize want) bool {
     if want > dst.len || dst.len > 32768 {
         return false
     }
-    size_t got = 0
+    usize got = 0
     for step := range 0..1023 {
         _ = step
         if got >= want || got >= dst.len || got >= 32768 {
             break
         }
-        size_t rem = want - got
+        usize rem = want - got
         if rem > 32768 { break }
-        size_t end = got + rem
+        usize end = got + rem
         if got > end || end > dst.len {
             return false
         }
@@ -140,15 +140,15 @@ bool readExact(net.TcpConn* conn, view[ui8] dst, size_t want) {
     return got == want
 }
 
-public (size_t totalLen, ui8 recType, TlsErr err) readTlsRecord(net.TcpConn* conn, view[ui8] dst) {
+pub fn readTlsRecord(net.TcpConn* conn, view[u8] dst) (usize totalLen, u8 recType, TlsErr err) {
     if dst.len < 5 {
         return {0, 0, TlsErr.BUF_TOO_SMALL}
     }
     if !readExact(conn, dst[0:5], 5) {
         return {0, 0, TlsErr.NET_ERR}
     }
-    ui8 rt = dst[0]
-    size_t bodyLen = size_t(readBe16(dst[0:5], 3))
+    u8 rt = dst[0]
+    usize bodyLen = usize(readBe16(dst[0:5], 3))
     if bodyLen > 17000 || dst.len < 5 + bodyLen {
         return {0, rt, TlsErr.BAD_RECORD}
     }
@@ -160,30 +160,30 @@ public (size_t totalLen, ui8 recType, TlsErr err) readTlsRecord(net.TcpConn* con
     return {5 + bodyLen, rt, TlsErr.OK}
 }
 
-public (size_t ptLen, ui8 contentType, TlsErr err) openRecordLarge(
+pub fn openRecordLarge(
     TrafficKeys* tk,
-    immut view[ui8] record,
-    view[ui8] ptOut,
-) {
+    immut view[u8] record,
+    view[u8] ptOut,
+) (usize ptLen, u8 contentType, TlsErr err) {
     if record.len < 22 || record[0] != CT_APPLICATION_DATA {
         return {0, 0, TlsErr.BAD_RECORD}
     }
-    size_t bodyLen = size_t(readBe16(record, 3))
+    usize bodyLen = usize(readBe16(record, 3))
     if bodyLen < 17 || bodyLen > 16900 || record.len < 5 + bodyLen {
         return {0, 0, TlsErr.BAD_RECORD}
     }
-    size_t innerLen = bodyLen - 16
+    usize innerLen = bodyLen - 16
     if innerLen > ptOut.len {
         return {0, 0, TlsErr.BUF_TOO_SMALL}
     }
-    [12]ui8 nonce = [12]ui8{}
+    [12]u8 nonce = [12]u8{}
     buildNonce(tk.iv[0:12], tk.seq, nonce[0:12])
-    size_t ctEnd = 5 + innerLen
-    [16]ui8 tagCopy = [16]ui8{}
+    usize ctEnd = 5 + innerLen
+    [16]u8 tagCopy = [16]u8{}
     for i := range 0..15 {
-        size_t ti = ctEnd + size_t(i)
+        usize ti = ctEnd + usize(i)
         if ti < record.len {
-            tagCopy[size_t(i)] = record[ti]
+            tagCopy[usize(i)] = record[ti]
         }
     }
     bool ok = false
@@ -200,10 +200,10 @@ public (size_t ptLen, ui8 contentType, TlsErr err) openRecordLarge(
     if !ok {
         return {0, 0, TlsErr.AUTH_FAILED}
     }
-    ui64 sq = tk.seq
+    u64 sq = tk.seq
     if sq < 1000000000000 { tk.seq = sq + 1 }
 
-    size_t end = innerLen
+    usize end = innerLen
     for i := range 0..16900 {
         _ = i
         if end == 0 { return {0, 0, TlsErr.BAD_RECORD} }
@@ -215,32 +215,31 @@ public (size_t ptLen, ui8 contentType, TlsErr err) openRecordLarge(
     if end >= ptOut.len {
         return {0, 0, TlsErr.BUF_TOO_SMALL}
     }
-    ui8 innerCt = ptOut[end]
+    u8 innerCt = ptOut[end]
     return {end, innerCt, TlsErr.OK}
 }
 
-public struct HandshakeSummary {
-    public:
-    bool serverFinishedOk
-    bool certParsed
-    bool certIsEd25519
-    bool certIsEcdsaP256
-    bool certIsRsa
-    size_t certBytes
-    ui16 cipherSuite
-    size_t httpBytes
-    bool ok
+pub struct HandshakeSummary {
+    pub bool serverFinishedOk
+    pub bool certParsed
+    pub bool certIsEd25519
+    pub bool certIsEcdsaP256
+    pub bool certIsRsa
+    pub usize certBytes
+    pub u16 cipherSuite
+    pub usize httpBytes
+    pub bool ok
 }
 
-public HandshakeSummary httpsGet(
+pub fn httpsGet(
     net.TcpConn* conn,
     immut view[char] host,
     immut view[char] path,
-    immut view[ui8] clientRandom,
-    immut view[secret ui8] clientPriv,
+    immut view[u8] clientRandom,
+    immut view[secret u8] clientPriv,
     view[char] bodyOut,
-) {
-    require: {
+) HandshakeSummary {
+    require {
         host.len <= 128
         path.len <= 256
         clientRandom.len == 32
@@ -248,18 +247,18 @@ public HandshakeSummary httpsGet(
     }
     HandshakeSummary sum = HandshakeSummary{}
 
-    [32](secret ui8) cPubSec = [32](secret ui8){}
+    [32](secret u8) cPubSec = [32](secret u8){}
     x25519.publicKey(cPubSec[0:32], clientPriv)
-    [32]ui8 cPub = [32]ui8{}
+    [32]u8 cPub = [32]u8{}
     ct.declassifySlice(cPub[0:32], cPubSec[0:32])
 
     // Local secret transcript state (never inside a struct — Clause 7.5!)
-    [8](secret ui32) trH = [8](secret ui32){}
-    [64](secret ui8) trBuf = [64](secret ui8){}
+    [8](secret u32) trH = [8](secret u32){}
+    [64](secret u8) trBuf = [64](secret u8){}
     TranscriptMeta trMeta = TranscriptMeta{0, 0}
     sha256.init(trH[0:8])
 
-    [512]ui8 chBuf = [512]ui8{}
+    [512]u8 chBuf = [512]u8{}
     chLen, chErr := buildClientHello(chBuf[0:512], host, clientRandom, cPub[0:32])
     if chErr != TlsErr.OK || chLen < 5 || chLen > 512 {
         return sum
@@ -270,9 +269,9 @@ public HandshakeSummary httpsGet(
     }
     transcriptUpdate(trH[0:8], trBuf[0:64], &trMeta, chBuf[5:chLen])
 
-    [17408]ui8 recBuf = [17408]ui8{}
-    size_t shLen = 0
-    ui8 shType = 0
+    [17408]u8 recBuf = [17408]u8{}
+    usize shLen = 0
+    u8 shType = 0
     TlsErr rErr = TlsErr.NET_ERR
     for step := range 0..3 {
         _ = step
@@ -296,26 +295,26 @@ public HandshakeSummary httpsGet(
     sum.cipherSuite = sh.cipherSuite
     transcriptUpdate(trH[0:8], trBuf[0:64], &trMeta, recBuf[5:shLen])
 
-    [32](secret ui8) srvPubSec = [32](secret ui8){}
+    [32](secret u8) srvPubSec = [32](secret u8){}
     for i := range 0..31 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         srvPubSec[ii] = secret(sh.serverPubKey[ii])
     }
-    [32](secret ui8) shared = [32](secret ui8){}
+    [32](secret u8) shared = [32](secret u8){}
     x25519.scalarmult(shared[0:32], clientPriv, srvPubSec[0:32])
     ct.wipe(srvPubSec[0:32])
 
-    [32](secret ui8) zeroKey = [32](secret ui8){}
-    [32](secret ui8) emptyHash = [32](secret ui8){}
-    [1](secret ui8) emptyMsg = [1](secret ui8){}
+    [32](secret u8) zeroKey = [32](secret u8){}
+    [32](secret u8) emptyHash = [32](secret u8){}
+    [1](secret u8) emptyMsg = [1](secret u8){}
     sha256.digest(emptyMsg[0:0], emptyHash[0:32])
 
-    [32](secret ui8) earlySecret = [32](secret ui8){}
-    [32](secret ui8) derived1 = [32](secret ui8){}
-    [32](secret ui8) hsSecret = [32](secret ui8){}
-    [32](secret ui8) chShHash = [32](secret ui8){}
-    [32](secret ui8) cHsTraffic = [32](secret ui8){}
-    [32](secret ui8) sHsTraffic = [32](secret ui8){}
+    [32](secret u8) earlySecret = [32](secret u8){}
+    [32](secret u8) derived1 = [32](secret u8){}
+    [32](secret u8) hsSecret = [32](secret u8){}
+    [32](secret u8) chShHash = [32](secret u8){}
+    [32](secret u8) cHsTraffic = [32](secret u8){}
+    [32](secret u8) sHsTraffic = [32](secret u8){}
 
     kdf.hkdfExtract(zeroKey[0:32], zeroKey[0:32], earlySecret[0:32])
     deriveSecret(earlySecret[0:32], "derived", emptyHash[0:32], derived1[0:32])
@@ -329,9 +328,9 @@ public HandshakeSummary httpsGet(
     deriveTrafficKeys(cHsTraffic[0:32], &cHsKeys)
     deriveTrafficKeys(sHsTraffic[0:32], &sHsKeys)
 
-    [17408]ui8 ptBuf = [17408]ui8{}
-    [17408]ui8 hsAccum = [17408]ui8{}
-    size_t accLen = 0
+    [17408]u8 ptBuf = [17408]u8{}
+    [17408]u8 hsAccum = [17408]u8{}
+    usize accLen = 0
     bool gotServerFin = false
 
     for recStep := range 0..15 {
@@ -356,33 +355,33 @@ public HandshakeSummary httpsGet(
         if innerCt != CT_HANDSHAKE { continue }
 
         for i := range 0..16999 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii >= ptLen || accLen >= 17408 { break }
             hsAccum[accLen] = ptBuf[ii]
             accLen = accLen + 1
         }
 
-        size_t mPos = 0
+        usize mPos = 0
         for msgStep := range 0..15 {
             _ = msgStep
             if mPos > 17404 || accLen > 17408 || mPos > accLen || accLen - mPos < 4 { break }
-            ui8 hsType = hsAccum[mPos]
-            size_t hsLen = size_t(ui32(hsAccum[mPos + 1]) * 65536 + ui32(hsAccum[mPos + 2]) * 256 + ui32(hsAccum[mPos + 3]))
-            size_t totalMsg = 4 + hsLen
+            u8 hsType = hsAccum[mPos]
+            usize hsLen = usize(u32(hsAccum[mPos + 1]) * 65536 + u32(hsAccum[mPos + 2]) * 256 + u32(hsAccum[mPos + 3]))
+            usize totalMsg = 4 + hsLen
             if totalMsg > accLen - mPos { break }
-            size_t msgEnd = mPos + totalMsg
+            usize msgEnd = mPos + totalMsg
             if msgEnd > 17408 || mPos > msgEnd { break }
 
             if hsType == 11 && hsLen >= 7 { // Certificate
-                size_t cStart = mPos + 4
+                usize cStart = mPos + 4
                 if cStart < 17408 {
-                    size_t ctxLen = size_t(hsAccum[cStart])
-                    size_t listOff = cStart + 1 + ctxLen
+                    usize ctxLen = usize(hsAccum[cStart])
+                    usize listOff = cStart + 1 + ctxLen
                     if listOff <= 17402 && listOff + 6 <= msgEnd {
-                        size_t certLen = size_t(ui32(hsAccum[listOff + 3]) * 65536 + ui32(hsAccum[listOff + 4]) * 256 + ui32(hsAccum[listOff + 5]))
-                        size_t certOff = listOff + 6
+                        usize certLen = usize(u32(hsAccum[listOff + 3]) * 65536 + u32(hsAccum[listOff + 4]) * 256 + u32(hsAccum[listOff + 5]))
+                        usize certOff = listOff + 6
                         if certLen > 0 && certLen <= 17408 && certOff <= msgEnd && certLen <= msgEnd - certOff {
-                            size_t certEnd = certOff + certLen
+                            usize certEnd = certOff + certLen
                             if certOff <= certEnd && certEnd <= 17408 {
                                 sum.certBytes = certLen
                                 ci, ce := x509.parseLeafCert(hsAccum[certOff:certEnd])
@@ -399,15 +398,15 @@ public HandshakeSummary httpsGet(
             }
 
             if hsType == 20 && hsLen == 32 { // Server Finished
-                [32](secret ui8) preFinHash = [32](secret ui8){}
-                [32](secret ui8) expectedFin = [32](secret ui8){}
-                [32](secret ui8) gotFin = [32](secret ui8){}
+                [32](secret u8) preFinHash = [32](secret u8){}
+                [32](secret u8) expectedFin = [32](secret u8){}
+                [32](secret u8) gotFin = [32](secret u8){}
                 transcriptDigest(trH[0:8], trBuf[0:64], &trMeta, preFinHash[0:32])
                 computeFinished(sHsTraffic[0:32], preFinHash[0:32], expectedFin[0:32])
                 for i := range 0..31 {
-                    size_t si = mPos + 4 + size_t(i)
+                    usize si = mPos + 4 + usize(i)
                     if si < 17408 {
-                        gotFin[size_t(i)] = secret(hsAccum[si])
+                        gotFin[usize(i)] = secret(hsAccum[si])
                     }
                 }
                 sum.serverFinishedOk = declassify(ct.eq(expectedFin[0:32], gotFin[0:32]))
@@ -424,11 +423,11 @@ public HandshakeSummary httpsGet(
         }
 
         if mPos <= accLen && accLen <= 17408 {
-            size_t leftover = accLen - mPos
+            usize leftover = accLen - mPos
             for i := range 0..16999 {
-                size_t ii = size_t(i)
+                usize ii = usize(i)
                 if ii >= leftover || mPos + ii >= 17408 || ii >= 17408 { break }
-                size_t sIdx = mPos + ii
+                usize sIdx = mPos + ii
                 if sIdx < 17408 {
                     hsAccum[ii] = hsAccum[sIdx]
                 }
@@ -450,11 +449,11 @@ public HandshakeSummary httpsGet(
         return sum
     }
 
-    [32](secret ui8) sFinHash = [32](secret ui8){}
-    [32](secret ui8) derived2 = [32](secret ui8){}
-    [32](secret ui8) masterSecret = [32](secret ui8){}
-    [32](secret ui8) cApTraffic = [32](secret ui8){}
-    [32](secret ui8) sApTraffic = [32](secret ui8){}
+    [32](secret u8) sFinHash = [32](secret u8){}
+    [32](secret u8) derived2 = [32](secret u8){}
+    [32](secret u8) masterSecret = [32](secret u8){}
+    [32](secret u8) cApTraffic = [32](secret u8){}
+    [32](secret u8) sApTraffic = [32](secret u8){}
 
     transcriptDigest(trH[0:8], trBuf[0:64], &trMeta, sFinHash[0:32])
     deriveSecret(hsSecret[0:32], "derived", emptyHash[0:32], derived2[0:32])
@@ -467,9 +466,9 @@ public HandshakeSummary httpsGet(
     deriveTrafficKeys(cApTraffic[0:32], &cApKeys)
     deriveTrafficKeys(sApTraffic[0:32], &sApKeys)
 
-    [32](secret ui8) cFinSec = [32](secret ui8){}
+    [32](secret u8) cFinSec = [32](secret u8){}
     computeFinished(cHsTraffic[0:32], sFinHash[0:32], cFinSec[0:32])
-    [36]ui8 cFinMsg = [36]ui8{}
+    [36]u8 cFinMsg = [36]u8{}
     cFinMsg[0] = 20
     cFinMsg[1] = 0
     cFinMsg[2] = 0
@@ -477,42 +476,42 @@ public HandshakeSummary httpsGet(
     ct.declassifySlice(cFinMsg[4:36], cFinSec[0:32])
     ct.wipe(cFinSec[0:32])
 
-    [128]ui8 finRec = [128]ui8{}
+    [128]u8 finRec = [128]u8{}
     fLen, fe := sealRecord(&cHsKeys, CT_HANDSHAKE, cFinMsg[0:36], finRec[0:128])
     if fe != TlsErr.OK || fLen > 128 { return sum }
     _, _ = conn.write(finRec[0:fLen])
 
-    [512]ui8 httpReq = [512]ui8{}
-    size_t rp = 0
+    [512]u8 httpReq = [512]u8{}
+    usize rp = 0
     immut view[char] p1 = "GET "
-    for i := range 0..3 { if rp < 512 { httpReq[rp] = ui8(p1[size_t(i)]); rp = rp + 1 } }
+    for i := range 0..3 { if rp < 512 { httpReq[rp] = u8(p1[usize(i)]); rp = rp + 1 } }
     for i := range 0..255 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= path.len || rp >= 512 { break }
-        httpReq[rp] = ui8(path[ii]); rp = rp + 1
+        httpReq[rp] = u8(path[ii]); rp = rp + 1
     }
     immut view[char] p2 = " HTTP/1.1\r\nHost: "
-    for i := range 0..16 { if rp < 512 && size_t(i) < p2.len { httpReq[rp] = ui8(p2[size_t(i)]); rp = rp + 1 } }
+    for i := range 0..16 { if rp < 512 && usize(i) < p2.len { httpReq[rp] = u8(p2[usize(i)]); rp = rp + 1 } }
     for i := range 0..127 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= host.len || rp >= 512 { break }
-        httpReq[rp] = ui8(host[ii]); rp = rp + 1
+        httpReq[rp] = u8(host[ii]); rp = rp + 1
     }
     immut view[char] p3 = "\r\nUser-Agent: karsis-tls/1.0\r\nConnection: close\r\n\r\n"
     for i := range 0..63 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= p3.len || rp >= 512 { break }
-        httpReq[rp] = ui8(p3[ii]); rp = rp + 1
+        httpReq[rp] = u8(p3[ii]); rp = rp + 1
     }
 
-    [1024]ui8 appRec = [1024]ui8{}
+    [1024]u8 appRec = [1024]u8{}
     if rp <= 512 {
         aLen, ae := sealRecord(&cApKeys, CT_APPLICATION_DATA, httpReq[0:rp], appRec[0:1024])
         if ae != TlsErr.OK || aLen > 1024 { return sum }
         _, _ = conn.write(appRec[0:aLen])
     }
 
-    size_t outPos = 0
+    usize outPos = 0
     for step := range 0..127 {
         _ = step
         rLen, rType, re := readTlsRecord(conn, recBuf[0:17408])
@@ -523,7 +522,7 @@ public HandshakeSummary httpsGet(
         if innerCt == CT_ALERT { break }
         if innerCt != CT_APPLICATION_DATA { continue }
         for i := range 0..16999 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii >= ptLen || outPos >= bodyOut.len { break }
             bodyOut[outPos] = char(ptBuf[ii])
             outPos = outPos + 1
@@ -547,14 +546,14 @@ public HandshakeSummary httpsGet(
 }
 
 // Incremental TLS 1.3 helper: open session, complete handshake, send GET, return sApKeys for lazy reading!
-public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
+pub fn tlsOpenGet(
     net.TcpConn* conn,
     immut view[char] host,
     immut view[char] path,
-    immut view[ui8] clientRandom,
-    immut view[secret ui8] clientPriv,
-) {
-    require: {
+    immut view[u8] clientRandom,
+    immut view[secret u8] clientPriv,
+) (HandshakeSummary sum, TrafficKeys sApOut) {
+    require {
         host.len <= 128
         path.len <= 256
         clientRandom.len == 32
@@ -563,26 +562,26 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
     HandshakeSummary res = HandshakeSummary{}
     TrafficKeys sApKeys = TrafficKeys{}
 
-    [32](secret ui8) cPubSec = [32](secret ui8){}
+    [32](secret u8) cPubSec = [32](secret u8){}
     x25519.publicKey(cPubSec[0:32], clientPriv)
-    [32]ui8 cPub = [32]ui8{}
+    [32]u8 cPub = [32]u8{}
     ct.declassifySlice(cPub[0:32], cPubSec[0:32])
 
-    [8](secret ui32) trH = [8](secret ui32){}
-    [64](secret ui8) trBuf = [64](secret ui8){}
+    [8](secret u32) trH = [8](secret u32){}
+    [64](secret u8) trBuf = [64](secret u8){}
     TranscriptMeta trMeta = TranscriptMeta{0, 0}
     sha256.init(trH[0:8])
 
-    [512]ui8 chBuf = [512]ui8{}
+    [512]u8 chBuf = [512]u8{}
     chLen, chErr := buildClientHello(chBuf[0:512], host, clientRandom, cPub[0:32])
     if chErr != TlsErr.OK || chLen < 5 || chLen > 512 { return {res, sApKeys} }
     _, wErr := conn.write(chBuf[0:chLen])
     if wErr != io.Err.OK { return {res, sApKeys} }
     transcriptUpdate(trH[0:8], trBuf[0:64], &trMeta, chBuf[5:chLen])
 
-    [17408]ui8 recBuf = [17408]ui8{}
-    size_t shLen = 0
-    ui8 shType = 0
+    [17408]u8 recBuf = [17408]u8{}
+    usize shLen = 0
+    u8 shType = 0
     TlsErr rErr = TlsErr.NET_ERR
     for step := range 0..3 {
         _ = step
@@ -599,23 +598,23 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
     res.cipherSuite = sh.cipherSuite
     transcriptUpdate(trH[0:8], trBuf[0:64], &trMeta, recBuf[5:shLen])
 
-    [32](secret ui8) srvPubSec = [32](secret ui8){}
-    for i := range 0..31 { srvPubSec[size_t(i)] = secret(sh.serverPubKey[size_t(i)]) }
-    [32](secret ui8) shared = [32](secret ui8){}
+    [32](secret u8) srvPubSec = [32](secret u8){}
+    for i := range 0..31 { srvPubSec[usize(i)] = secret(sh.serverPubKey[usize(i)]) }
+    [32](secret u8) shared = [32](secret u8){}
     x25519.scalarmult(shared[0:32], clientPriv, srvPubSec[0:32])
     ct.wipe(srvPubSec[0:32])
 
-    [32](secret ui8) zeroKey = [32](secret ui8){}
-    [32](secret ui8) emptyHash = [32](secret ui8){}
-    [1](secret ui8) emptyMsg = [1](secret ui8){}
+    [32](secret u8) zeroKey = [32](secret u8){}
+    [32](secret u8) emptyHash = [32](secret u8){}
+    [1](secret u8) emptyMsg = [1](secret u8){}
     sha256.digest(emptyMsg[0:0], emptyHash[0:32])
 
-    [32](secret ui8) earlySecret = [32](secret ui8){}
-    [32](secret ui8) derived1 = [32](secret ui8){}
-    [32](secret ui8) hsSecret = [32](secret ui8){}
-    [32](secret ui8) chShHash = [32](secret ui8){}
-    [32](secret ui8) cHsTraffic = [32](secret ui8){}
-    [32](secret ui8) sHsTraffic = [32](secret ui8){}
+    [32](secret u8) earlySecret = [32](secret u8){}
+    [32](secret u8) derived1 = [32](secret u8){}
+    [32](secret u8) hsSecret = [32](secret u8){}
+    [32](secret u8) chShHash = [32](secret u8){}
+    [32](secret u8) cHsTraffic = [32](secret u8){}
+    [32](secret u8) sHsTraffic = [32](secret u8){}
 
     kdf.hkdfExtract(zeroKey[0:32], zeroKey[0:32], earlySecret[0:32])
     deriveSecret(earlySecret[0:32], "derived", emptyHash[0:32], derived1[0:32])
@@ -629,9 +628,9 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
     deriveTrafficKeys(cHsTraffic[0:32], &cHsKeys)
     deriveTrafficKeys(sHsTraffic[0:32], &sHsKeys)
 
-    [17408]ui8 ptBuf = [17408]ui8{}
-    [17408]ui8 hsAccum = [17408]ui8{}
-    size_t accLen = 0
+    [17408]u8 ptBuf = [17408]u8{}
+    [17408]u8 hsAccum = [17408]u8{}
+    usize accLen = 0
     bool gotServerFin = false
 
     for recStep := range 0..15 {
@@ -645,30 +644,30 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
         if oe != TlsErr.OK || ptLen > 17408 { return {res, sApKeys} }
         if innerCt != CT_HANDSHAKE { continue }
         for i := range 0..16999 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii >= ptLen || accLen >= 17408 { break }
             hsAccum[accLen] = ptBuf[ii]
             accLen = accLen + 1
         }
-        size_t mPos = 0
+        usize mPos = 0
         for msgStep := range 0..15 {
             _ = msgStep
             if mPos > 17404 || accLen > 17408 || mPos > accLen || accLen - mPos < 4 { break }
-            ui8 hsType = hsAccum[mPos]
-            size_t hsLen = size_t(ui32(hsAccum[mPos + 1]) * 65536 + ui32(hsAccum[mPos + 2]) * 256 + ui32(hsAccum[mPos + 3]))
-            size_t totalMsg = 4 + hsLen
+            u8 hsType = hsAccum[mPos]
+            usize hsLen = usize(u32(hsAccum[mPos + 1]) * 65536 + u32(hsAccum[mPos + 2]) * 256 + u32(hsAccum[mPos + 3]))
+            usize totalMsg = 4 + hsLen
             if totalMsg > accLen - mPos { break }
-            size_t msgEnd = mPos + totalMsg
+            usize msgEnd = mPos + totalMsg
             if msgEnd > 17408 || mPos > msgEnd { break }
             if hsType == 20 && hsLen == 32 {
-                [32](secret ui8) preFinHash = [32](secret ui8){}
-                [32](secret ui8) expectedFin = [32](secret ui8){}
-                [32](secret ui8) gotFin = [32](secret ui8){}
+                [32](secret u8) preFinHash = [32](secret u8){}
+                [32](secret u8) expectedFin = [32](secret u8){}
+                [32](secret u8) gotFin = [32](secret u8){}
                 transcriptDigest(trH[0:8], trBuf[0:64], &trMeta, preFinHash[0:32])
                 computeFinished(sHsTraffic[0:32], preFinHash[0:32], expectedFin[0:32])
                 for i := range 0..31 {
-                    size_t si = mPos + 4 + size_t(i)
-                    if si < 17408 { gotFin[size_t(i)] = secret(hsAccum[si]) }
+                    usize si = mPos + 4 + usize(i)
+                    if si < 17408 { gotFin[usize(i)] = secret(hsAccum[si]) }
                 }
                 res.serverFinishedOk = declassify(ct.eq(expectedFin[0:32], gotFin[0:32]))
                 ct.wipe(expectedFin[0:32])
@@ -682,11 +681,11 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
             mPos = msgEnd
         }
         if mPos <= accLen && accLen <= 17408 {
-            size_t leftover = accLen - mPos
+            usize leftover = accLen - mPos
             for i := range 0..16999 {
-                size_t ii = size_t(i)
+                usize ii = usize(i)
                 if ii >= leftover || ii >= 17408 { break }
-                size_t sIdx = mPos + ii
+                usize sIdx = mPos + ii
                 if sIdx < 17408 {
                     hsAccum[ii] = hsAccum[sIdx]
                 }
@@ -703,11 +702,11 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
         return {res, sApKeys}
     }
 
-    [32](secret ui8) sFinHash = [32](secret ui8){}
-    [32](secret ui8) derived2 = [32](secret ui8){}
-    [32](secret ui8) masterSecret = [32](secret ui8){}
-    [32](secret ui8) cApTraffic = [32](secret ui8){}
-    [32](secret ui8) sApTraffic = [32](secret ui8){}
+    [32](secret u8) sFinHash = [32](secret u8){}
+    [32](secret u8) derived2 = [32](secret u8){}
+    [32](secret u8) masterSecret = [32](secret u8){}
+    [32](secret u8) cApTraffic = [32](secret u8){}
+    [32](secret u8) sApTraffic = [32](secret u8){}
     transcriptDigest(trH[0:8], trBuf[0:64], &trMeta, sFinHash[0:32])
     deriveSecret(hsSecret[0:32], "derived", emptyHash[0:32], derived2[0:32])
     kdf.hkdfExtract(derived2[0:32], zeroKey[0:32], masterSecret[0:32])
@@ -718,43 +717,43 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
     deriveTrafficKeys(cApTraffic[0:32], &cApKeys)
     deriveTrafficKeys(sApTraffic[0:32], &sApKeys)
 
-    [32](secret ui8) cFinSec = [32](secret ui8){}
+    [32](secret u8) cFinSec = [32](secret u8){}
     computeFinished(cHsTraffic[0:32], sFinHash[0:32], cFinSec[0:32])
-    [36]ui8 cFinMsg = [36]ui8{}
+    [36]u8 cFinMsg = [36]u8{}
     cFinMsg[0] = 20
     cFinMsg[1] = 0
     cFinMsg[2] = 0
     cFinMsg[3] = 32
     ct.declassifySlice(cFinMsg[4:36], cFinSec[0:32])
     ct.wipe(cFinSec[0:32])
-    [128]ui8 finRec = [128]ui8{}
+    [128]u8 finRec = [128]u8{}
     fLen, fe := sealRecord(&cHsKeys, CT_HANDSHAKE, cFinMsg[0:36], finRec[0:128])
     if fe != TlsErr.OK || fLen > 128 { return {res, sApKeys} }
     _, _ = conn.write(finRec[0:fLen])
 
-    [512]ui8 httpReq = [512]ui8{}
-    size_t rp = 0
+    [512]u8 httpReq = [512]u8{}
+    usize rp = 0
     immut view[char] p1 = "GET "
-    for i := range 0..3 { if rp < 512 { httpReq[rp] = ui8(p1[size_t(i)]); rp = rp + 1 } }
+    for i := range 0..3 { if rp < 512 { httpReq[rp] = u8(p1[usize(i)]); rp = rp + 1 } }
     for i := range 0..255 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= path.len || rp >= 512 { break }
-        httpReq[rp] = ui8(path[ii]); rp = rp + 1
+        httpReq[rp] = u8(path[ii]); rp = rp + 1
     }
     immut view[char] p2 = " HTTP/1.1\r\nHost: "
-    for i := range 0..16 { if rp < 512 && size_t(i) < p2.len { httpReq[rp] = ui8(p2[size_t(i)]); rp = rp + 1 } }
+    for i := range 0..16 { if rp < 512 && usize(i) < p2.len { httpReq[rp] = u8(p2[usize(i)]); rp = rp + 1 } }
     for i := range 0..127 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= host.len || rp >= 512 { break }
-        httpReq[rp] = ui8(host[ii]); rp = rp + 1
+        httpReq[rp] = u8(host[ii]); rp = rp + 1
     }
     immut view[char] p3 = "\r\nUser-Agent: karsis-web/1.0\r\nConnection: close\r\n\r\n"
     for i := range 0..63 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= p3.len || rp >= 512 { break }
-        httpReq[rp] = ui8(p3[ii]); rp = rp + 1
+        httpReq[rp] = u8(p3[ii]); rp = rp + 1
     }
-    [1024]ui8 appRec = [1024]ui8{}
+    [1024]u8 appRec = [1024]u8{}
     if rp <= 512 {
         aLen, ae := sealRecord(&cApKeys, CT_APPLICATION_DATA, httpReq[0:rp], appRec[0:1024])
         if ae != TlsErr.OK || aLen > 1024 { return {res, sApKeys} }
@@ -775,20 +774,20 @@ public (HandshakeSummary sum, TrafficKeys sApOut) tlsOpenGet(
 }
 
 // Read up to `maxRecords` encrypted application-data records into `dst` (starting at dstPos)
-public (size_t newLen, bool eof) tlsReadChunk(
+pub fn tlsReadChunk(
     net.TcpConn* conn,
     TrafficKeys* sApKeys,
     view[char] dst,
-    size_t dstPos,
-    size_t maxRecords,
-) {
-    [17408]ui8 recBuf = [17408]ui8{}
-    [17408]ui8 ptBuf = [17408]ui8{}
-    size_t outPos = dstPos
+    usize dstPos,
+    usize maxRecords,
+) (usize newLen, bool eof) {
+    [17408]u8 recBuf = [17408]u8{}
+    [17408]u8 ptBuf = [17408]u8{}
+    usize outPos = dstPos
     bool hitEof = false
 
     for step := range 0..127 {
-        if size_t(step) >= maxRecords || outPos >= dst.len { break }
+        if usize(step) >= maxRecords || outPos >= dst.len { break }
         rLen, rType, re := readTlsRecord(conn, recBuf[0:17408])
         if re != TlsErr.OK || rLen > 17408 {
             hitEof = true
@@ -811,7 +810,7 @@ public (size_t newLen, bool eof) tlsReadChunk(
             continue
         }
         for i := range 0..16999 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii >= ptLen || outPos >= dst.len { break }
             dst[outPos] = char(ptBuf[ii])
             outPos = outPos + 1

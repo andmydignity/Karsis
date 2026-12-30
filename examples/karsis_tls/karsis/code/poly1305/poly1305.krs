@@ -1,6 +1,6 @@
 package poly1305
 
-import ct
+import std/ct
 
 // ============================================================================
 // RFC 8439 Poly1305 One-Time Authenticator (Pure Constant-Time Karsis)
@@ -8,79 +8,79 @@ import ct
 // All secret ops use <ct> primitives — zero secret-dependent branches/indices.
 // ============================================================================
 
-public const size_t POLY_KEY_LEN = 32
-public const size_t POLY_TAG_LEN = 16
+pub const usize POLY_KEY_LEN = 32
+pub const usize POLY_TAG_LEN = 16
 
-const ui64 MASK26 = 0x3FFFFFF
+const u64 MASK26 = 0x3FFFFFF
 
-secret ui64 loadLe32(immut view[secret ui8] b, size_t off) {
-    require: {
+fn loadLe32(immut view[secret u8] b, usize off) secret u64 {
+    require {
         b.len >= 4
     }
     if off >= 65536 || off + 3 >= b.len {
         return 0
     }
-    secret ui64 x0 = ui64(b[off])
-    secret ui64 x1 = ct.shl(ui64(b[off + 1]), 8)
-    secret ui64 x2 = ct.shl(ui64(b[off + 2]), 16)
-    secret ui64 x3 = ct.shl(ui64(b[off + 3]), 24)
+    secret u64 x0 = u64(b[off])
+    secret u64 x1 = ct.shl(u64(b[off + 1]), 8)
+    secret u64 x2 = ct.shl(u64(b[off + 2]), 16)
+    secret u64 x3 = ct.shl(u64(b[off + 3]), 24)
     return ct.or(ct.or(x0, x1), ct.or(x2, x3))
 }
 
-void storeLe32(view[secret ui8] dst, size_t off, secret ui64 v) {
+fn storeLe32(view[secret u8] dst, usize off, secret u64 v) {
     if off >= 65536 || off + 3 >= dst.len {
         return
     }
-    dst[off]     = ct.trunc[ui8](v)
-    dst[off + 1] = ct.trunc[ui8](ct.shr(v, 8))
-    dst[off + 2] = ct.trunc[ui8](ct.shr(v, 16))
-    dst[off + 3] = ct.trunc[ui8](ct.shr(v, 24))
+    dst[off]     = ct.trunc[u8](v)
+    dst[off + 1] = ct.trunc[u8](ct.shr(v, 8))
+    dst[off + 2] = ct.trunc[u8](ct.shr(v, 16))
+    dst[off + 3] = ct.trunc[u8](ct.shr(v, 24))
 }
 
-public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[secret ui8] tag) {
-    require: {
+pub fn mac(immut view[secret u8] key, immut view[secret u8] msg, view[secret u8] tag) {
+    require {
         key.len == 32
         tag.len == 16
     }
 
     // Clamp r (key[0..15]) per RFC 8439 Section 2.5 and split into 5x26-bit limbs
-    secret ui64 t0 = loadLe32(key, 0)
-    secret ui64 t1 = loadLe32(key, 4)
-    secret ui64 t2 = loadLe32(key, 8)
-    secret ui64 t3 = loadLe32(key, 12)
+    secret u64 t0 = loadLe32(key, 0)
+    secret u64 t1 = loadLe32(key, 4)
+    secret u64 t2 = loadLe32(key, 8)
+    secret u64 t3 = loadLe32(key, 12)
 
-    secret ui64 r0 = ct.and(t0, secret(ui64(0x03FFFFFF)))
-    secret ui64 r1 = ct.and(ct.or(ct.shr(t0, 26), ct.shl(t1, 6)), secret(ui64(0x03FFFF03)))
-    secret ui64 r2 = ct.and(ct.or(ct.shr(t1, 20), ct.shl(t2, 12)), secret(ui64(0x03FFC0FF)))
-    secret ui64 r3 = ct.and(ct.or(ct.shr(t2, 14), ct.shl(t3, 18)), secret(ui64(0x03F03FFF)))
-    secret ui64 r4 = ct.and(ct.shr(t3, 8), secret(ui64(0x000FFFFF)))
+    secret u64 r0 = ct.and(t0, secret(u64(0x03FFFFFF)))
+    secret u64 r1 = ct.and(ct.or(ct.shr(t0, 26), ct.shl(t1, 6)), secret(u64(0x03FFFF03)))
+    secret u64 r2 = ct.and(ct.or(ct.shr(t1, 20), ct.shl(t2, 12)), secret(u64(0x03FFC0FF)))
+    secret u64 r3 = ct.and(ct.or(ct.shr(t2, 14), ct.shl(t3, 18)), secret(u64(0x03F03FFF)))
+    secret u64 r4 = ct.and(ct.shr(t3, 8), secret(u64(0x000FFFFF)))
 
-    secret ui64 s1 = ct.wrapMul(r1, secret(ui64(5)))
-    secret ui64 s2 = ct.wrapMul(r2, secret(ui64(5)))
-    secret ui64 s3 = ct.wrapMul(r3, secret(ui64(5)))
-    secret ui64 s4 = ct.wrapMul(r4, secret(ui64(5)))
+    secret u64 s1 = ct.wrapMul(r1, secret(u64(5)))
+    secret u64 s2 = ct.wrapMul(r2, secret(u64(5)))
+    secret u64 s3 = ct.wrapMul(r3, secret(u64(5)))
+    secret u64 s4 = ct.wrapMul(r4, secret(u64(5)))
 
     // Accumulator limbs
-    secret ui64 h0 = 0
-    secret ui64 h1 = 0
-    secret ui64 h2 = 0
-    secret ui64 h3 = 0
-    secret ui64 h4 = 0
+    secret u64 h0 = 0
+    secret u64 h1 = 0
+    secret u64 h2 = 0
+    secret u64 h3 = 0
+    secret u64 h4 = 0
 
     // Process 16-byte blocks (up to 64KB per call)
-    size_t pos = 0
+    usize pos = 0
     for blk := range 0..4095 {
         _ = blk
         if pos >= msg.len {
             break
         }
-        [16](secret ui8) block = [16](secret ui8){}
-        size_t take = 16
+        [16](secret u8) block = [16](secret u8){}
+        usize take = 16
         if msg.len - pos < 16 {
             take = msg.len - pos
         }
         for j := range 0..15 {
-            size_t jj = size_t(j)
+            usize jj = usize(j)
             if jj < take && pos + jj < msg.len {
                 block[jj] = msg[pos + jj]
             }
@@ -89,15 +89,15 @@ public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[sec
         if !isFull && take < 16 {
             block[take] = 1
         }
-        secret ui64 hibit = 0
+        secret u64 hibit = 0
         if isFull {
-            hibit = ct.shl(secret(ui64(1)), 24)
+            hibit = ct.shl(secret(u64(1)), 24)
         }
 
-        secret ui64 w0 = loadLe32(block[0:16], 0)
-        secret ui64 w1 = loadLe32(block[0:16], 4)
-        secret ui64 w2 = loadLe32(block[0:16], 8)
-        secret ui64 w3 = loadLe32(block[0:16], 12)
+        secret u64 w0 = loadLe32(block[0:16], 0)
+        secret u64 w1 = loadLe32(block[0:16], 4)
+        secret u64 w2 = loadLe32(block[0:16], 8)
+        secret u64 w3 = loadLe32(block[0:16], 12)
 
         h0 = ct.wrapAdd(h0, ct.and(w0, secret(MASK26)))
         h1 = ct.wrapAdd(h1, ct.and(ct.or(ct.shr(w0, 26), ct.shl(w1, 6)), secret(MASK26)))
@@ -106,19 +106,19 @@ public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[sec
         h4 = ct.wrapAdd(h4, ct.or(ct.shr(w3, 8), hibit))
 
         // h *= r (mod 2^130 - 5)
-        secret ui64 d0 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r0), ct.wrapMul(h1, s4)), ct.wrapMul(h2, s3)), ct.wrapAdd(ct.wrapMul(h3, s2), ct.wrapMul(h4, s1)))
-        secret ui64 d1 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r1), ct.wrapMul(h1, r0)), ct.wrapMul(h2, s4)), ct.wrapAdd(ct.wrapMul(h3, s3), ct.wrapMul(h4, s2)))
-        secret ui64 d2 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r2), ct.wrapMul(h1, r1)), ct.wrapMul(h2, r0)), ct.wrapAdd(ct.wrapMul(h3, s4), ct.wrapMul(h4, s3)))
-        secret ui64 d3 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r3), ct.wrapMul(h1, r2)), ct.wrapMul(h2, r1)), ct.wrapAdd(ct.wrapMul(h3, r0), ct.wrapMul(h4, s4)))
-        secret ui64 d4 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r4), ct.wrapMul(h1, r3)), ct.wrapMul(h2, r2)), ct.wrapAdd(ct.wrapMul(h3, r1), ct.wrapMul(h4, r0)))
+        secret u64 d0 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r0), ct.wrapMul(h1, s4)), ct.wrapMul(h2, s3)), ct.wrapAdd(ct.wrapMul(h3, s2), ct.wrapMul(h4, s1)))
+        secret u64 d1 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r1), ct.wrapMul(h1, r0)), ct.wrapMul(h2, s4)), ct.wrapAdd(ct.wrapMul(h3, s3), ct.wrapMul(h4, s2)))
+        secret u64 d2 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r2), ct.wrapMul(h1, r1)), ct.wrapMul(h2, r0)), ct.wrapAdd(ct.wrapMul(h3, s4), ct.wrapMul(h4, s3)))
+        secret u64 d3 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r3), ct.wrapMul(h1, r2)), ct.wrapMul(h2, r1)), ct.wrapAdd(ct.wrapMul(h3, r0), ct.wrapMul(h4, s4)))
+        secret u64 d4 = ct.wrapAdd(ct.wrapAdd(ct.wrapAdd(ct.wrapMul(h0, r4), ct.wrapMul(h1, r3)), ct.wrapMul(h2, r2)), ct.wrapAdd(ct.wrapMul(h3, r1), ct.wrapMul(h4, r0)))
 
         // Partial carry propagation
-        secret ui64 c = ct.shr(d0, 26); h0 = ct.and(d0, secret(MASK26))
+        secret u64 c = ct.shr(d0, 26); h0 = ct.and(d0, secret(MASK26))
         d1 = ct.wrapAdd(d1, c); c = ct.shr(d1, 26); h1 = ct.and(d1, secret(MASK26))
         d2 = ct.wrapAdd(d2, c); c = ct.shr(d2, 26); h2 = ct.and(d2, secret(MASK26))
         d3 = ct.wrapAdd(d3, c); c = ct.shr(d3, 26); h3 = ct.and(d3, secret(MASK26))
         d4 = ct.wrapAdd(d4, c); c = ct.shr(d4, 26); h4 = ct.and(d4, secret(MASK26))
-        h0 = ct.wrapAdd(h0, ct.wrapMul(c, secret(ui64(5))))
+        h0 = ct.wrapAdd(h0, ct.wrapMul(c, secret(u64(5))))
         c = ct.shr(h0, 26); h0 = ct.and(h0, secret(MASK26))
         h1 = ct.wrapAdd(h1, c)
 
@@ -127,28 +127,28 @@ public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[sec
     }
 
     // Full carry propagation
-    secret ui64 cf = ct.shr(h1, 26); h1 = ct.and(h1, secret(MASK26))
+    secret u64 cf = ct.shr(h1, 26); h1 = ct.and(h1, secret(MASK26))
     h2 = ct.wrapAdd(h2, cf); cf = ct.shr(h2, 26); h2 = ct.and(h2, secret(MASK26))
     h3 = ct.wrapAdd(h3, cf); cf = ct.shr(h3, 26); h3 = ct.and(h3, secret(MASK26))
     h4 = ct.wrapAdd(h4, cf); cf = ct.shr(h4, 26); h4 = ct.and(h4, secret(MASK26))
-    h0 = ct.wrapAdd(h0, ct.wrapMul(cf, secret(ui64(5))))
+    h0 = ct.wrapAdd(h0, ct.wrapMul(cf, secret(u64(5))))
     cf = ct.shr(h0, 26); h0 = ct.and(h0, secret(MASK26))
     h1 = ct.wrapAdd(h1, cf)
 
     // Compute g = h + 5 - 2^130 (constant-time conditional subtract of p)
-    secret ui64 g0 = ct.wrapAdd(h0, secret(ui64(5)))
+    secret u64 g0 = ct.wrapAdd(h0, secret(u64(5)))
     cf = ct.shr(g0, 26); g0 = ct.and(g0, secret(MASK26))
-    secret ui64 g1 = ct.wrapAdd(h1, cf)
+    secret u64 g1 = ct.wrapAdd(h1, cf)
     cf = ct.shr(g1, 26); g1 = ct.and(g1, secret(MASK26))
-    secret ui64 g2 = ct.wrapAdd(h2, cf)
+    secret u64 g2 = ct.wrapAdd(h2, cf)
     cf = ct.shr(g2, 26); g2 = ct.and(g2, secret(MASK26))
-    secret ui64 g3 = ct.wrapAdd(h3, cf)
+    secret u64 g3 = ct.wrapAdd(h3, cf)
     cf = ct.shr(g3, 26); g3 = ct.and(g3, secret(MASK26))
-    secret ui64 g4 = ct.wrapSub(ct.wrapAdd(h4, cf), ct.shl(secret(ui64(1)), 26))
+    secret u64 g4 = ct.wrapSub(ct.wrapAdd(h4, cf), ct.shl(secret(u64(1)), 26))
 
     // Select h if g4 borrowed (top bit set), else g
-    secret ui64 borrow = ct.shr(g4, 63)
-    [1](secret ui64) bArr = [1](secret ui64){borrow}
+    secret u64 borrow = ct.shr(g4, 63)
+    [1](secret u64) bArr = [1](secret u64){borrow}
     secret bool useG = ct.isZero(bArr[0:1])
     h0 = ct.select(useG, g0, h0)
     h1 = ct.select(useG, g1, h1)
@@ -157,18 +157,18 @@ public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[sec
     h4 = ct.select(useG, g4, h4)
 
     // Pack 5x26-bit limbs into 4x32-bit words
-    secret ui64 f0 = ct.and(ct.or(h0, ct.shl(h1, 26)), secret(ui64(0xFFFFFFFF)))
-    secret ui64 f1 = ct.and(ct.or(ct.shr(h1, 6), ct.shl(h2, 20)), secret(ui64(0xFFFFFFFF)))
-    secret ui64 f2 = ct.and(ct.or(ct.shr(h2, 12), ct.shl(h3, 14)), secret(ui64(0xFFFFFFFF)))
-    secret ui64 f3 = ct.and(ct.or(ct.shr(h3, 18), ct.shl(h4, 8)), secret(ui64(0xFFFFFFFF)))
+    secret u64 f0 = ct.and(ct.or(h0, ct.shl(h1, 26)), secret(u64(0xFFFFFFFF)))
+    secret u64 f1 = ct.and(ct.or(ct.shr(h1, 6), ct.shl(h2, 20)), secret(u64(0xFFFFFFFF)))
+    secret u64 f2 = ct.and(ct.or(ct.shr(h2, 12), ct.shl(h3, 14)), secret(u64(0xFFFFFFFF)))
+    secret u64 f3 = ct.and(ct.or(ct.shr(h3, 18), ct.shl(h4, 8)), secret(u64(0xFFFFFFFF)))
 
     // Add s = key[16..31] mod 2^128
-    secret ui64 s_0 = loadLe32(key, 16)
-    secret ui64 s_1 = loadLe32(key, 20)
-    secret ui64 s_2 = loadLe32(key, 24)
-    secret ui64 s_3 = loadLe32(key, 28)
+    secret u64 s_0 = loadLe32(key, 16)
+    secret u64 s_1 = loadLe32(key, 20)
+    secret u64 s_2 = loadLe32(key, 24)
+    secret u64 s_3 = loadLe32(key, 28)
 
-    secret ui64 acc = ct.wrapAdd(f0, s_0)
+    secret u64 acc = ct.wrapAdd(f0, s_0)
     storeLe32(tag, 0, acc)
     acc = ct.wrapAdd(ct.wrapAdd(f1, s_1), ct.shr(acc, 32))
     storeLe32(tag, 4, acc)

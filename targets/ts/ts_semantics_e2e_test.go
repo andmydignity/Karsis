@@ -10,20 +10,20 @@ import (
 
 func TestFloat32PrecisionAndConvParse(t *testing.T) {
 	src := `package main
-import conv
+import std/conv
 
-int main() {
-    float a = float(1.1)
-    float b = float(2.2)
-    float c = a + b
-    float d = a - b
-    float e = a * b
-    float f = a / b
-    double g = 1.1
-    double h = g + 2.2
-    float fromD = float(h)
-    p1, err1 := conv.parse[float]("1e39")
-    p2, err2 := conv.parse[double]("1e39")
+fn main() i32 {
+    f32 a = f32(1.1)
+    f32 b = f32(2.2)
+    f32 c = a + b
+    f32 d = a - b
+    f32 e = a * b
+    f32 f = a / b
+    f64 g = 1.1
+    f64 h = g + 2.2
+    f32 fromD = f32(h)
+    p1, err1 := conv.parse[f32]("1e39")
+    p2, err2 := conv.parse[f64]("1e39")
     _ = c; _ = d; _ = e; _ = f; _ = fromD; _ = p1; _ = err1; _ = p2; _ = err2
     return 0
 }
@@ -52,7 +52,7 @@ int main() {
 func TestIntegerDivisionMaskingAndDivByZero(t *testing.T) {
 	src := `package main
 
-int main() {
+fn main() i32 {
     i32 a = 10
     i32 b = 2
     i32 c = a / b

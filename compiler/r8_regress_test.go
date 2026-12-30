@@ -34,7 +34,7 @@ func TestR8HashPackageAndCopyDirKeepStageAndBakDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(nested, "payload2.krs"), []byte("package mod\nint x() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(nested, "payload2.krs"), []byte("package mod\nfn x() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	hAfter, err := hashPackage(src, "example.com/mod")
@@ -70,7 +70,7 @@ func TestR8GetPackageRejectsMissingOtherRequiredLockEntry(t *testing.T) {
 	}
 
 	srcDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(srcDir, "pkg.krs"), []byte("package pkg\npublic int val() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(srcDir, "pkg.krs"), []byte("package pkg\npub fn val() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := func(args ...string) {
@@ -120,10 +120,10 @@ func TestR8SingleModeCategorizesVRAError(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "bad_vra.krs")
 	code := `package main
-int f(int x) {
+fn f(i32 x) i32 {
     return 1 / x
 }
-int main() {
+fn main() i32 {
     return f(0)
 }
 `
@@ -168,7 +168,7 @@ func TestR8RelativeProjectRootNormalized(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "main.krs"), []byte("package sub\nint main() { return 0 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "main.krs"), []byte("package sub\nfn main() i32 { return 0 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

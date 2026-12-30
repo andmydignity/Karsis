@@ -88,16 +88,16 @@ func TestC17SecretDisassemblyAudit(t *testing.T) {
 	}
 
 	src := `package main
-import "ct"
+import "std/ct"
 
-secret ui64 secCmpSelect(secret ui64 a, secret ui64 b, secret ui64 x, secret ui64 y) {
+fn secCmpSelect(secret u64 a, secret u64 b, secret u64 x, secret u64 y) secret u64 {
     secret bool lt = a < b
     secret bool gt = a > b
     secret bool le = a <= b
     secret bool ge = a >= b
     secret bool eq = (!(a < b)) & (!(b < a))
     secret bool ne = (a < b) | (b < a)
-    secret ui64 r = ct.select(lt, x, y)
+    secret u64 r = ct.select(lt, x, y)
     r = ct.select(gt, r, x)
     r = ct.select(le, r, y)
     r = ct.select(ge, r, x)
@@ -106,19 +106,19 @@ secret ui64 secCmpSelect(secret ui64 a, secret ui64 b, secret ui64 x, secret ui6
     return ct.xor(r, a)
 }
 
-secret ui64 secWipeLocal(secret ui64 k) {
-    [64](secret ui8) buf = [64](secret ui8){}
-    buf[0] = ct.trunc[ui8](k)
-    buf[1] = ct.trunc[ui8](ct.shr(k, 8))
-    secret ui64 out = ct.xor(k, ui64(buf[0]))
-    out = ct.xor(out, ui64(buf[1]))
+fn secWipeLocal(secret u64 k) secret u64 {
+    [64](secret u8) buf = [64](secret u8){}
+    buf[0] = ct.trunc[u8](k)
+    buf[1] = ct.trunc[u8](ct.shr(k, 8))
+    secret u64 out = ct.xor(k, u64(buf[0]))
+    out = ct.xor(out, u64(buf[1]))
     return out
 }
 
-int main() {
-    secret ui64 a = secret(ui64(0x1234))
-    secret ui64 b = secret(ui64(0x5678))
-    secret ui64 r = secCmpSelect(a, b, a, b)
+fn main() i32 {
+    secret u64 a = secret(u64(0x1234))
+    secret u64 b = secret(u64(0x5678))
+    secret u64 r = secCmpSelect(a, b, a, b)
     r = ct.xor(r, secWipeLocal(r))
     _ = declassify(r)
     return 0
@@ -220,54 +220,54 @@ func TestC17SecretRuntimeWipeAudit(t *testing.T) {
 	}
 
 	src := `package wipeaudit
-import "ct"
+import "std/ct"
 
 enum Err { OK, FAIL }
 
-Err maybeFail(bool fail) {
+fn maybeFail(bool fail) Err {
     if fail {
         return Err.FAIL
     }
     return Err.OK
 }
 
-secret ui64 wipeNormal(secret ui64 k) {
-    [64](secret ui8) buf = [64](secret ui8){}
+fn wipeNormal(secret u64 k) secret u64 {
+    [64](secret u8) buf = [64](secret u8){}
     for i := range 0..63 {
-        buf[i] = ct.trunc[ui8](ct.xor(k, secret(ui64(0xA5))))
+        buf[i] = ct.trunc[u8](ct.xor(k, secret(u64(0xA5))))
     }
-    return ui64(buf[0])
+    return u64(buf[0])
 }
 
-secret ui64 wipeEarly(secret ui64 k, bool early) {
-    [64](secret ui8) buf = [64](secret ui8){}
+fn wipeEarly(secret u64 k, bool early) secret u64 {
+    [64](secret u8) buf = [64](secret u8){}
     for i := range 0..63 {
-        buf[i] = secret(ui8(0x5A))
+        buf[i] = secret(u8(0x5A))
     }
     if early {
         return k
     }
-    return ct.xor(k, ui64(buf[0]))
+    return ct.xor(k, u64(buf[0]))
 }
 
-(secret ui64, Err) wipeTry(secret ui64 k, bool fail) {
-    [64](secret ui8) buf = [64](secret ui8){}
-    buf[0] = ct.trunc[ui8](k)
-    buf[63] = secret(ui8(0xA5))
+fn wipeTry(secret u64 k, bool fail) (secret u64, Err) {
+    [64](secret u8) buf = [64](secret u8){}
+    buf[0] = ct.trunc[u8](k)
+    buf[63] = secret(u8(0xA5))
     try maybeFail(fail)
-    return {ct.xor(k, ui64(buf[63])), Err.OK}
+    return {ct.xor(k, u64(buf[63])), Err.OK}
 }
 
-public ui64 runWipePaths(ui64 raw, bool early, bool fail) {
-    secret ui64 k = secret(raw)
-    secret ui64 a = wipeNormal(k)
-    secret ui64 b = wipeEarly(k, early)
+pub fn runWipePaths(u64 raw, bool early, bool fail) u64 {
+    secret u64 k = secret(raw)
+    secret u64 a = wipeNormal(k)
+    secret u64 b = wipeEarly(k, early)
     c, _ := wipeTry(k, fail)
     return declassify(ct.xor(ct.xor(a, b), c))
 }
 `
 	res := testkit.CheckMultiOK(t, map[string]string{
-		"karsis.mod": "name = \"wipeaudit\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"wipeaudit\"\nkarsis = \"0.6\"\n",
 		"main.krs":   src,
 	}, testkit.Mode("lib"), testkit.LibName("wipeaudit"))
 	dir := t.TempDir()
@@ -373,26 +373,26 @@ func TestC17SecretValgrindCTGrind(t *testing.T) {
 	}
 
 	src := `package ctgrind
-import "ct"
+import "std/ct"
 
-secret ui64 secMix(secret ui64 a, secret ui64 b, secret ui64 x, secret ui64 y) {
+fn secMix(secret u64 a, secret u64 b, secret u64 x, secret u64 y) secret u64 {
     secret bool lt = a < b
     secret bool eq = (!(a < b)) & (!(b < a))
-    secret ui64 r = ct.select(lt, x, y)
+    secret u64 r = ct.select(lt, x, y)
     r = ct.select(eq, r, ct.xor(x, y))
     return r
 }
 
-secret bool secEq(immut view[secret ui8] a, immut view[secret ui8] b) {
+fn secEq(immut view[secret u8] a, immut view[secret u8] b) secret bool {
     return ct.eq(a, b)
 }
 
-public ui64 ctEntry(ui64 rawA, ui64 rawB, immut view[ui8] bufA, immut view[ui8] bufB) {
-    secret ui64 a = secret(rawA)
-    secret ui64 b = secret(rawB)
-    secret ui64 mix = secMix(a, b, ct.and(a, b), ct.or(a, b))
-    [16](secret ui8) sa = [16](secret ui8){}
-    [16](secret ui8) sb = [16](secret ui8){}
+pub fn ctEntry(u64 rawA, u64 rawB, immut view[u8] bufA, immut view[u8] bufB) u64 {
+    secret u64 a = secret(rawA)
+    secret u64 b = secret(rawB)
+    secret u64 mix = secMix(a, b, ct.and(a, b), ct.or(a, b))
+    [16](secret u8) sa = [16](secret u8){}
+    [16](secret u8) sb = [16](secret u8){}
     if bufA.len >= 16 && bufB.len >= 16 {
         for i := range 0..15 {
             sa[i] = secret(bufA[i])
@@ -400,12 +400,12 @@ public ui64 ctEntry(ui64 rawA, ui64 rawB, immut view[ui8] bufA, immut view[ui8] 
         }
     }
     secret bool same = secEq(sa[0:16], sb[0:16])
-    secret ui64 sel = ct.select(same, mix, ct.xor(mix, secret(ui64(1))))
+    secret u64 sel = ct.select(same, mix, ct.xor(mix, secret(u64(1))))
     return declassify(sel)
 }
 `
 	res := testkit.CheckMultiOK(t, map[string]string{
-		"karsis.mod": "name = \"ctgrind\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"ctgrind\"\nkarsis = \"0.6\"\n",
 		"main.krs":   src,
 	}, testkit.Mode("lib"), testkit.LibName("ctgrind"))
 	dir := t.TempDir()

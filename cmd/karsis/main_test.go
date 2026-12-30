@@ -60,7 +60,7 @@ func TestKarsisCLI(t *testing.T) {
 	t.Run("emit_single_ok", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "main.krs")
-		if err := os.WriteFile(src, []byte("void main() {}\n"), 0o644); err != nil {
+		if err := os.WriteFile(src, []byte("fn main() {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		outDir := filepath.Join(dir, "out")
@@ -77,7 +77,7 @@ func TestKarsisCLI(t *testing.T) {
 	t.Run("flags_after_positional_hardened", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "main.krs")
-		code := "int inc(int x) {\n    require: x >= 0 && x <= 100\n    return x + 1\n}\nvoid main() { _ = inc(1) }\n"
+		code := "fn inc(i32 x) i32 {\n    require x >= 0 && x <= 100\n    return x + 1\n}\nfn main() { _ = inc(1) }\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func TestKarsisCLI(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "karsis.mod"), []byte("name = \"mylib\"\nkarsis = \"0.5\"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "lib.krs"), []byte("package mylib\npublic int answer() { return 42 }\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "lib.krs"), []byte("package mylib\npub fn answer() i32 { return 42 }\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		outDir := filepath.Join(dir, "out")
@@ -154,7 +154,7 @@ func TestKarsisCLI(t *testing.T) {
 	t.Run("error_with_diagnostics", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "bad.krs")
-		if err := os.WriteFile(src, []byte("void main() { i32 x = \"oops\" }\n"), 0o644); err != nil {
+		if err := os.WriteFile(src, []byte("fn main() { i32 x = \"oops\" }\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bin, "--emit-c", "--out-dir", filepath.Join(dir, "out"), src)
@@ -232,7 +232,7 @@ func TestKarsisCLI(t *testing.T) {
 		if err := os.MkdirAll(depDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(depDir, "b.krs"), []byte("package b\npublic int f() { return 1 }\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(depDir, "b.krs"), []byte("package b\npub fn f() i32 { return 1 }\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		cmd = exec.Command(bin, "tidy")

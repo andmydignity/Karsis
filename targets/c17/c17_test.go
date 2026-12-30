@@ -85,8 +85,8 @@ func buildAndRunWithDriver(t *testing.T, src, driverC string, opts ...testkit.Op
 func TestSingleFileCompileAndRun(t *testing.T) {
 	t.Run("hello_exit0", func(t *testing.T) {
 		src := `package main
-import io
-int main() {
+import std/io
+fn main() i32 {
     _ = io.println("hello c23")
     return 0
 }
@@ -102,47 +102,46 @@ int main() {
 
 	t.Run("arith_cf_struct_method_multiret", func(t *testing.T) {
 		src := `package main
-import io
-import conv
+import std/io
+import std/conv
 
 struct Acc {
-public:
-    int base
-    int count
+    pub i32 base
+    pub i32 count
 
     Acc() {
         this.base = 0
         this.count = 0
     }
 
-    void add(int x) {
-        require: x >= 0 && x <= 100
+    pub fn add(i32 x) {
+        require x >= 0 && x <= 100
         if this.base <= 10000 && this.count < 1000 {
             this.base += x
             this.count += 1
         }
     }
 
-    int sum() immut {
+    pub fn sum() i32 immut {
         return this.base
     }
 }
 
-(int q, int r) divmod(int a, int b) {
-    require: b > 0, a >= 0
+fn divmod(i32 a, i32 b) (i32 q, i32 r) {
+    require b > 0, a >= 0
     return {a / b, a % b}
 }
 
-int main() {
+fn main() i32 {
     Acc a = Acc()
-    for int i = 1; i <= 5; i += 1 {
+    for i32 i = 1; i <= 5; i += 1 {
         if i % 2 == 1 {
             a.add(i * 10)
         } else {
             a.add(i)
         }
     }
-    int total = a.sum()
+    i32 total = a.sum()
     if total < 0 {
         return 1
     }
@@ -181,12 +180,12 @@ func TestHardenedRuntimeTraps(t *testing.T) {
 		{
 			name: "array_oob",
 			src: `package main
-int getAt(int i) {
-    require: i >= 0 && i < 4
-    [4]int a = [4]int{1, 2, 3, 4}
+fn getAt(i32 i) i32 {
+    require i >= 0 && i < 4
+    [4]i32 a = [4]i32{1, 2, 3, 4}
     return a[i]
 }
-int main() { return getAt(0) }
+fn main() i32 { return getAt(0) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*getAt)\s*\(`,
 			driver: func(sym string) string {
@@ -199,12 +198,12 @@ int main(void) { return (int)` + sym + `(5); }
 		{
 			name: "view_oob",
 			src: `package main
-int readAt(view[int] v, size_t i) {
-    require: i < v.len
+fn readAt(view[i32] v, usize i) i32 {
+    require i < v.len
     return v[i]
 }
-int main() {
-    [3]int a = [3]int{10, 20, 30}
+fn main() i32 {
+    [3]i32 a = [3]i32{10, 20, 30}
     return readAt(a[:], 0)
 }
 `,
@@ -223,11 +222,11 @@ int main(void) {
 		{
 			name: "int_add_overflow",
 			src: `package main
-int addSafe(int a, int b) {
-    require: a >= 0 && a <= 1000 && b >= 0 && b <= 1000
+fn addSafe(i32 a, i32 b) i32 {
+    require a >= 0 && a <= 1000 && b >= 0 && b <= 1000
     return a + b
 }
-int main() { return addSafe(1, 2) }
+fn main() i32 { return addSafe(1, 2) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*addSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -240,11 +239,11 @@ int main(void) { return (int)` + sym + `(2147483647, 1); }
 		{
 			name: "int_sub_overflow",
 			src: `package main
-int subSafe(int a, int b) {
-    require: a >= -1000 && a <= 1000 && b >= -1000 && b <= 1000
+fn subSafe(i32 a, i32 b) i32 {
+    require a >= -1000 && a <= 1000 && b >= -1000 && b <= 1000
     return a - b
 }
-int main() { return subSafe(1, 2) }
+fn main() i32 { return subSafe(1, 2) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*subSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -257,11 +256,11 @@ int main(void) { return (int)` + sym + `(-2147483648, 1); }
 		{
 			name: "int_mul_overflow",
 			src: `package main
-int mulSafe(int a, int b) {
-    require: a >= -1000 && a <= 1000 && b >= -1000 && b <= 1000
+fn mulSafe(i32 a, i32 b) i32 {
+    require a >= -1000 && a <= 1000 && b >= -1000 && b <= 1000
     return a * b
 }
-int main() { return mulSafe(2, 3) }
+fn main() i32 { return mulSafe(2, 3) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*mulSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -274,11 +273,11 @@ int main(void) { return (int)` + sym + `(100000, 100000); }
 		{
 			name: "div_by_zero",
 			src: `package main
-int divSafe(int a, int b) {
-    require: b > 0
+fn divSafe(i32 a, i32 b) i32 {
+    require b > 0
     return a / b
 }
-int main() { return divSafe(10, 2) }
+fn main() i32 { return divSafe(10, 2) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*divSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -291,13 +290,13 @@ int main(void) { return (int)` + sym + `(10, 0); }
 		{
 			name: "null_unwrap",
 			src: `package main
-int unwrapOpt(int? x) {
-    require: x != NIL
-    return int(x)
+fn unwrapOpt(i32? x) i32 {
+    require x != nil
+    return i32(x)
 }
-int main() {
-    int? v = NIL
-    if v != NIL {
+fn main() i32 {
+    i32? v = nil
+    if v != nil {
         return unwrapOpt(v)
     }
     return 0
@@ -317,11 +316,11 @@ int main(void) {
 		{
 			name: "bitset_shift_oob",
 			src: `package main
-bool readBit(bitset[64] b, size_t i) {
-    require: i < 64
+fn readBit(bitset[64] b, usize i) bool {
+    require i < 64
     return b[i]
 }
-int main() {
+fn main() i32 {
     bitset[64] b = bitset[64](0)
     if readBit(b, 0) { return 1 }
     return 0
@@ -366,25 +365,24 @@ int main(void) { return (int)` + sym + `(0ULL, 64u); }
 func TestHardenedArrayFieldWritePersistence(t *testing.T) {
 	src := `package main
 struct Boxed {
-public:
-    [4]int arr
+    pub [4]i32 arr
 
     Boxed() {
-        this.arr = [4]int{}
+        this.arr = [4]i32{}
     }
 
-    void set(size_t i, int v) {
-        require: i < 4
+    pub fn set(usize i, i32 v) {
+        require i < 4
         this.arr[i] = v
     }
 
-    int get(size_t i) immut {
-        require: i < 4
+    pub fn get(usize i) i32 immut {
+        require i < 4
         return this.arr[i]
     }
 }
 
-int main() {
+fn main() i32 {
     Boxed b = Boxed()
     b.set(2, 77)
     b.set(0, 13)
@@ -406,14 +404,13 @@ int main() {
 func TestHardenedSingleEvalSideEffects(t *testing.T) {
 	src := `package main
 struct State {
-public:
-    int calls
+    pub i32 calls
 
     State() {
         this.calls = 0
     }
 
-    size_t idx() {
+    pub fn idx() usize {
         if this.calls < 100 {
             this.calls += 1
         }
@@ -421,9 +418,9 @@ public:
     }
 }
 
-int main() {
+fn main() i32 {
     State s = State()
-    [4]double arr = [4]double{10.0, 20.0, 30.0, 40.0}
+    [4]f64 arr = [4]f64{10.0, 20.0, 30.0, 40.0}
     arr[s.idx() % 4]++
     if s.calls != 1 {
         return 10
@@ -456,20 +453,19 @@ func TestHardenedImmutConstCleanCompile(t *testing.T) {
 	}
 	src := `package main
 struct Table {
-public:
-    [4]int vals
+    pub [4]i32 vals
 
     Table() {
-        this.vals = [4]int{5, 6, 7, 8}
+        this.vals = [4]i32{5, 6, 7, 8}
     }
 
-    int read(size_t i) immut {
-        require: i < 4
+    pub fn read(usize i) i32 immut {
+        require i < 4
         return this.vals[i]
     }
 }
 
-int main() {
+fn main() i32 {
     Table t = Table()
     if t.read(3) != 8 {
         return 1
@@ -513,24 +509,24 @@ func ccSupportsFlag(flag string) bool {
 
 func TestModeLibExportsAndSecretCompanionLink(t *testing.T) {
 	files := map[string]string{
-		"karsis.mod": "name = \"klib\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"klib\"\nkarsis = \"0.6\"\n",
 		"klib.krs": `package klib
-import ct
+import std/ct
 
-public const int MAGIC = 42
+pub const i32 MAGIC = 42
 
-private int privateMix(int x) {
-    require: x >= 0 && x <= 100
+fn privateMix(i32 x) i32 {
+    require x >= 0 && x <= 100
     return x + MAGIC
 }
 
-public int publicEntry(int x) {
-    require: x >= 0 && x <= 100
+pub fn publicEntry(i32 x) i32 {
+    require x >= 0 && x <= 100
     return privateMix(x)
 }
 
-public secret ui64 secretEntry(secret ui64 k) {
-    ui64 m = ui64(privateMix(1))
+pub fn secretEntry(secret u64 k) secret u64 {
+    u64 m = u64(privateMix(1))
     return ct.xor(k, secret(m))
 }
 `,
@@ -607,19 +603,19 @@ public secret ui64 secretEntry(secret ui64 k) {
 
 func TestSecretIsolationAndCTOps(t *testing.T) {
 	src := `package main
-import ct
+import std/ct
 
-secret ui64 useKey(secret ui64 a, secret ui64 b, secret bool pick) {
-    secret ui64 k0 = a
-    secret ui64 k1 = b
+fn useKey(secret u64 a, secret u64 b, secret bool pick) secret u64 {
+    secret u64 k0 = a
+    secret u64 k1 = b
     return ct.select(pick, k0, k1)
 }
 
-int main() {
-    secret ui64 x = 10
-    secret ui64 y = 20
+fn main() i32 {
+    secret u64 x = 10
+    secret u64 y = 20
     secret bool p = secret(true)
-    secret ui64 z = useKey(x, y, p)
+    secret u64 z = useKey(x, y, p)
     _ = z
     return 0
 }
@@ -647,11 +643,11 @@ int main() {
 
 func TestServiceEmitsNoRecoveryStub(t *testing.T) {
 	src := `package main
-service int worker() {
+service fn worker() i32 {
     return 0
 }
 
-int main() {
+fn main() i32 {
     return worker()
 }
 `

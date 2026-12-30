@@ -9,14 +9,14 @@ import (
 
 func TestTSExprGapsEndToEnd(t *testing.T) {
 	src := `package main
-import time
+import std/time
 
 struct Pair {
     i32 a
     i32 b
 }
 
-int main() {
+fn main() i32 {
     // pointer auto-deref
     i32 v = 10
     i32* p = &v
@@ -34,8 +34,8 @@ int main() {
     _ = bs
 
     // sizeof / alignof
-    size_t sz = sizeof(i32)
-    size_t al = alignof(i64)
+    usize sz = sizeof(i32)
+    usize al = alignof(i64)
     _ = sz
     _ = al
 
@@ -45,7 +45,7 @@ int main() {
 
     // CallConv bigint lit (-/+ and non-lit)
     i64 neg = i64(-5)
-    ui64 pos = ui64(+7)
+    u64 pos = u64(+7)
     i64 nonLit = i64(dv)
     _ = neg
     _ = pos
@@ -79,13 +79,13 @@ int main() {
 func TestTSStmtGapsEndToEnd(t *testing.T) {
 	src := `package main
 
-(i32, i32) pair() {
+fn pair() (i32, i32) {
     return {1, 2}
 }
 
-(i32 res) retWithEnsure(i32 x) {
-    require: x >= 0
-    ensure: res >= 0
+fn retWithEnsure(i32 x) (i32 res) {
+    require x >= 0
+    ensure res >= 0
     i32 touched = 0
     defer {
         touched = 1
@@ -94,7 +94,7 @@ func TestTSStmtGapsEndToEnd(t *testing.T) {
     return x
 }
 
-int main() {
+fn main() i32 {
     // multi-return assign into Vec/Slot index
     vec[i32] v = vec[i32]{0, 0}
     slot[i32] s = slot[i32]{}

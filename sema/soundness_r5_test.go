@@ -27,7 +27,7 @@ func TestSoundnessR5ThisFieldIncDecAndMultiAssign(t *testing.T) {
 	expectR5Err(t, "inc_invalidates_this_field_lt_bound", `package main
 struct Box {
     i32 n
-    void bad(i32 limit) {
+    fn bad(i32 limit) {
         if this.n < limit {
             this.n++
             i32 d = limit - this.n
@@ -37,17 +37,17 @@ struct Box {
         }
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR5Err(t, "multi_assign_invalidates_this_field", `package main
-(i32 x, i32 y) pair() {
+fn pair() (i32 x, i32 y) {
     x = 0
     y = 0
     return
 }
 struct Box {
     i32 n
-    void bad() {
+    fn bad() {
         if this.n > 0 {
             i32 a = 0
             this.n, a = pair()
@@ -57,12 +57,12 @@ struct Box {
         }
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR5Err(t, "inc_invalidates_this_field_not_zero", `package main
 struct Box {
     i32 n
-    void bad() {
+    fn bad() {
         if this.n == -1 {
             this.n++
             i32 x = 10 / this.n
@@ -70,7 +70,7 @@ struct Box {
         }
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 }
 
 // Bug 2: Stale GuardPred on guarded-NIL variables after `this.<field>` mutation,
@@ -126,22 +126,22 @@ func TestSoundnessR5ExprRefsVarAndGuardPred(t *testing.T) {
 // Bug 3: checkStdQualifiedCall missing NotNil check when unwrapping nullable stdlib structs.
 func TestSoundnessR5StdStructUnwrapNotNil(t *testing.T) {
 	expectR5Err(t, "unchecked_nullable_std_struct_unwrap", `package main
-import "net"
-void f(net.TcpConn? opt) {
+import std/net
+fn f(net.TcpConn? opt) {
     net.TcpConn c = net.TcpConn(opt)
     _ = c
 }
-int main() { return 0 }`, Options{VRACheck: true}, "requires proving")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "requires proving")
 
 	expectR5OK(t, "checked_nullable_std_struct_unwrap_ok", `package main
-import "net"
-void f(net.TcpConn? opt) {
-    if opt != NIL {
+import std/net
+fn f(net.TcpConn? opt) {
+    if opt != nil {
         net.TcpConn c = net.TcpConn(opt)
         _ = c
     }
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 }
 
 // Bug 4: Nullable unwrap casts must not strip IsImmut on view[T] or *T.
@@ -154,7 +154,7 @@ func TestSoundnessR5NullableUnwrapImmut(t *testing.T) {
 		c.vraState = NewState()
 		c.vraState.Vars["v"] = VarState{Iv: TopInterval(), Cong: TopCong(), NotNil: true}
 		conv := &syntax.ConversionExpr{
-			Type: &syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}},
+			Type: &syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}},
 			Expr: &syntax.IdentExpr{Name: "v"},
 		}
 		c.checkConversionExpr(conv, sc, nil)
@@ -190,25 +190,25 @@ func TestSoundnessR5NullableUnwrapImmut(t *testing.T) {
 // Bug 5: vraCheckCast must check Bitset sources so lossy Bitset -> int casts are rejected.
 func TestSoundnessR5BitsetCastLossy(t *testing.T) {
 	expectR5Err(t, "bitset16_to_ui8_rejected", `package main
-void f(bitset[16] b) {
-    ui8 x = ui8(b)
+fn f(bitset[16] b) {
+    u8 x = u8(b)
     _ = x
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot be proved lossless")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot be proved lossless")
 
 	expectR5OK(t, "bitset8_to_ui8_ok", `package main
-void f(bitset[8] b) {
-    ui8 x = ui8(b)
+fn f(bitset[8] b) {
+    u8 x = u8(b)
     _ = x
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 
 	expectR5OK(t, "bitset16_to_ui16_ok", `package main
-void f(bitset[16] b) {
-    ui16 x = ui16(b)
+fn f(bitset[16] b) {
+    u16 x = u16(b)
     _ = x
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 }
 
 // Bug 6: Loop termination checker bypasses for s.Post == nil (NE non-unit steps &
@@ -216,26 +216,26 @@ int main() { return 0 }`, Options{VRACheck: true})
 func TestSoundnessR5LoopTerminationBypasses(t *testing.T) {
 	// s.Post == nil: NE non-unit step and oscillating branches
 	expectR5Err(t, "ne_non_unit_plus_eq", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for i != n {
         i += 2
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "ne_non_unit_assign_add", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for i != n {
         i = i + 2
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "ne_oscillating_branches", `package main
-void f(int n, bool cond) {
-    int i = 0
+fn f(i32 n, bool cond) {
+    i32 i = 0
     for i != n {
         if cond {
             i++
@@ -244,66 +244,66 @@ void f(int n, bool cond) {
         }
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5OK(t, "ne_unit_step_ok", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for i != n {
         i++
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 
 	// s.Post != nil: compound ops, multi-assign, bound-advancing posts
 	expectR5Err(t, "post_mul_eq", `package main
-void f(int n) {
-    for int i = 1; i < n; i *= 1 {
+fn f(i32 n) {
+    for i32 i = 1; i < n; i *= 1 {
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_div_eq", `package main
-void f(int n) {
-    for int i = 10; i > n; i /= 2 {
+fn f(i32 n) {
+    for i32 i = 10; i > n; i /= 2 {
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_mod_eq", `package main
-void f(int n) {
-    for int i = 1; i < n; i %= 10 {
+fn f(i32 n) {
+    for i32 i = 1; i < n; i %= 10 {
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_multi_assign_loop_var", `package main
-(int x, int y) pair() {
+fn pair() (i32 x, i32 y) {
     x = 0
     y = 0
     return
 }
-void f(int n) {
-    int a = 0
-    for int i = 0; i < n; i, a = pair() {
+fn f(i32 n) {
+    i32 a = 0
+    for i32 i = 0; i < n; i, a = pair() {
     }
     _ = a
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_bound_advancing_inc", `package main
-void f(int x) {
-    for int i = 0; i < x; x++ {
+fn f(i32 x) {
+    for i32 i = 0; i < x; x++ {
         _ = i
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_bound_advancing_plus_eq", `package main
-void f(int x) {
-    for int i = 0; i < x; x += 1 {
+fn f(i32 x) {
+    for i32 i = 0; i < x; x += 1 {
         _ = i
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 }

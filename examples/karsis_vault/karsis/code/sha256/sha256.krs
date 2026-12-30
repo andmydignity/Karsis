@@ -1,6 +1,6 @@
 package sha256
 
-import ct
+import std/ct
 
 // ============================================================================
 // SHA-256 (FIPS 180-4) — constant-time, zero-heap, zero-recursion.
@@ -14,36 +14,36 @@ import ct
 //     init(h); used := absorb(h, data); finish(h, data[used:], totalLen, out)
 // ============================================================================
 
-public const size_t BLOCK_LEN = 64
-public const size_t DIGEST_LEN = 32
-public const size_t STATE_WORDS = 8
-public const size_t MAX_ABSORB = 4096   // bytes per absorb() call
-public const ui64 MAX_TOTAL = 1099511627776 // 2^40 bytes: keeps bit-length < 2^43
+pub const usize BLOCK_LEN = 64
+pub const usize DIGEST_LEN = 32
+pub const usize STATE_WORDS = 8
+pub const usize MAX_ABSORB = 4096   // bytes per absorb() call
+pub const u64 MAX_TOTAL = 1099511627776 // 2^40 bytes: keeps bit-length < 2^43
 
 
-private secret ui32 bigSigma0(secret ui32 x) {
+fn bigSigma0(secret u32 x) secret u32 {
     return ct.xor(ct.xor(ct.rotr(x, 2), ct.rotr(x, 13)), ct.rotr(x, 22))
 }
 
-private secret ui32 bigSigma1(secret ui32 x) {
+fn bigSigma1(secret u32 x) secret u32 {
     return ct.xor(ct.xor(ct.rotr(x, 6), ct.rotr(x, 11)), ct.rotr(x, 25))
 }
 
-private secret ui32 smallSigma0(secret ui32 x) {
+fn smallSigma0(secret u32 x) secret u32 {
     return ct.xor(ct.xor(ct.rotr(x, 7), ct.rotr(x, 18)), ct.shr(x, 3))
 }
 
-private secret ui32 smallSigma1(secret ui32 x) {
+fn smallSigma1(secret u32 x) secret u32 {
     return ct.xor(ct.xor(ct.rotr(x, 17), ct.rotr(x, 19)), ct.shr(x, 10))
 }
 
 // Ch(e,f,g) = (e & f) ^ (~e & g)
-private secret ui32 ch(secret ui32 e, secret ui32 f, secret ui32 g) {
+fn ch(secret u32 e, secret u32 f, secret u32 g) secret u32 {
     return ct.xor(ct.and(e, f), ct.and(ct.not(e), g))
 }
 
 // Maj(a,b,c) = (a & b) ^ (a & c) ^ (b & c)
-private secret ui32 maj(secret ui32 a, secret ui32 b, secret ui32 c) {
+fn maj(secret u32 a, secret u32 b, secret u32 c) secret u32 {
     return ct.xor(ct.xor(ct.and(a, b), ct.and(a, c)), ct.and(b, c))
 }
 
@@ -51,33 +51,33 @@ private secret ui32 maj(secret ui32 a, secret ui32 b, secret ui32 c) {
 // shifts and ORs. The explicit guards discharge the index proofs (they are
 // always true at the call sites below; a failed guard yields 0 rather than
 // touching memory).
-private secret ui32 loadBE32(immut view[secret ui8] b, size_t o) {
-    require: o <= 8192
+fn loadBE32(immut view[secret u8] b, usize o) secret u32 {
+    require o <= 8192
     e := o + 3
     if e < b.len {
-        secret ui32 b0 = ct.shl(ui32(b[o]), 24)
-        secret ui32 b1 = ct.shl(ui32(b[o + 1]), 16)
-        secret ui32 b2 = ct.shl(ui32(b[o + 2]), 8)
-        secret ui32 b3 = ui32(b[o + 3])
+        secret u32 b0 = ct.shl(u32(b[o]), 24)
+        secret u32 b1 = ct.shl(u32(b[o + 1]), 16)
+        secret u32 b2 = ct.shl(u32(b[o + 2]), 8)
+        secret u32 b3 = u32(b[o + 3])
         return ct.or(ct.or(b0, b1), ct.or(b2, b3))
     }
     return 0
 }
 
-private void storeBE32(view[secret ui8] b, size_t o, secret ui32 w) {
-    require: o <= 8192
+fn storeBE32(view[secret u8] b, usize o, secret u32 w) {
+    require o <= 8192
     e := o + 3
     if e < b.len {
-        b[o] = ct.trunc[ui8](ct.shr(w, 24))
-        b[o + 1] = ct.trunc[ui8](ct.shr(w, 16))
-        b[o + 2] = ct.trunc[ui8](ct.shr(w, 8))
-        b[o + 3] = ct.trunc[ui8](w)
+        b[o] = ct.trunc[u8](ct.shr(w, 24))
+        b[o + 1] = ct.trunc[u8](ct.shr(w, 16))
+        b[o + 2] = ct.trunc[u8](ct.shr(w, 8))
+        b[o + 3] = ct.trunc[u8](w)
     }
 }
 
 // Sets h to the SHA-256 initial hash value (sqrt of the first 8 primes).
-public void init(view[secret ui32] h) {
-    require: h.len >= 8
+pub fn init(view[secret u32] h) {
+    require h.len >= 8
     h[0] = 0x6a09e667
     h[1] = 0xbb67ae85
     h[2] = 0x3c6ef372
@@ -90,11 +90,11 @@ public void init(view[secret ui32] h) {
 
 // The compression function: folds exactly one 64-byte block into h.
 // Folds the 64-byte block data[off:off+64] into h.
-private void compress(view[secret ui32] h, immut view[secret ui8] data, size_t off) {
-    require: h.len >= 8, off <= 4032
+fn compress(view[secret u32] h, immut view[secret u8] data, usize off) {
+    require h.len >= 8, off <= 4032
     // Round constants: first 32 bits of the fractional parts of the cube roots
     // of the first 64 primes (public data; lives on the stack, no globals needed).
-    [64]ui32 kc = [64]ui32{
+    [64]u32 kc = [64]u32{
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
         0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
         0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
@@ -112,34 +112,34 @@ private void compress(view[secret ui32] h, immut view[secret ui8] data, size_t o
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
         0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
     }
-    [64](secret ui32) w = [64](secret ui32){}
+    [64](secret u32) w = [64](secret u32){}
 
     for t := range 0..15 {
-        size_t i = size_t(t)
+        usize i = usize(t)
         w[i] = loadBE32(data, off + i * 4)
     }
     for t := range 16..63 {
-        size_t i = size_t(t)
-        secret ui32 s1 = smallSigma1(w[i - 2])
-        secret ui32 s0 = smallSigma0(w[i - 15])
+        usize i = usize(t)
+        secret u32 s1 = smallSigma1(w[i - 2])
+        secret u32 s0 = smallSigma0(w[i - 15])
         w[i] = ct.wrapAdd(ct.wrapAdd(s1, w[i - 7]), ct.wrapAdd(s0, w[i - 16]))
     }
 
-    secret ui32 a = h[0]
-    secret ui32 b = h[1]
-    secret ui32 c = h[2]
-    secret ui32 d = h[3]
-    secret ui32 e = h[4]
-    secret ui32 f = h[5]
-    secret ui32 g = h[6]
-    secret ui32 hh = h[7]
+    secret u32 a = h[0]
+    secret u32 b = h[1]
+    secret u32 c = h[2]
+    secret u32 d = h[3]
+    secret u32 e = h[4]
+    secret u32 f = h[5]
+    secret u32 g = h[6]
+    secret u32 hh = h[7]
 
     for t := range 0..63 {
-        size_t i = size_t(t)
-        secret ui32 t1 = ct.wrapAdd(
+        usize i = usize(t)
+        secret u32 t1 = ct.wrapAdd(
             ct.wrapAdd(hh, bigSigma1(e)),
             ct.wrapAdd(ct.wrapAdd(ch(e, f, g), secret(kc[i])), w[i]))
-        secret ui32 t2 = ct.wrapAdd(bigSigma0(a), maj(a, b, c))
+        secret u32 t2 = ct.wrapAdd(bigSigma0(a), maj(a, b, c))
         hh = g
         g = f
         f = e
@@ -163,12 +163,12 @@ private void compress(view[secret ui32] h, immut view[secret ui8] data, size_t o
 
 // Absorbs every *complete* 64-byte block of `data` and returns the number of
 // bytes consumed; the caller feeds the remainder (< 64 bytes) to finish().
-public (size_t used) absorb(view[secret ui32] h, immut view[secret ui8] data) {
-    require: h.len >= 8, data.len <= 4096
-    ensure: used <= data.len
+pub fn absorb(view[secret u32] h, immut view[secret u8] data) (usize used) {
+    require h.len >= 8, data.len <= 4096
+    ensure used <= data.len
     used = 0
     for b := range 0..63 {
-        size_t off = size_t(b) * 64
+        usize off = usize(b) * 64
         e := off + 64
         if e <= data.len {
             compress(h, data, off)
@@ -186,13 +186,13 @@ public (size_t used) absorb(view[secret ui32] h, immut view[secret ui8] data) {
 // bytes that absorb() left over, fewer than 64 of them) where `total` is the
 // length of the *whole* hashed message in bytes, and writes the big-endian
 // digest into out[0:32].
-public void finish(view[secret ui32] h, immut view[secret ui8] data, size_t start, ui64 total, view[secret ui8] out) {
-    require: h.len >= 8, start <= 4096, out.len >= 32, total <= 1099511627776
-    [128](secret ui8) pad = [128](secret ui8){}
+pub fn finish(view[secret u32] h, immut view[secret u8] data, usize start, u64 total, view[secret u8] out) {
+    require h.len >= 8, start <= 4096, out.len >= 32, total <= 1099511627776
+    [128](secret u8) pad = [128](secret u8){}
 
-    size_t n = 0
+    usize n = 0
     for j := range 0..62 {
-        size_t k = size_t(j)
+        usize k = usize(j)
         idx := start + k
         if idx < data.len {
             pad[k] = data[idx]
@@ -202,31 +202,31 @@ public void finish(view[secret ui32] h, immut view[secret ui8] data, size_t star
     pad[n] = 0x80
 
     // Message length in bits, big-endian, in the last 8 bytes of the final block.
-    secret ui64 bits = secret(total * 8)
+    secret u64 bits = secret(total * 8)
     if n < 56 {
-        storeBE32(pad[0:128], 56, ct.trunc[ui32](ct.shr(bits, 32)))
-        storeBE32(pad[0:128], 60, ct.trunc[ui32](bits))
+        storeBE32(pad[0:128], 56, ct.trunc[u32](ct.shr(bits, 32)))
+        storeBE32(pad[0:128], 60, ct.trunc[u32](bits))
         compress(h, pad[0:128], 0)
     } else {
-        storeBE32(pad[0:128], 120, ct.trunc[ui32](ct.shr(bits, 32)))
-        storeBE32(pad[0:128], 124, ct.trunc[ui32](bits))
+        storeBE32(pad[0:128], 120, ct.trunc[u32](ct.shr(bits, 32)))
+        storeBE32(pad[0:128], 124, ct.trunc[u32](bits))
         compress(h, pad[0:128], 0)
         compress(h, pad[0:128], 64)
     }
 
     for i := range 0..7 {
-        size_t k = size_t(i)
+        usize k = usize(i)
         storeBE32(out, k * 4, h[k])
     }
     ct.wipe(pad[0:128])
 }
 
 // One-shot hash of an arbitrary (<= 4096 byte) secret message.
-public void digest(immut view[secret ui8] msg, view[secret ui8] out) {
-    require: msg.len <= 4096, out.len >= 32
-    [8](secret ui32) h = [8](secret ui32){}
+pub fn digest(immut view[secret u8] msg, view[secret u8] out) {
+    require msg.len <= 4096, out.len >= 32
+    [8](secret u32) h = [8](secret u32){}
     init(h[0:8])
     used := absorb(h[0:8], msg)
-    finish(h[0:8], msg, used, ui64(msg.len), out)
+    finish(h[0:8], msg, used, u64(msg.len), out)
     ct.wipe(h[0:8])
 }

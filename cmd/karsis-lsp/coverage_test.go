@@ -58,11 +58,11 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	subFile := filepath.Join(sub, "sub.krs")
-	if err := os.WriteFile(subFile, []byte("package sub\npublic int v() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(subFile, []byte("package sub\npub fn v() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mainFile := filepath.Join(proj, "main.krs")
-	savedMain := "package main\nimport \"sub\"\nint main() { _ = sub.v(); return 0 }\n"
+	savedMain := "package main\nimport \"sub\"\nfn main() i32 { _ = sub.v(); return 0 }\n"
 	if err := os.WriteFile(mainFile, []byte(savedMain), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 
 	// 2. Unsaved in-memory buffer under karsis.mod root (different from disk).
 	// Also tests that checkInMemory reuses cached package deps & extraTypes.
-	unsavedSub := "package sub\nstruct lowercase_bad { i32 x }\npublic int v() { return 1 }\n"
+	unsavedSub := "package sub\nstruct lowercase_bad { i32 x }\npub fn v() i32 { return 1 }\n"
 	subURI := "file://" + subFile
 	s.docs[subURI] = unsavedSub
 	out.Reset()
@@ -102,10 +102,10 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 
 	// 3. checkInMemory with lexer error and parser error.
 	s2, _ := newTestServer()
-	if prog, asts, ds := s2.checkInMemory("/tmp/lex.krs", "int main() { @ }", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
+	if prog, asts, ds := s2.checkInMemory("/tmp/lex.krs", "fn main() i32 { @ }", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
 		t.Fatalf("expected lexer error diags, got prog=%v asts=%v ds=%+v", prog, asts, ds)
 	}
-	if prog, asts, ds := s2.checkInMemory("/tmp/par.krs", "int main( {", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
+	if prog, asts, ds := s2.checkInMemory("/tmp/par.krs", "fn main( {", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
 		t.Fatalf("expected parser error diags, got prog=%v asts=%v ds=%+v", prog, asts, ds)
 	}
 
@@ -116,14 +116,14 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 		Structs: []*sema.StructInstance{{Type: &sema.Type{Name: "CachedBox"}}},
 		Enums:   []*sema.EnumInstance{{Type: &sema.Type{Name: "CachedKind"}}},
 	}
-	prog, _, _ := s3.checkInMemory("/tmp/use.krs", "package main\nstruct CachedBox { i32 x }\nenum CachedKind { A }\nvoid main() {}\n", "main", "main")
+	prog, _, _ := s3.checkInMemory("/tmp/use.krs", "package main\nstruct CachedBox { i32 x }\nenum CachedKind { A }\nfn main() {}\n", "main", "main")
 	if prog == nil {
 		t.Fatal("expected checkInMemory with cached extraTypes to succeed")
 	}
 
 	// 5. Severity mapping & cross-file filtering with non-project file.
 	tmpFile := filepath.Join(t.TempDir(), "warn.krs")
-	warnSrc := "struct bad_name { i32 x }\nvoid main() {}\n"
+	warnSrc := "struct bad_name { i32 x }\nfn main() {}\n"
 	s4, out4 := newTestServer()
 	s4.docs["file://"+tmpFile] = warnSrc
 	s4.checkAndPublish("file://" + tmpFile)
@@ -135,7 +135,7 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 	// 6. Unsaved edit with type error triggers severity 1 (Error).
 	errFile := filepath.Join(t.TempDir(), "err.krs")
 	s5, out5 := newTestServer()
-	s5.docs["file://"+errFile] = "void main() { i32 x = \"bad\" }\n"
+	s5.docs["file://"+errFile] = "fn main() { i32 x = \"bad\" }\n"
 	s5.checkAndPublish("file://" + errFile)
 	msg5 := decodeSingleMsg(t, out5)
 	diags5 := msg5["params"].(map[string]any)["diagnostics"].([]any)
@@ -152,7 +152,7 @@ func TestFormattingHelpers(t *testing.T) {
 	if got := formatExpr(&syntax.ThisExpr{}); got != "this" {
 		t.Fatalf("formatExpr(ThisExpr) = %q", got)
 	}
-	if got := formatExpr(&syntax.NilExpr{}); got != "NIL" {
+	if got := formatExpr(&syntax.NilExpr{}); got != "nil" {
 		t.Fatalf("formatExpr(NilExpr) = %q", got)
 	}
 	if got := formatExpr(&syntax.BoolLitExpr{Value: true}); got != "true" {
@@ -234,7 +234,7 @@ func TestFormattingHelpers(t *testing.T) {
 	if got := formatTypeExpr(&syntax.PointerType{Elem: &syntax.NamedType{Name: "T"}}); got != "T*" {
 		t.Fatalf("formatTypeExpr(PointerType) = %q", got)
 	}
-	if got := formatTypeExpr(&syntax.SecretType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}}); got != "secret ui8" {
+	if got := formatTypeExpr(&syntax.SecretType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}}); got != "secret u8" {
 		t.Fatalf("formatTypeExpr(SecretType) = %q", got)
 	}
 	if got := formatTypeExpr(&syntax.StreamType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}, Len: &syntax.IntLitExpr{Lexeme: "8"}}); got != "stream[i32, 8]" {
@@ -428,7 +428,7 @@ func TestHoverCompletionResolveDepAndVarType(t *testing.T) {
 	if _, tn, ok := resolveVarType("", lspPosition{}, "gWidget", prog); !ok || tn != "Widget" {
 		t.Fatalf("resolveVarType global failed: %q %v", tn, ok)
 	}
-	buf := "struct Foo {\n    void m() {\n        this.x\n    }\n}\nvoid f() {\n    mylib.Widget w = mylib.Widget{}\n    w2 := mylib.pubFn()\n}\n"
+	buf := "struct Foo {\n    fn m() {\n        this.x\n    }\n}\nfn f() {\n    mylib.Widget w = mylib.Widget{}\n    w2 := mylib.pubFn()\n}\n"
 	if _, tn, ok := resolveVarType(buf, lspPosition{Line: 2, Character: 12}, "this", prog); !ok || tn != "Foo" {
 		t.Fatalf("resolveVarType this failed: %q %v", tn, ok)
 	}
@@ -460,7 +460,7 @@ func TestHandleRequestLifecycle(t *testing.T) {
 	srcFile := filepath.Join(t.TempDir(), "app.krs")
 	uri := "file://" + srcFile
 	openParams, _ := json.Marshal(map[string]any{
-		"textDocument": map[string]any{"uri": uri, "text": "void main() {}\n"},
+		"textDocument": map[string]any{"uri": uri, "text": "fn main() {}\n"},
 	})
 	s.handleRequest(rpcRequest{JSONRPC: "2.0", Method: "textDocument/didOpen", Params: openParams})
 	if out.Len() == 0 {
@@ -470,7 +470,7 @@ func TestHandleRequestLifecycle(t *testing.T) {
 
 	chgParams, _ := json.Marshal(map[string]any{
 		"textDocument":   map[string]any{"uri": uri},
-		"contentChanges": []map[string]any{{"text": "int main() { return 0 }\n"}},
+		"contentChanges": []map[string]any{{"text": "fn main() i32 { return 0 }\n"}},
 	})
 	s.handleRequest(rpcRequest{JSONRPC: "2.0", Method: "textDocument/didChange", Params: chgParams})
 	if out.Len() == 0 {

@@ -35,17 +35,17 @@ func checkSnippetC17Cov(t *testing.T, src string, opts sema.Options, extraTypes 
 
 func TestC17CovCodegenStack_Generate(t *testing.T) {
 	src := `package main
-public struct Point {
-    int x
-    int y
+pub struct Point {
+    i32 x
+    i32 y
 }
-public int add(int a, int b) {
+pub fn add(i32 a, i32 b) i32 {
     return a + b
 }
-public int sumPoint(Point p) {
+pub fn sumPoint(Point p) i32 {
     return p.x + p.y
 }
-int main() {
+fn main() i32 {
     return add(1, 2)
 }
 `
@@ -65,11 +65,11 @@ int main() {
 	}
 
 	libProg := checkSnippetC17Cov(t, `package mathlib
-public struct Vec2 {
-    int x
-    int y
+pub struct Vec2 {
+    i32 x
+    i32 y
 }
-public int sum(int a, int b) {
+pub fn sum(i32 a, i32 b) i32 {
     return a + b
 }
 `, sema.Options{Mode: "lib", PkgName: "mathlib"}, "Vec2")
@@ -84,10 +84,10 @@ public int sum(int a, int b) {
 
 func TestC17CovCodegenStack_GeneratePackage(t *testing.T) {
 	src := `package main
-public int doubleIt(int x) {
+pub fn doubleIt(i32 x) i32 {
     return x * 2
 }
-int main() {
+fn main() i32 {
     return doubleIt(21)
 }
 `
@@ -107,11 +107,11 @@ int main() {
 	}
 
 	libSrc := `package pkglib
-public struct Pair {
-    int a
-    int b
+pub struct Pair {
+    i32 a
+    i32 b
 }
-public int addPair(Pair p) {
+pub fn addPair(Pair p) i32 {
     return p.a + p.b
 }
 `

@@ -7,10 +7,10 @@ import (
 func TestSliceTiledContainerRejected(t *testing.T) {
 	semaCovExpectErr(t, `package main
 struct P {
-	int x
-	int y
+	i32 x
+	i32 y
 }
-int main() {
+fn main() i32 {
 	tiled [4]P a = [4]P{}
 	_ = a[0:2]
 	return 0
@@ -18,24 +18,24 @@ int main() {
 
 	semaCovExpectErr(t, `package main
 struct P {
-	int x
-	int y
+	i32 x
+	i32 y
 }
-int main() {
+fn main() i32 {
 	tiled vec[P] v = vec[P]{}
 	_ = v[0:1]
 	return 0
 }`, Options{}, "cannot slice tiled container")
 
 	semaCovExpectErr(t, `package main
-int main() {
+fn main() i32 {
 	tiled [4]i32 a = [4]i32{1, 2, 3, 4}
 	_ = a[0:4]
 	return 0
 }`, Options{}, "cannot slice tiled container")
 
 	semaCovExpectErr(t, `package main
-int main() {
+fn main() i32 {
 	tiled vec[i32] v = vec[i32]{}
 	_ = v[0:2]
 	return 0
@@ -45,14 +45,14 @@ int main() {
 func TestNullableNarrowingInValuePositions(t *testing.T) {
 	// GUIDE.md useOpt pattern
 	semaCovExpectOK(t, `package main
-void useOpt(int? x) {
-	if x != NIL {
-		int y = x + 1
+fn useOpt(i32? x) {
+	if x != nil {
+		i32 y = x + 1
 		_ = y
 	}
 }
-int main() {
-	int? v = 42
+fn main() i32 {
+	i32? v = 42
 	useOpt(v)
 	return 0
 }`, Options{})
@@ -60,19 +60,19 @@ int main() {
 	// Value positions: init, assign, call arg, return, arithmetic, unary, comparisons, field access
 	semaCovExpectOK(t, `package main
 struct P {
-	int x
+	i32 x
 }
-int takeInt(int v) {
+fn takeInt(i32 v) i32 {
 	return v
 }
-int useAll(int? x, int? y, P? p, bool? b) {
-	int? opt2 = 5
-	if x != NIL {
-		int a = x
-		int b2 = 1 + x
-		int c = -x
-		int d = takeInt(x)
-		int? keep = x
+fn useAll(i32? x, i32? y, P? p, bool? b) i32 {
+	i32? opt2 = 5
+	if x != nil {
+		i32 a = x
+		i32 b2 = 1 + x
+		i32 c = -x
+		i32 d = takeInt(x)
+		i32? keep = x
 		bool lt = x < 10
 		bool cc = 0 < x < 10
 		bool eq = x == 5
@@ -84,33 +84,33 @@ int useAll(int? x, int? y, P? p, bool? b) {
 		_ = lt
 		_ = cc
 		_ = eq
-		x = NIL
+		x = nil
 		x = opt2
-		if y != NIL && x != NIL {
-			int e = x + y
+		if y != nil && x != nil {
+			i32 e = x + y
 			_ = e
 		}
-		if p != NIL {
-			int px = p.x
+		if p != nil {
+			i32 px = p.x
 			_ = px
 		}
-		if b != NIL {
+		if b != nil {
 			bool nb = !b
 			_ = nb
 		}
-		if x != NIL {
+		if x != nil {
 			return x
 		}
 	}
-	if x != NIL {
-		int explicit = int(x)
+	if x != nil {
+		i32 explicit = i32(x)
 		return explicit
 	}
 	return 0
 }
-int main() {
-	int? a = 1
-	int? b = 2
+fn main() i32 {
+	i32? a = 1
+	i32? b = 2
 	P? p = P{3}
 	bool? ok = true
 	_ = useAll(a, b, p, ok)
@@ -119,32 +119,32 @@ int main() {
 
 	// Unnarrowed T? must still be rejected in value positions
 	semaCovExpectErr(t, `package main
-void f(int? x) {
-	int y = x + 1
+fn f(i32? x) {
+	i32 y = x + 1
 	_ = y
 }
-int main() { return 0 }`, Options{}, "incompatible operand types")
+fn main() i32 { return 0 }`, Options{}, "incompatible operand types")
 
 	semaCovExpectErr(t, `package main
-void f(int? x) {
-	int y = x
+fn f(i32? x) {
+	i32 y = x
 	_ = y
 }
-int main() { return 0 }`, Options{}, "cannot initialize variable")
+fn main() i32 { return 0 }`, Options{}, "cannot initialize variable")
 
 	semaCovExpectErr(t, `package main
-void take(int v) { _ = v }
-void f(int? x) {
+fn take(i32 v) { _ = v }
+fn f(i32? x) {
 	take(x)
 }
-int main() { return 0 }`, Options{}, "cannot pass")
+fn main() i32 { return 0 }`, Options{}, "cannot pass")
 
 	// Taking address of narrowed T? must still be prohibited
 	semaCovExpectErr(t, `package main
-void f(int? x) {
-	if x != NIL {
+fn f(i32? x) {
+	if x != nil {
 		_ = &x
 	}
 }
-int main() { return 0 }`, Options{}, "taking the address of nullable type")
+fn main() i32 { return 0 }`, Options{}, "taking the address of nullable type")
 }

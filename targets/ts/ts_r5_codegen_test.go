@@ -64,34 +64,38 @@ func TestR5DeferBeforeEnsureAndTryNamedReturns(t *testing.T) {
 
 func TestR5AbsIntAndFClampHelpers(t *testing.T) {
 	e := newCovEmitter()
-	// math.absInt[i32]
+	// math.abs[i32]
 	i32Arg := &ir.LitExpr{Kind: ir.LitInt, Lexeme: "-5"}
 	i32Arg.Typ = sema.TI32
 	ctI32 := &sema.CallTarget{
 		Kind:     sema.CallStdFunc,
-		StdFunc:  &sema.StdFunc{Pkg: "math", Name: "absInt"},
+		StdFunc:  &sema.StdFunc{Pkg: "math", Name: "abs"},
 		TypeArgs: []sema.GenArg{{Type: sema.TI32}},
 	}
-	if got := e.emitStdCall(&ir.CallExpr{Target: ctI32, Args: []ir.Expr{i32Arg}}, ctI32, "math", "absInt", []string{"-5"}); !strings.Contains(got, "rt.karsisAbsInt(-5, -2147483648)") {
-		t.Fatalf("absInt[i32] = %q, want rt.karsisAbsInt(-5, -2147483648)", got)
+	if got := e.emitStdCall(&ir.CallExpr{Target: ctI32, Args: []ir.Expr{i32Arg}}, ctI32, "math", "abs", []string{"-5"}); !strings.Contains(got, "rt.karsisAbsInt(-5, -2147483648)") {
+		t.Fatalf("abs[i32] = %q, want rt.karsisAbsInt(-5, -2147483648)", got)
 	}
-	// math.absInt[i64]
+	// math.abs[i64]
 	i64Arg := &ir.LitExpr{Kind: ir.LitInt, Lexeme: "-5"}
 	i64Arg.Typ = sema.TI64
 	ctI64 := &sema.CallTarget{
 		Kind:     sema.CallStdFunc,
-		StdFunc:  &sema.StdFunc{Pkg: "math", Name: "absInt"},
+		StdFunc:  &sema.StdFunc{Pkg: "math", Name: "abs"},
 		TypeArgs: []sema.GenArg{{Type: sema.TI64}},
 	}
-	if got := e.emitStdCall(&ir.CallExpr{Target: ctI64, Args: []ir.Expr{i64Arg}}, ctI64, "math", "absInt", []string{"-5n"}); !strings.Contains(got, "rt.karsisAbsBig(-5n)") {
-		t.Fatalf("absInt[i64] = %q, want rt.karsisAbsBig(-5n)", got)
+	if got := e.emitStdCall(&ir.CallExpr{Target: ctI64, Args: []ir.Expr{i64Arg}}, ctI64, "math", "abs", []string{"-5n"}); !strings.Contains(got, "rt.karsisAbsBig(-5n)") {
+		t.Fatalf("abs[i64] = %q, want rt.karsisAbsBig(-5n)", got)
 	}
-	// math.fclamp
-	ctFC := &sema.CallTarget{Kind: sema.CallStdFunc, StdFunc: &sema.StdFunc{Pkg: "math", Name: "fclamp"}}
+	// math.clamp[f64]
+	ctFC := &sema.CallTarget{
+		Kind:     sema.CallStdFunc,
+		StdFunc:  &sema.StdFunc{Pkg: "math", Name: "clamp"},
+		TypeArgs: []sema.GenArg{{IsType: true, Type: sema.TDouble}},
+	}
 	fcCall := &ir.CallExpr{Target: ctFC}
 	fcCall.Typ = sema.TDouble
-	if got := e.emitStdCall(fcCall, ctFC, "math", "fclamp", []string{"1.0", "2.0", "0.5"}); got != "rt.karsisFClamp(1.0, 2.0, 0.5)" {
-		t.Fatalf("fclamp = %q, want rt.karsisFClamp(1.0, 2.0, 0.5)", got)
+	if got := e.emitStdCall(fcCall, ctFC, "math", "clamp", []string{"1.0", "2.0", "0.5"}); got != "rt.karsisFClamp(1.0, 2.0, 0.5)" {
+		t.Fatalf("clamp = %q, want rt.karsisFClamp(1.0, 2.0, 0.5)", got)
 	}
 
 	assertR5ContainsAll(t, RuntimeTS,

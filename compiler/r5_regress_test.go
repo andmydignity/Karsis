@@ -12,7 +12,7 @@ import (
 
 func TestR5SymlinkEscapeRejected(t *testing.T) {
 	outsideDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outsideDir, "secret.krs"), []byte("package evil\npublic int x() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(outsideDir, "secret.krs"), []byte("package evil\npub fn x() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -23,7 +23,7 @@ func TestR5SymlinkEscapeRejected(t *testing.T) {
 	if err := os.Symlink(outsideDir, filepath.Join(projDir, "evil")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\nimport \"evil\"\nint main() { return evil.x() }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\nimport \"evil\"\nfn main() i32 { return evil.x() }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -43,7 +43,7 @@ func TestR5HashPackageSkipsStageAndBakDirs(t *testing.T) {
 	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "lib.krs"), []byte("package mod\npublic int ok() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pkgDir, "lib.krs"), []byte("package mod\npub fn ok() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n\nrequire example.com/mod v1.0.0\n"), 0o644); err != nil {
@@ -131,7 +131,7 @@ func TestR5GetPackageDropsStaleLockVersion(t *testing.T) {
 	}
 
 	srcDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(srcDir, "pkg.krs"), []byte("package pkg\npublic int val() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(srcDir, "pkg.krs"), []byte("package pkg\npub fn val() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit(t, srcDir, "init")

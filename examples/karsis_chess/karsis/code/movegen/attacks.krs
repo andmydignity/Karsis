@@ -6,8 +6,8 @@ import board
 // Pure bitset[64] Attack Generation (Leapers + Sliding Rays)
 // ============================================================================
 
-public bitset[64] pawnAttacksBB(ui8 color, ui8 sq) {
-    require: {
+pub fn pawnAttacksBB(u8 color, u8 sq) bitset[64] {
+    require {
         color < 2
         sq < 64
     }
@@ -18,8 +18,8 @@ public bitset[64] pawnAttacksBB(ui8 color, ui8 sq) {
     return board.shiftSW(b) | board.shiftSE(b)
 }
 
-public bitset[64] knightAttacks(ui8 sq) {
-    require: {
+pub fn knightAttacks(u8 sq) bitset[64] {
+    require {
         sq < 64
     }
     bitset[64] b = board.singleBit(sq)
@@ -32,8 +32,8 @@ public bitset[64] knightAttacks(ui8 sq) {
     return (h1 << 16) | (h1 >> 16) | (h2 << 8) | (h2 >> 8)
 }
 
-public bitset[64] kingAttacks(ui8 sq) {
-    require: {
+pub fn kingAttacks(u8 sq) bitset[64] {
+    require {
         sq < 64
     }
     bitset[64] b = board.singleBit(sq)
@@ -44,8 +44,8 @@ public bitset[64] kingAttacks(ui8 sq) {
 }
 
 // Classical ray-sliding attacks in bitset[64] (fast, zero-memory, 100% VRA-proved)
-public bitset[64] bishopAttacks(ui8 sq, bitset[64] occ) {
-    require: {
+pub fn bishopAttacks(u8 sq, bitset[64] occ) bitset[64] {
+    require {
         sq < 64
     }
     bitset[64] attacks = board.ZERO_BB
@@ -90,8 +90,8 @@ public bitset[64] bishopAttacks(ui8 sq, bitset[64] occ) {
     return attacks
 }
 
-public bitset[64] rookAttacks(ui8 sq, bitset[64] occ) {
-    require: {
+pub fn rookAttacks(u8 sq, bitset[64] occ) bitset[64] {
+    require {
         sq < 64
     }
     bitset[64] attacks = board.ZERO_BB
@@ -136,40 +136,40 @@ public bitset[64] rookAttacks(ui8 sq, bitset[64] occ) {
     return attacks
 }
 
-public bitset[64] queenAttacks(ui8 sq, bitset[64] occ) {
-    require: {
+pub fn queenAttacks(u8 sq, bitset[64] occ) bitset[64] {
+    require {
         sq < 64
     }
     return bishopAttacks(sq, occ) | rookAttacks(sq, occ)
 }
 
 // Returns true if square `sq` is attacked by any piece of `byColor`
-public bool isSquareAttacked(immut board.Board* b, ui8 sq, ui8 byColor) {
-    require: {
+pub fn isSquareAttacked(immut board.Board* b, u8 sq, u8 byColor) bool {
+    require {
         sq < 64
         byColor < 2
     }
-    size_t c = size_t(byColor)
-    ui8 pawnDefColor = board.oppColor(byColor)
+    usize c = usize(byColor)
+    u8 pawnDefColor = board.oppColor(byColor)
     if pawnDefColor >= 2 {
         return false
     }
-    if (pawnAttacksBB(pawnDefColor, sq) & b.pieces[c][size_t(board.PAWN)]) != board.ZERO_BB {
+    if (pawnAttacksBB(pawnDefColor, sq) & b.pieces[c][usize(board.PAWN)]) != board.ZERO_BB {
         return true
     }
-    if (knightAttacks(sq) & b.pieces[c][size_t(board.KNIGHT)]) != board.ZERO_BB {
+    if (knightAttacks(sq) & b.pieces[c][usize(board.KNIGHT)]) != board.ZERO_BB {
         return true
     }
-    if (kingAttacks(sq) & b.pieces[c][size_t(board.KING)]) != board.ZERO_BB {
+    if (kingAttacks(sq) & b.pieces[c][usize(board.KING)]) != board.ZERO_BB {
         return true
     }
-    bitset[64] bq = b.pieces[c][size_t(board.BISHOP)] | b.pieces[c][size_t(board.QUEEN)]
+    bitset[64] bq = b.pieces[c][usize(board.BISHOP)] | b.pieces[c][usize(board.QUEEN)]
     if bq != board.ZERO_BB {
         if (bishopAttacks(sq, b.allOcc) & bq) != board.ZERO_BB {
             return true
         }
     }
-    bitset[64] rq = b.pieces[c][size_t(board.ROOK)] | b.pieces[c][size_t(board.QUEEN)]
+    bitset[64] rq = b.pieces[c][usize(board.ROOK)] | b.pieces[c][usize(board.QUEEN)]
     if rq != board.ZERO_BB {
         if (rookAttacks(sq, b.allOcc) & rq) != board.ZERO_BB {
             return true
@@ -178,15 +178,15 @@ public bool isSquareAttacked(immut board.Board* b, ui8 sq, ui8 byColor) {
     return false
 }
 
-public bool inCheck(immut board.Board* b, ui8 color) {
-    require: {
+pub fn inCheck(immut board.Board* b, u8 color) bool {
+    require {
         color < 2
     }
-    ui8 kSq = board.kingSquare(b, color)
+    u8 kSq = board.kingSquare(b, color)
     if kSq >= 64 {
         return false
     }
-    ui8 opp = board.oppColor(color)
+    u8 opp = board.oppColor(color)
     if opp >= 2 {
         return false
     }

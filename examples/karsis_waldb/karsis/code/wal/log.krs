@@ -9,69 +9,69 @@ import page
 // frame length, and sequence number is statically bounded by VRA!
 // ============================================================================
 
-private ui32 readU32LE(immut view[ui8] buf, size_t off) {
-    require: off <= 16380
+fn readU32LE(immut view[u8] buf, usize off) u32 {
+    require off <= 16380
     if off + 3 < buf.len {
-        ui32 b0 = ui32(buf[off])
-        ui32 b1 = ui32(buf[off + 1])
-        ui32 b2 = ui32(buf[off + 2])
-        ui32 b3 = ui32(buf[off + 3])
+        u32 b0 = u32(buf[off])
+        u32 b1 = u32(buf[off + 1])
+        u32 b2 = u32(buf[off + 2])
+        u32 b3 = u32(buf[off + 3])
         return b0 + (b1 * 256) + (b2 * 65536) + (b3 * 16777216)
     }
     return 0
 }
 
-private void writeU32LE(view[ui8] buf, size_t off, ui32 v) {
-    require: off <= 16380
+fn writeU32LE(view[u8] buf, usize off, u32 v) {
+    require off <= 16380
     if off + 3 < buf.len {
-        ui32 t0 = v % 256
-        ui32 r1 = v / 256
-        ui32 t1 = r1 % 256
-        ui32 r2 = r1 / 256
-        ui32 t2 = r2 % 256
-        ui32 t3 = r2 / 256
+        u32 t0 = v % 256
+        u32 r1 = v / 256
+        u32 t1 = r1 % 256
+        u32 r2 = r1 / 256
+        u32 t2 = r2 % 256
+        u32 t3 = r2 / 256
         if t0 <= 255 && t1 <= 255 && t2 <= 255 && t3 <= 255 {
-            buf[off] = ui8(t0)
-            buf[off + 1] = ui8(t1)
-            buf[off + 2] = ui8(t2)
-            buf[off + 3] = ui8(t3)
+            buf[off] = u8(t0)
+            buf[off + 1] = u8(t1)
+            buf[off + 2] = u8(t2)
+            buf[off + 3] = u8(t3)
         }
     }
 }
 
-private ui64 readU64LE(immut view[ui8] buf, size_t off) {
-    require: off <= 16376
+fn readU64LE(immut view[u8] buf, usize off) u64 {
+    require off <= 16376
     if off + 7 < buf.len {
-        ui32 lo = readU32LE(buf, off)
-        ui32 hi = readU32LE(buf, off + 4)
-        return ui64(lo) + (ui64(hi) * 4294967296)
+        u32 lo = readU32LE(buf, off)
+        u32 hi = readU32LE(buf, off + 4)
+        return u64(lo) + (u64(hi) * 4294967296)
     }
     return 0
 }
 
-private void writeU64LE(view[ui8] buf, size_t off, ui64 v) {
-    require: off <= 16376
+fn writeU64LE(view[u8] buf, usize off, u64 v) {
+    require off <= 16376
     if off + 7 < buf.len {
-        ui64 lo64 = v % 4294967296
-        ui64 hi64 = v / 4294967296
+        u64 lo64 = v % 4294967296
+        u64 hi64 = v / 4294967296
         if lo64 <= 4294967295 && hi64 <= 4294967295 {
-            writeU32LE(buf, off, ui32(lo64))
-            writeU32LE(buf, off + 4, ui32(hi64))
+            writeU32LE(buf, off, u32(lo64))
+            writeU32LE(buf, off + 4, u32(hi64))
         }
     }
 }
 
 // Appends a single authenticated frame to `logBuf[cursor..]`.
 // Returns (newCursor, WalErr).
-public (size_t newCursor, WalErr err) appendFrame(view[ui8] logBuf, size_t cursor, ui32 seq, ui32 op, ui32 key, immut view[ui8] val, immut view[ui8] macKey) {
-    require: macKey.len >= 16, cursor <= 16384
-    ensure: newCursor <= 16384
-    size_t vl = val.len
+pub fn appendFrame(view[u8] logBuf, usize cursor, u32 seq, u32 op, u32 key, immut view[u8] val, immut view[u8] macKey) (usize newCursor, WalErr err) {
+    require macKey.len >= 16, cursor <= 16384
+    ensure newCursor <= 16384
+    usize vl = val.len
     if vl > 256 {
         return {cursor, WalErr.VAL_TOO_LARGE}
     }
-    size_t bodyLen = 20 + vl
-    size_t frameLen = bodyLen + 8
+    usize bodyLen = 20 + vl
+    usize frameLen = bodyLen + 8
     if cursor + frameLen > logBuf.len || cursor + frameLen > 16384 {
         return {cursor, WalErr.LOG_FULL}
     }
@@ -80,28 +80,28 @@ public (size_t newCursor, WalErr err) appendFrame(view[ui8] logBuf, size_t curso
     }
 
     writeU32LE(logBuf, cursor, WAL_MAGIC)
-    size_t c4 = cursor + 4
+    usize c4 = cursor + 4
     if c4 <= 16380 {
         writeU32LE(logBuf, c4, seq)
     }
-    size_t c8 = cursor + 8
+    usize c8 = cursor + 8
     if c8 <= 16380 {
         writeU32LE(logBuf, c8, op)
     }
-    size_t c12 = cursor + 12
+    usize c12 = cursor + 12
     if c12 <= 16380 {
         writeU32LE(logBuf, c12, key)
     }
-    size_t c16 = cursor + 16
+    usize c16 = cursor + 16
     if c16 <= 16380 {
-        writeU32LE(logBuf, c16, ui32(vl))
+        writeU32LE(logBuf, c16, u32(vl))
     }
 
     // Copy payload bytes
     for i := range 0..255 {
         if i >= 0 && i < 256 {
-            size_t ii = size_t(i)
-            size_t dst = cursor + 20 + ii
+            usize ii = usize(i)
+            usize dst = cursor + 20 + ii
             if ii < vl && ii < val.len && dst < logBuf.len {
                 logBuf[dst] = val[ii]
             }
@@ -109,24 +109,24 @@ public (size_t newCursor, WalErr err) appendFrame(view[ui8] logBuf, size_t curso
     }
 
     // Copy header+payload into stack frame buffer to compute SipHash-2-4
-    [284]ui8 frameCopy = [284]ui8{}
+    [284]u8 frameCopy = [284]u8{}
     for i := range 0..283 {
         if i >= 0 && i < 284 {
-            size_t ii = size_t(i)
-            size_t src = cursor + ii
+            usize ii = usize(i)
+            usize src = cursor + ii
             if ii < bodyLen && src < logBuf.len {
                 frameCopy[ii] = logBuf[src]
             }
         }
     }
     if bodyLen <= 276 {
-        ui64 tag = seal.mac(macKey, frameCopy[0:bodyLen])
-        size_t tagOff = cursor + bodyLen
+        u64 tag = seal.mac(macKey, frameCopy[0:bodyLen])
+        usize tagOff = cursor + bodyLen
         if tagOff <= 16376 {
             writeU64LE(logBuf, tagOff, tag)
         }
     }
-    size_t nextCur = cursor + frameLen
+    usize nextCur = cursor + frameLen
     if nextCur > 16384 {
         return {cursor, WalErr.LOG_FULL}
     }
@@ -136,12 +136,12 @@ public (size_t newCursor, WalErr err) appendFrame(view[ui8] logBuf, size_t curso
 // Replays authenticated frames from `logBuf[0..logLen)` into slotted page `pg`.
 // Stops cleanly on the first corrupt/truncated tail frame (classic crash recovery!).
 // Returns (appliedCount, lastGoodSeq, stopErr).
-public (int applied, ui32 lastSeq, WalErr err) replayIntoPage(immut view[ui8] logBuf, size_t logLen, view[ui8] pg, immut view[ui8] macKey) {
-    require: pg.len >= 4096, macKey.len >= 16, logLen <= 16384
-    size_t cursor = 0
-    ui32 expectedSeq = 1
-    int appliedCount = 0
-    ui32 goodSeq = 0
+pub fn replayIntoPage(immut view[u8] logBuf, usize logLen, view[u8] pg, immut view[u8] macKey) (i32 applied, u32 lastSeq, WalErr err) {
+    require pg.len >= 4096, macKey.len >= 16, logLen <= 16384
+    usize cursor = 0
+    u32 expectedSeq = 1
+    i32 appliedCount = 0
+    u32 goodSeq = 0
 
     for iter := range 0..511 {
         _ = iter
@@ -151,14 +151,14 @@ public (int applied, ui32 lastSeq, WalErr err) replayIntoPage(immut view[ui8] lo
         if cursor + 28 > logLen || cursor + 28 > logBuf.len || cursor > 16380 {
             return {appliedCount, goodSeq, WalErr.TRUNCATED}
         }
-        ui32 magic = readU32LE(logBuf, cursor)
+        u32 magic = readU32LE(logBuf, cursor)
         if magic != WAL_MAGIC {
             return {appliedCount, goodSeq, WalErr.CORRUPT_MAGIC}
         }
-        ui32 seq = 0
-        ui32 op = 0
-        ui32 key = 0
-        ui32 valLenU = 0
+        u32 seq = 0
+        u32 op = 0
+        u32 key = 0
+        u32 valLenU = 0
         if cursor + 16 <= 16380 {
             seq = readU32LE(logBuf, cursor + 4)
             op = readU32LE(logBuf, cursor + 8)
@@ -172,19 +172,19 @@ public (int applied, ui32 lastSeq, WalErr err) replayIntoPage(immut view[ui8] lo
             return {appliedCount, goodSeq, WalErr.CORRUPT_SEQ}
         }
 
-        size_t valLen = size_t(valLenU)
-        size_t bodyLen = 20 + valLen
-        size_t frameLen = bodyLen + 8
+        usize valLen = usize(valLenU)
+        usize bodyLen = 20 + valLen
+        usize frameLen = bodyLen + 8
         if cursor + frameLen > logLen || cursor + frameLen > logBuf.len || bodyLen > 276 {
             return {appliedCount, goodSeq, WalErr.TRUNCATED}
         }
 
         // Authenticate frame in constant time
-        [284]ui8 frameCopy = [284]ui8{}
-        [256]ui8 valCopy = [256]ui8{}
+        [284]u8 frameCopy = [284]u8{}
+        [256]u8 valCopy = [256]u8{}
         for i := range 0..283 {
             if i >= 0 && i < 284 {
-                size_t ii = size_t(i)
+                usize ii = usize(i)
                 if ii < bodyLen && cursor + ii < logBuf.len {
                     frameCopy[ii] = logBuf[cursor + ii]
                 }
@@ -192,14 +192,14 @@ public (int applied, ui32 lastSeq, WalErr err) replayIntoPage(immut view[ui8] lo
         }
         for i := range 0..255 {
             if i >= 0 && i < 256 {
-                size_t ii = size_t(i)
+                usize ii = usize(i)
                 if ii < valLen && cursor + 20 + ii < logBuf.len {
                     valCopy[ii] = logBuf[cursor + 20 + ii]
                 }
             }
         }
-        size_t tagOff = cursor + bodyLen
-        ui64 storedTag = 0
+        usize tagOff = cursor + bodyLen
+        u64 storedTag = 0
         if tagOff <= 16376 {
             storedTag = readU64LE(logBuf, tagOff)
         }

@@ -10,18 +10,18 @@ func TestR3CompoundAssignAndBindLHS(t *testing.T) {
 	src := `package main
 
 struct Counter {
-    ui32 val
+    u32 val
     bitset[32] flags
 }
 
-void bumpView(view[bitset[32]] v) {
-    require: v.len > 0
+fn bumpView(view[bitset[32]] v) {
+    require v.len > 0
     v[0] ^= bitset[32](3)
     v[0] >>= 1
 }
 
-int main() {
-    bitset[32] b = bitset[32](ui32(0x80000000))
+fn main() i32 {
+    bitset[32] b = bitset[32](u32(0x80000000))
     bitset[32] br = b >> 1
     b &= bitset[32](0xff)
     b |= bitset[32](0x01)
@@ -34,7 +34,7 @@ int main() {
     arr[1] >>= 1
     bumpView(arr)
 
-    Counter c = Counter{8, bitset[32](ui32(0x80000000))}
+    Counter c = Counter{8, bitset[32](u32(0x80000000))}
     Counter* cp = &c
     cp.flags ^= bitset[32](2)
     cp.flags >>= 1
@@ -54,33 +54,33 @@ int main() {
 func TestR3Bitset64XorshiftAndMasking(t *testing.T) {
 	src := `package main
 
-bitset[64] xorshift64(bitset[64] x) {
+fn xorshift64(bitset[64] x) bitset[64] {
     x ^= x << 13
     x ^= x >> 7
     x ^= x << 17
     return x
 }
 
-bitset[32] mix32(bitset[32] x) {
+fn mix32(bitset[32] x) bitset[32] {
     x ^= x << 13
     x ^= x >> 17
     x ^= x << 5
     return x
 }
 
-bitset[16] mix16(bitset[16] x) {
+fn mix16(bitset[16] x) bitset[16] {
     x ^= x << 3
     x ^= x >> 5
     return x
 }
 
-int main() {
-    bitset[64] s64 = bitset[64](ui64(88172645463325252))
+fn main() i32 {
+    bitset[64] s64 = bitset[64](u64(88172645463325252))
     bitset[64] r64 = xorshift64(s64)
     bitset[64] inv64 = ~r64
-    bitset[32] s32 = bitset[32](ui32(2463534242))
+    bitset[32] s32 = bitset[32](u32(2463534242))
     bitset[32] r32 = mix32(s32)
-    bitset[16] s16 = bitset[16](ui16(0x1234))
+    bitset[16] s16 = bitset[16](u16(0x1234))
     bitset[16] r16 = mix16(s16)
     _ = inv64; _ = r32; _ = r16
     return 0
@@ -97,11 +97,11 @@ int main() {
 
 func TestR3OSArgsAndCKeywords(t *testing.T) {
 	src := `package main
-import os
-import io
+import std/os
+import std/io
 
-int main() {
-    size_t n = os.argc()
+fn main() i32 {
+    usize n = os.argc()
     if n > 0 {
         buf := [64]char{}
         got, err := os.argv(0, buf)
@@ -109,12 +109,12 @@ int main() {
             _ = got
         }
     }
-    int template = 1
-    int namespace = 2
-    int virtual = 3
-    int class = 4
-    int delete = 5
-    int new = 6
+    i32 template = 1
+    i32 namespace = 2
+    i32 virtual = 3
+    i32 class = 4
+    i32 delete = 5
+    i32 new = 6
     _ = template; _ = namespace; _ = virtual; _ = class; _ = delete; _ = new
     return 0
 }
@@ -132,24 +132,24 @@ int main() {
 func TestR3NullableNilEquality(t *testing.T) {
 	src := `package main
 
-i32 check(i32? opt) {
-    if opt == NIL {
+fn check(i32? opt) i32 {
+    if opt == nil {
         return -1
     }
-    if opt != NIL {
+    if opt != nil {
         return 1
     }
-    if NIL == opt {
+    if nil == opt {
         return -2
     }
-    if NIL != opt {
+    if nil != opt {
         return 2
     }
     return 0
 }
 
-int main() {
-    i32? a = NIL
+fn main() i32 {
+    i32? a = nil
     i32 r = check(a)
     _ = r
     return 0
@@ -164,15 +164,15 @@ int main() {
 
 func TestR3Bitset64ZeroAndTimeUnits(t *testing.T) {
 	src := `package main
-import time
+import std/time
 
-int main() {
+fn main() i32 {
     bitset[64] flags = bitset[64](0)
     time.Instant ts = time.now()
-    ui64 ns = ts.elapsed().to[time.NS]()
-    ui64 us = ts.elapsed().to[time.US]()
-    ui64 ms = ts.elapsed().to[time.MS]()
-    ui64 sec = ts.elapsed().to[time.SEC]()
+    u64 ns = ts.elapsed().to[time.NS]()
+    u64 us = ts.elapsed().to[time.US]()
+    u64 ms = ts.elapsed().to[time.MS]()
+    u64 sec = ts.elapsed().to[time.SEC]()
     _ = flags; _ = ns; _ = us; _ = ms; _ = sec
     return 0
 }

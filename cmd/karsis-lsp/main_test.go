@@ -13,15 +13,15 @@ import (
 
 func TestHoverSignatureAndCompletion(t *testing.T) {
 	src := `package main
-import "time"
+import "std/time"
 
-(i32 res) clampAdd(i32 a, i32 b) {
-    require: a >= 0, b >= 0 && b <= 100
-    ensure: res >= 0
+fn clampAdd(i32 a, i32 b) (i32 res) {
+    require a >= 0, b >= 0 && b <= 100
+    ensure res >= 0
     return a + b
 }
 
-int main() {
+fn main() i32 {
     i32 x = clampAdd(1, 2)
     time.SystemTime st = time.unixNow()
     time.DateTime dt = st.toUTC()
@@ -97,17 +97,17 @@ int main() {
 
 func TestMethodCompletionAndGenericSignatureHelp(t *testing.T) {
 	src := `package main
-import "time"
+import "std/time"
 
 struct Counter {
-    public: int val
-    void inc(int d) {
-        require: d > 0
+    pub i32 val
+    pub fn inc(i32 d) {
+        require d > 0
         this.val += d
     }
 }
 
-int main() {
+fn main() i32 {
     Counter c = Counter{0}
     c.inc(1)
     time.SystemTime st = time.unixNow()
@@ -174,15 +174,13 @@ int main() {
 
 func TestStrBufConvErrAndThisCompletion(t *testing.T) {
 	src := `package main
-import "conv"
-import "io"
+import "std/conv"
+import "std/io"
 
 struct Woman {
-    private:
-    ui8 age
-    public:
-    [20]char name
-    void printAbouts() {
+    u8 age
+    pub [20]char name
+    pub fn printAbouts() {
         _ = io.println(this.name)
         a := conv.StrBuf[4]()
         a.fmt(this.age)
@@ -192,7 +190,7 @@ struct Woman {
     }
 }
 
-int main() { return 0 }
+fn main() i32 { return 0 }
 `
 	s := newServer()
 	uri := "file:///tmp/woman.krs"
@@ -213,13 +211,13 @@ int main() { return 0 }
 	}
 
 	// 1. `this.` suggests struct fields (`age`, `name`) and methods (`printAbouts`)
-	thisItems := s.handleCompletion(uri, lspPosition{Line: 10, Character: 28})
+	thisItems := s.handleCompletion(uri, lspPosition{Line: 8, Character: 28})
 	if !has(thisItems, "age") || !has(thisItems, "name") || !has(thisItems, "printAbouts") {
 		t.Fatalf("missing fields/methods on this.: %+v", thisItems)
 	}
 
 	// 2. `a.` on `a := conv.StrBuf[4]()` suggests StrBuf methods (`fmt`, `err`, `raw`, `len`, `reset`)
-	aItems := s.handleCompletion(uri, lspPosition{Line: 12, Character: 10})
+	aItems := s.handleCompletion(uri, lspPosition{Line: 10, Character: 10})
 	for _, want := range []string{"fmt", "err", "raw", "len", "reset", "str", "ch"} {
 		if !has(aItems, want) {
 			t.Fatalf("missing %q on a. (StrBuf): %+v", want, aItems)
@@ -227,7 +225,7 @@ int main() { return 0 }
 	}
 
 	// 3. `conv.Err.` suggests enum variants (`OK`, `EMPTY`, `INVALID_SYNTAX`, `OVERFLOW`, `BUFFER_TOO_SMALL`)
-	errItems := s.handleCompletion(uri, lspPosition{Line: 13, Character: 31})
+	errItems := s.handleCompletion(uri, lspPosition{Line: 11, Character: 31})
 	for _, want := range []string{"OK", "EMPTY", "INVALID_SYNTAX", "OVERFLOW", "BUFFER_TOO_SMALL"} {
 		if !has(errItems, want) {
 			t.Fatalf("missing %q on conv.Err.: %+v", want, errItems)
@@ -237,9 +235,9 @@ int main() { return 0 }
 
 func TestUninstantiatedGenericFuncSupport(t *testing.T) {
 	src := `package main
-import "io"
+import "std/io"
 
-([N]char answer, io.Err err) askUser[size_t N](immut view[char] msg) {
+fn askUser[usize N](immut view[char] msg) ([N]char answer, io.Err err) {
     err = io.println(msg)
     answer = [N]char{}
     if err != io.Err.OK { return }
@@ -247,7 +245,7 @@ import "io"
     return
 }
 
-int main() {
+fn main() i32 {
     askUser[32]("hi")
     return 0
 }
@@ -264,17 +262,17 @@ int main() {
 
 	// 1. Hover on uninstantiated `askUser`
 	h := s.handleHover(uri, lspPosition{Line: 12, Character: 10})
-	if h == nil || !strings.Contains(h.Contents.Value, "askUser[size_t N](immut view[char] msg)") {
+	if h == nil || !strings.Contains(h.Contents.Value, "askUser[usize N](immut view[char] msg)") {
 		t.Fatalf("unexpected askUser hover: %+v", h)
 	}
 
 	// 2. SignatureHelp inside `askUser[` and `askUser[32](`
 	shB := s.handleSignatureHelp(uri, lspPosition{Line: 12, Character: 16})
-	if shB == nil || !strings.Contains(shB.Signatures[0].Label, "askUser[size_t N]") {
+	if shB == nil || !strings.Contains(shB.Signatures[0].Label, "askUser[usize N]") {
 		t.Fatalf("expected signatureHelp inside askUser[, got %+v", shB)
 	}
 	shP := s.handleSignatureHelp(uri, lspPosition{Line: 12, Character: 20})
-	if shP == nil || !strings.Contains(shP.Signatures[0].Label, "askUser[size_t N]") {
+	if shP == nil || !strings.Contains(shP.Signatures[0].Label, "askUser[usize N]") {
 		t.Fatalf("expected signatureHelp inside askUser[32](, got %+v", shP)
 	}
 
@@ -282,7 +280,7 @@ int main() {
 	items := s.handleCompletion(uri, lspPosition{Line: 12, Character: 8})
 	found := false
 	for _, it := range items {
-		if it.Label == "askUser" && strings.Contains(it.Detail, "askUser[size_t N](immut view[char] msg)") {
+		if it.Label == "askUser" && strings.Contains(it.Detail, "askUser[usize N](immut view[char] msg)") {
 			found = true
 		}
 	}
@@ -383,7 +381,7 @@ func TestReadMsgMaxContentLength(t *testing.T) {
 func TestDidCloseClearsCacheAndPublishesEmptyDiagnostics(t *testing.T) {
 	s, out := newTestServer()
 	uri := "file:///tmp/close.krs"
-	s.docs[uri] = "int main() { return 0 }"
+	s.docs[uri] = "fn main() i32 { return 0 }"
 	s.last[uri] = &sema.CheckedProgram{}
 	s.asts[uri] = []*syntax.File{{}}
 
@@ -569,18 +567,18 @@ func TestFormatTypeExprVecAndSlot(t *testing.T) {
 func TestHandleInlayHints(t *testing.T) {
 	src := `package main
 
-i32 alwaysPos(i32 x) {
-    require: x >= 0
+fn alwaysPos(i32 x) i32 {
+    require x >= 0
     return x + 1
 }
 
-(i32 res) explicitEnsure(i32 x) {
-    require: x >= 0
-    ensure: res >= 1
+fn explicitEnsure(i32 x) (i32 res) {
+    require x >= 0
+    ensure res >= 1
     return x + 1
 }
 
-int main() { return 0 }
+fn main() i32 { return 0 }
 `
 	s, _ := newTestServer()
 	uri := "file:///tmp/inlay.krs"

@@ -11,11 +11,11 @@ func TestLabeledLoopsAndTrySyntax(t *testing.T) {
 
 enum Err { OK, FAIL }
 
-(int, Err) helper(int x) {
+fn helper(i32 x) (i32, Err) {
     return {x, Err.OK}
 }
 
-Err run() {
+fn run() Err {
     a := try helper(1)
     try helper(a)
 outer:

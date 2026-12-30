@@ -1,9 +1,9 @@
-import "math"
+import std/math
 
 struct Vec3 {
-    double x
-    double y
-    double z
+    f64 x
+    f64 y
+    f64 z
 }
 
 struct Vec2 {
@@ -17,24 +17,24 @@ struct Edge {
 }
 
 // Pack 0..255 RGBA channels into little-endian 0xAABBGGRR for HTML5 ImageData.
-ui32 packRGBA(ui32 r, ui32 g, ui32 b, ui32 a) {
-    require: r <= 255 && g <= 255 && b <= 255 && a <= 255
+fn packRGBA(u32 r, u32 g, u32 b, u32 a) u32 {
+    require r <= 255 && g <= 255 && b <= 255 && a <= 255
     return a * 16777216 + b * 65536 + g * 256 + r
 }
 
-void putPixel(view[ui32] buf, i32 w, i32 h, i32 x, i32 y, ui32 color) {
+fn putPixel(view[u32] buf, i32 w, i32 h, i32 x, i32 y, u32 color) {
     if x < 0 || x >= w || y < 0 || y >= h {
         return
     }
-    size_t idx = size_t(y) * size_t(w) + size_t(x)
+    usize idx = usize(y) * usize(w) + usize(x)
     if idx < buf.len {
         buf[idx] = color
     }
 }
 
-void drawDisc(view[ui32] buf, i32 w, i32 h, i32 cx, i32 cy, i32 radius, ui32 color) {
-    require: 0 <= radius && radius <= 16
-    require: cx >= -16384 && cx <= 16384 && cy >= -16384 && cy <= 16384
+fn drawDisc(view[u32] buf, i32 w, i32 h, i32 cx, i32 cy, i32 radius, u32 color) {
+    require 0 <= radius && radius <= 16
+    require cx >= -16384 && cx <= 16384 && cy >= -16384 && cy <= 16384
     for dy := -radius; dy <= radius; dy++ {
         for dx := -radius; dx <= radius; dx++ {
             if dx * dx + dy * dy <= radius * radius {
@@ -44,9 +44,9 @@ void drawDisc(view[ui32] buf, i32 w, i32 h, i32 cx, i32 cy, i32 radius, ui32 col
     }
 }
 
-void drawLine(view[ui32] buf, i32 w, i32 h, i32 x0, i32 y0, i32 x1, i32 y1, ui32 color) {
-    require: x0 >= -16384 && x0 <= 16384 && y0 >= -16384 && y0 <= 16384
-    require: x1 >= -16384 && x1 <= 16384 && y1 >= -16384 && y1 <= 16384
+fn drawLine(view[u32] buf, i32 w, i32 h, i32 x0, i32 y0, i32 x1, i32 y1, u32 color) {
+    require x0 >= -16384 && x0 <= 16384 && y0 >= -16384 && y0 <= 16384
+    require x1 >= -16384 && x1 <= 16384 && y1 >= -16384 && y1 <= 16384
     i32 dx = x1 - x0
     if dx < 0 {
         dx = -dx
@@ -91,7 +91,7 @@ void drawLine(view[ui32] buf, i32 w, i32 h, i32 x0, i32 y0, i32 x1, i32 y1, ui32
     }
 }
 
-i32 clampCoord(double v) {
+fn clampCoord(f64 v) i32 {
     n, ok := math.tryToI64(math.floor(v))
     if !ok {
         return 0
@@ -105,38 +105,38 @@ i32 clampCoord(double v) {
     return i32(n)
 }
 
-Vec2 projectPoint(Vec3 v, double ax, double ay, i32 w, i32 h) {
-    double cy = math.cos(ay)
-    double sy = math.sin(ay)
-    double x1 = v.x * cy - v.z * sy
-    double z1 = v.x * sy + v.z * cy
+fn projectPoint(Vec3 v, f64 ax, f64 ay, i32 w, i32 h) Vec2 {
+    f64 cy = math.cos(ay)
+    f64 sy = math.sin(ay)
+    f64 x1 = v.x * cy - v.z * sy
+    f64 z1 = v.x * sy + v.z * cy
 
-    double cx = math.cos(ax)
-    double sx = math.sin(ax)
-    double y2 = v.y * cx - z1 * sx
-    double z2 = v.y * sx + z1 * cx
+    f64 cx = math.cos(ax)
+    f64 sx = math.sin(ax)
+    f64 y2 = v.y * cx - z1 * sx
+    f64 z2 = v.y * sx + z1 * cx
 
-    double dist = 4.0 + z2
+    f64 dist = 4.0 + z2
     if dist < 0.5 {
         dist = 0.5
     }
-    double scale = double(h) * 0.85 / dist
-    i32 px = clampCoord(double(w) * 0.5 + x1 * scale)
-    i32 py = clampCoord(double(h) * 0.5 - y2 * scale)
+    f64 scale = f64(h) * 0.85 / dist
+    i32 px = clampCoord(f64(w) * 0.5 + x1 * scale)
+    i32 py = clampCoord(f64(h) * 0.5 - y2 * scale)
     return Vec2{px, py}
 }
 
-public void renderFrame(view[ui32] buf, i32 w, i32 h, double t) {
-    require: w > 0 && w <= 4096 && h > 0 && h <= 4096
+pub fn renderFrame(view[u32] buf, i32 w, i32 h, f64 t) {
+    require w > 0 && w <= 4096 && h > 0 && h <= 4096
     // Clear with a subtle dark blue-slate vertical gradient.
     for y := 0; y < h; y++ {
-        ui32 r = ui32(10 + (y * 16) / h)
-        ui32 g = ui32(14 + (y * 22) / h)
-        ui32 b = ui32(28 + (y * 36) / h)
+        u32 r = u32(10 + (y * 16) / h)
+        u32 g = u32(14 + (y * 22) / h)
+        u32 b = u32(28 + (y * 36) / h)
         if r > 255 { r = 255 }
         if g > 255 { g = 255 }
         if b > 255 { b = 255 }
-        ui32 bg = packRGBA(r, g, b, 255)
+        u32 bg = packRGBA(r, g, b, 255)
         for x := 0; x < w; x++ {
             putPixel(buf, w, h, x, y, bg)
         }
@@ -162,13 +162,13 @@ public void renderFrame(view[ui32] buf, i32 w, i32 h, double t) {
     }
 
     [8]Vec2 projected = [8]Vec2{}
-    double ax = t * 0.7
-    double ay = t * 1.1
+    f64 ax = t * 0.7
+    f64 ay = t * 1.1
     for i := 0; i < 8; i++ {
         projected[i] = projectPoint(verts[i], ax, ay, w, h)
     }
 
-    ui32 edgeColor = packRGBA(80, 210, 255, 255)
+    u32 edgeColor = packRGBA(80, 210, 255, 255)
     for i := 0; i < 12; i++ {
         i32 ia = edges[i].a
         i32 ib = edges[i].b
@@ -184,7 +184,7 @@ public void renderFrame(view[ui32] buf, i32 w, i32 h, double t) {
         }
     }
 
-    ui32 vertexColor = packRGBA(255, 190, 90, 255)
+    u32 vertexColor = packRGBA(255, 190, 90, 255)
     for i := 0; i < 8; i++ {
         i32 px = projected[i].x
         i32 py = projected[i].y

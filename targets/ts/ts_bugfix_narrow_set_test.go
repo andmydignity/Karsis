@@ -9,10 +9,10 @@ import (
 
 func TestTSVecAndSlotSetNotMangled(t *testing.T) {
 	src := `package main
-int main() {
-	vec[int] v = vec[int]{1, 2, 3}
+fn main() i32 {
+	vec[i32] v = vec[i32]{1, 2, 3}
 	v.set(1, 99)
-	slot[int] s = slot[int]{}
+	slot[i32] s = slot[i32]{}
 	h := s.insert(10)
 	s.set(h, 20)
 	_ = v[1]
@@ -32,28 +32,28 @@ int main() {
 func TestTSNarrowedNullableUnwrap(t *testing.T) {
 	src := `package main
 struct P {
-	int x
+	i32 x
 }
-int takeInt(int v) {
+fn takeInt(i32 v) i32 {
 	return v
 }
-int useOpt(int? x, P? p) {
-	if x != NIL && x < 1000 {
-		int y = x + 1
-		int z = x
-		int w = takeInt(x)
+fn useOpt(i32? x, P? p) i32 {
+	if x != nil && x < 1000 {
+		i32 y = x + 1
+		i32 z = x
+		i32 w = takeInt(x)
 		_ = y
 		_ = z
 		_ = w
-		if p != NIL {
+		if p != nil {
 			return p.x
 		}
 		return x
 	}
 	return 0
 }
-int main() {
-	int? x = 41
+fn main() i32 {
+	i32? x = 41
 	P? p = P{7}
 	return useOpt(x, p)
 }

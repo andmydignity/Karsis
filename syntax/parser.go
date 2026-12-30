@@ -71,11 +71,7 @@ func PrescanFile(toks []Token) (types []string, pkgs []string) {
 			continue
 		}
 		switch t.Kind {
-		case STRUCT, BOX, ENUM, INTERFACE:
-			if i+1 < len(toks) && toks[i+1].Kind == IDENT {
-				types = append(types, toks[i+1].Lexeme)
-			}
-		case AS:
+		case STRUCT, BOX, ENUM, INTERFACE, TYPE:
 			if i+1 < len(toks) && toks[i+1].Kind == IDENT {
 				types = append(types, toks[i+1].Lexeme)
 			}
@@ -83,14 +79,21 @@ func PrescanFile(toks []Token) (types []string, pkgs []string) {
 			if i+1 < len(toks) {
 				next := toks[i+1]
 				alias := ""
+				j := i + 2
 				if next.Kind == IDENT {
 					alias = next.Lexeme
+					for j+1 < len(toks) && toks[j].Kind == SLASH && toks[j+1].Kind == IDENT {
+						alias = toks[j+1].Lexeme
+						j += 2
+					}
 				} else if next.Kind == STRING && len(next.Lexeme) >= 2 {
 					alias = lastPathSeg(next.Lexeme[1 : len(next.Lexeme)-1])
 				}
-				if i+3 < len(toks) && toks[i+2].Kind == AS && toks[i+3].Kind == IDENT {
-					alias = toks[i+3].Lexeme
-					i += 3
+				if j+1 < len(toks) && toks[j].Kind == AS && toks[j+1].Kind == IDENT {
+					alias = toks[j+1].Lexeme
+					i = j + 1
+				} else {
+					i = j - 1
 				}
 				if alias != "" {
 					pkgs = append(pkgs, alias)
@@ -179,8 +182,7 @@ func (p *Parser) syncDecl() {
 	for p.cur().Kind != EOF {
 		switch p.cur().Kind {
 		case STRUCT, BOX, ENUM, INTERFACE,
-			PUBLIC, PRIVATE, CONST, IMMUT,
-			SERVICE:
+			PUB, CONST, IMMUT, FN, TYPE, SERVICE:
 			return
 		}
 		p.advance()
@@ -227,17 +229,17 @@ func (p *Parser) parseImport() ImportDecl {
 		}
 		imp.IsStr = true
 	} else {
-		imp.Path = p.expect(IDENT).Lexeme
+		path := p.expect(IDENT).Lexeme
+		for p.match(SLASH) {
+			path += "/" + p.expect(IDENT).Lexeme
+		}
+		imp.Path = path
 	}
 	if p.match(AS) {
 		imp.Alias = p.expect(IDENT).Lexeme
 		p.pkgNames[imp.Alias] = true
 	} else {
-		alias := imp.Path
-		if imp.IsStr {
-			alias = lastPathSeg(alias)
-		}
-		p.pkgNames[alias] = true
+		p.pkgNames[lastPathSeg(imp.Path)] = true
 	}
 	p.expectSemi()
 	return imp
@@ -246,12 +248,8 @@ func (p *Parser) parseImport() ImportDecl {
 func (p *Parser) parseTopLevelDecl() Decl {
 	pos := p.cur().Pos
 	vis := VisDefault
-	if p.cur().Kind == PUBLIC {
+	if p.match(PUB) {
 		vis = VisPublic
-		p.advance()
-	} else if p.cur().Kind == PRIVATE {
-		vis = VisPrivate
-		p.advance()
 	}
 
 	switch p.cur().Kind {
@@ -265,11 +263,9 @@ func (p *Parser) parseTopLevelDecl() Decl {
 		}
 		return p.parseGlobalDecl(pos, vis, true)
 	case IMMUT:
-		// Disambiguate `immut view[char] as Str` (type alias) vs `immut ... x = ...` (global decl)
-		if p.looksLikeTypeAlias() {
-			return p.parseTypeAliasDecl(pos, vis)
-		}
 		return p.parseGlobalDecl(pos, vis, false)
+	case TYPE:
+		return p.parseTypeAliasDecl(pos, vis)
 	case STRUCT:
 		return p.parseStructDecl(pos, vis, false)
 	case BOX:
@@ -280,13 +276,9 @@ func (p *Parser) parseTopLevelDecl() Decl {
 		return p.parseInterfaceDecl(pos, vis)
 	case SERVICE:
 		return p.parseFuncDecl(pos, vis, true)
+	case FN:
+		return p.parseFuncDecl(pos, vis, false)
 	default:
-		if p.looksLikeTypeAlias() {
-			return p.parseTypeAliasDecl(pos, vis)
-		}
-		if p.looksLikeFuncDecl() {
-			return p.parseFuncDecl(pos, vis, false)
-		}
 		p.err(p.cur().Pos, "unexpected token %s (%q) at top level", p.cur().Kind, p.cur().Lexeme)
 		p.advance()
 		p.syncDecl()
@@ -294,44 +286,11 @@ func (p *Parser) parseTopLevelDecl() Decl {
 	}
 }
 
-func (p *Parser) looksLikeTypeAlias() bool {
-	saved := p.pos
-	defer func() { p.pos = saved }()
-	if !p.tryParse(p.parseType) {
-		return false
-	}
-	return p.cur().Kind == AS
-}
-
-func (p *Parser) looksLikeFuncDecl() bool {
-	saved := p.pos
-	defer func() { p.pos = saved }()
-	// return_spec
-	if p.cur().Kind == LPAREN {
-		if !p.skipBalanced(LPAREN, RPAREN) {
-			return false
-		}
-	} else {
-		if !p.tryParse(p.parseUnqualType) {
-			return false
-		}
-	}
-	if p.cur().Kind != IDENT {
-		return false
-	}
-	p.advance()
-	if p.cur().Kind == LBRACK {
-		if !p.skipBalanced(LBRACK, RBRACK) {
-			return false
-		}
-	}
-	return p.cur().Kind == LPAREN
-}
-
 func (p *Parser) parseTypeAlias() (TypeExpr, string) {
-	ty := p.parseType()
-	p.expect(AS)
+	p.expect(TYPE)
 	name := p.expect(IDENT).Lexeme
+	p.expect(ASSIGN)
+	ty := p.parseType()
 	p.addTypeName(name)
 	p.expectSemi()
 	return ty, name
@@ -414,25 +373,18 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 	p.expect(LBRACE)
 	p.skipSemis()
 
-	curVis := VisPrivate // default is private
 	for p.cur().Kind != RBRACE && p.cur().Kind != EOF {
-		if (p.cur().Kind == PRIVATE || p.cur().Kind == PUBLIC) && p.peek(1).Kind == COLON {
-			if p.advance().Kind == PUBLIC {
-				curVis = VisPublic
-			} else {
-				curVis = VisPrivate
-			}
-			p.advance() // :
-			p.skipSemis()
-			continue
-		}
 		if p.cur().Kind == CONST && p.peek(1).Kind == REQUIRE {
 			cr := p.parseConstRequire()
 			sd.ConstRequires = append(sd.ConstRequires, ConstRequireDecl{Pos: cr.Pos, Clauses: cr.Clauses})
 			p.skipSemis()
 			continue
 		}
-		// Constructor: `StructName(...) { ... }`
+		memberVis := VisPrivate
+		if p.match(PUB) {
+			memberVis = VisPublic
+		}
+		// Constructor: `[pub] StructName(...) { ... }`
 		if !isBox && p.cur().Kind == IDENT && p.cur().Lexeme == name && p.peek(1).Kind == LPAREN {
 			ctorPos := p.advance().Pos
 			params := p.parseParamList()
@@ -441,14 +393,16 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 			if sd.Ctor != nil {
 				p.err(ctorPos, "duplicate constructor for struct %q", name)
 			}
-			sd.Ctor = &CtorDecl{Pos: ctorPos, Vis: curVis, Name: name, Params: params, Body: body}
+			if memberVis == VisDefault || memberVis == VisPrivate {
+				memberVis = VisPublic
+			}
+			sd.Ctor = &CtorDecl{Pos: ctorPos, Vis: memberVis, Name: name, Params: params, Body: body}
 			p.skipSemis()
 			continue
 		}
-		// Method vs Field
-		if p.looksLikeFuncDecl() {
-			mPos := p.cur().Pos
-			rets := p.parseReturnSpec()
+		// Method: `[pub] fn name[...](...) [ret] [immut] { ... }`
+		if p.cur().Kind == FN {
+			mPos := p.advance().Pos
 			mName := p.expect(IDENT).Lexeme
 			var tparams []TypeParam
 			var popMethodTypes func()
@@ -457,6 +411,7 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 				tparams = p.parseTypeParams()
 			}
 			params := p.parseParamList()
+			rets := p.parseOptionalReturnSpec()
 			isImmut := p.match(IMMUT)
 			body := p.parseFnBlock()
 			p.match(SEMI)
@@ -465,7 +420,7 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 			}
 			sd.Methods = append(sd.Methods, MethodDecl{
 				Pos:        mPos,
-				Vis:        curVis,
+				Vis:        memberVis,
 				Returns:    rets,
 				Name:       mName,
 				TypeParams: tparams,
@@ -488,7 +443,7 @@ func (p *Parser) parseStructDecl(pos Pos, vis Visibility, isBox bool) *StructDec
 		p.expectSemi()
 		sd.Fields = append(sd.Fields, FieldDecl{
 			Pos:        fPos,
-			Vis:        curVis,
+			Vis:        memberVis,
 			Cold:       isCold,
 			Type:       fType,
 			Name:       fName,
@@ -530,10 +485,10 @@ func (p *Parser) parseInterfaceDecl(pos Pos, vis Visibility) *InterfaceDecl {
 	p.expect(LBRACE)
 	p.skipSemis()
 	for p.cur().Kind != RBRACE && p.cur().Kind != EOF {
-		mPos := p.cur().Pos
-		rets := p.parseReturnSpec()
+		mPos := p.expect(FN).Pos
 		mName := p.expect(IDENT).Lexeme
 		params := p.parseParamList()
+		rets := p.parseOptionalReturnSpec()
 		isImmut := p.match(IMMUT)
 		var contracts []ContractClause
 		if p.match(LBRACE) {
@@ -570,7 +525,7 @@ func (p *Parser) parseFuncDecl(pos Pos, vis Visibility, isService bool) *FuncDec
 	if isService {
 		p.expect(SERVICE)
 	}
-	rets := p.parseReturnSpec()
+	p.expect(FN)
 	name := p.expect(IDENT).Lexeme
 	var tparams []TypeParam
 	if p.cur().Kind == LBRACK {
@@ -578,6 +533,7 @@ func (p *Parser) parseFuncDecl(pos Pos, vis Visibility, isService bool) *FuncDec
 		tparams = p.parseTypeParams()
 	}
 	params := p.parseParamList()
+	rets := p.parseOptionalReturnSpec()
 	body := p.parseFnBlock()
 	p.match(SEMI)
 	return &FuncDecl{
@@ -590,6 +546,14 @@ func (p *Parser) parseFuncDecl(pos Pos, vis Visibility, isService bool) *FuncDec
 		Params:     params,
 		Body:       body,
 	}
+}
+
+func (p *Parser) parseOptionalReturnSpec() []ReturnItem {
+	switch p.cur().Kind {
+	case LBRACE, SEMI, IMMUT, EOF:
+		return []ReturnItem{{Pos: p.cur().Pos, Type: &FundamentalType{Pos: p.cur().Pos, Kind: KW_VOID}}}
+	}
+	return p.parseReturnSpec()
 }
 
 func (p *Parser) parseReturnSpec() []ReturnItem {

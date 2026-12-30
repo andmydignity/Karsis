@@ -26,183 +26,183 @@ func TestSoundnessR8ImmutNestedStructMethod(t *testing.T) {
 	expectR8Err(t, "immut_param_nested_struct_mut_method", `package main
 struct Inner {
     i32 x
-    void inc() { this.x += 1 }
+    fn inc() { this.x += 1 }
 }
 struct Outer {
     Inner inner
 }
-void bad(immut Outer o) {
+fn bad(immut Outer o) {
     o.inner.inc()
 }
-int main() { return 0 }`, Options{}, "cannot call mutating method")
+fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_local_nested_struct_mut_method", `package main
 struct Inner {
     i32 x
-    void inc() { this.x += 1 }
+    fn inc() { this.x += 1 }
 }
 struct Outer {
     Inner inner
 }
-void bad() {
+fn bad() {
     immut Outer o = Outer{Inner{1}}
     o.inner.inc()
 }
-int main() { return 0 }`, Options{}, "cannot call mutating method")
+fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_ptr_nested_struct_mut_method", `package main
 struct Inner {
     i32 x
-    void inc() { this.x += 1 }
+    fn inc() { this.x += 1 }
 }
 struct Outer {
     Inner inner
 }
-void bad(immut Outer* p) {
+fn bad(immut Outer* p) {
     p.inner.inc()
 }
-int main() { return 0 }`, Options{}, "cannot call mutating method")
+fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_struct_ptr_field_mut_method", `package main
 struct Inner {
     i32 x
-    void inc() { this.x += 1 }
+    fn inc() { this.x += 1 }
 }
 struct Outer {
     Inner* p
 }
-void bad(immut Outer o) {
+fn bad(immut Outer o) {
     o.p.inc()
 }
-int main() { return 0 }`, Options{}, "cannot call mutating method")
+fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_method_recv_nested_struct_mut_method", `package main
 struct Inner {
     i32 x
-    void inc() { this.x += 1 }
+    fn inc() { this.x += 1 }
 }
 struct Outer {
     Inner inner
-    void bad() immut { this.inner.inc() }
+    fn bad() immut { this.inner.inc() }
 }
-int main() { return 0 }`, Options{}, "cannot call mutating method")
+fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
 
 	expectR8OK(t, "immut_nested_struct_immut_method", `package main
 struct Inner {
     i32 x
-    i32 get() immut { return this.x }
+    fn get() i32 immut { return this.x }
 }
 struct Outer {
     Inner inner
 }
-i32 ok(immut Outer o) {
+fn ok(immut Outer o) i32 {
     return o.inner.get()
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 
 	expectR8OK(t, "value_copied_nested_struct_mut_method", `package main
 struct Inner {
     i32 x
-    void inc() { this.x += 1 }
+    fn inc() { this.x += 1 }
 }
 struct Outer {
     Inner inner
 }
-i32 ok(immut Outer o) {
+fn ok(immut Outer o) i32 {
     Inner copy = o.inner
     copy.inc()
     return copy.x
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }
 
 // Bug 2: Unsound DBM corruption on named multi-return swap.
 func TestSoundnessR8NamedMultiReturnSwap(t *testing.T) {
 	expectR8Err(t, "swap_must_not_prove_b_eq_a", `package main
-(i32 a, i32 b) swap(i32 x, i32 y) {
-    require: x < y
-    ensure: b == a
+fn swap(i32 x, i32 y) (i32 a, i32 b) {
+    require x < y
+    ensure b == a
     a = x
     b = y
     return {b, a}
 }
-int main() { return 0 }`, Options{VRACheck: true}, "ensure postcondition")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "ensure postcondition")
 
 	expectR8OK(t, "disjoint_named_multi_return_keeps_diff", `package main
-(i32 a, i32 b) pair(i32 x, i32 y) {
-    require: x < y
-    ensure: a == x
-    ensure: b == y
+fn pair(i32 x, i32 y) (i32 a, i32 b) {
+    require x < y
+    ensure a == x
+    ensure b == y
     return {x, y}
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 }
 
 // Bug 3: Termination check hole for conjunction loop conditions with s.Post != nil.
 func TestSoundnessR8ConjunctionPostTermination(t *testing.T) {
 	expectR8Err(t, "conjunction_post_wrong_direction_second", `package main
-void bad(i32 n, i32 j) {
+fn bad(i32 n, i32 j) {
     i32 i = 0
     for ; i < n && j > 0; j++ {
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8Err(t, "conjunction_post_wrong_direction_first", `package main
-void bad(i32 n, i32 j) {
+fn bad(i32 n, i32 j) {
     i32 i = 0
     for ; i < n && j > 0; i-- {
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8OK(t, "conjunction_post_right_direction", `package main
-void ok(i32 n, i32 j) {
-    require: j >= 0
+fn ok(i32 n, i32 j) {
+    require j >= 0
     i32 i = 0
     for ; i < n && j > 0; j-- {
     }
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 }
 
 // Bug 4: Termination check bypass for conjunction & chained-comparison loop conditions.
 func TestSoundnessR8ChainedAndConjunctionTermination(t *testing.T) {
 	expectR8Err(t, "conjunction_no_post_wrong_direction", `package main
-void bad(i32 n, i32 m) {
+fn bad(i32 n, i32 m) {
     i32 i = 0
     i32 j = 0
     for i < n && j < m {
         i--
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8Err(t, "chained_cmp_no_post_self_assign", `package main
-void bad(i32 n) {
+fn bad(i32 n) {
     i32 i = 0
     for 0 <= i < n {
         i = i
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8Err(t, "chained_cmp_post_wrong_direction", `package main
-void bad(i32 n) {
+fn bad(i32 n) {
     i32 i = 0
     for ; 0 <= i < n; i-- {
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8OK(t, "chained_cmp_no_post_progresses", `package main
-void ok(i32 n) {
+fn ok(i32 n) {
     i32 i = 0
     for 0 <= i < n {
         i++
     }
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 }
 
 // Bug 5: Borrow-freeze and transitive no-aliasing bypass for box constructed via constructor call.
@@ -211,25 +211,25 @@ func TestSoundnessR8BoxCtorBorrowFreeze(t *testing.T) {
 box Holder {
     i32* p
 }
-void bad() {
+fn bad() {
     i32 x = 1
     Holder h = Holder{&x}
     x = 2
 }
-int main() { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
 
 	expectR8Err(t, "box_lit_transitive_no_aliasing", `package main
 box Holder {
     i32* p
 }
-void take(Holder h, i32* q) {
+fn take(Holder h, i32* q) {
 }
-void bad() {
+fn bad() {
     i32 x = 1
     Holder h = Holder{&x}
     take(h, &x)
 }
-int main() { return 0 }`, Options{}, "alias")
+fn main() i32 { return 0 }`, Options{}, "alias")
 
 	t.Run("box_ctor_records_borrow_and_freezes", func(t *testing.T) {
 		pType := MakePointer(TI32, false)
@@ -295,7 +295,7 @@ struct S {
         this.x = 1
     }
 }
-int main() { return 0 }`, Options{}, "before it is definitely assigned")
+fn main() i32 { return 0 }`, Options{}, "before it is definitely assigned")
 
 	expectR8Err(t, "ctor_for_post_reads_unassigned", `package main
 struct S {
@@ -306,7 +306,7 @@ struct S {
         this.x = 1
     }
 }
-int main() { return 0 }`, Options{}, "before it is definitely assigned")
+fn main() i32 { return 0 }`, Options{}, "before it is definitely assigned")
 
 	expectR8OK(t, "ctor_for_init_assigns_before_use", `package main
 struct S {
@@ -316,5 +316,5 @@ struct S {
         }
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }

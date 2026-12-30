@@ -1,56 +1,54 @@
 package pmm
 
-import metal
+import std/metal
 
-public const size_t MAX_FRAMES = 256
-public const ui64 ARENA_BASE = 1048576
+pub const usize MAX_FRAMES = 256
+pub const u64 ARENA_BASE = 1048576
 
-public struct FramePool {
-private:
-    [256]ui8 used
-    size_t freeCount: freeCount <= 256
-    size_t nextHint: nextHint < 256
-public:
+pub struct FramePool {
+    [256]u8 used
+    usize freeCount: freeCount <= 256
+    usize nextHint: nextHint < 256
     FramePool() {
-        this.used = [256]ui8{}
+        this.used = [256]u8{}
         this.freeCount = 256
         this.nextHint = 0
     }
 
-    size_t available() immut {
+    pub fn available() usize immut {
         return this.freeCount
     }
 
-    size_t capacity() immut {
+    pub fn capacity() usize immut {
         return MAX_FRAMES
     }
 
-    (metal.PageFrame? frame, metal.Err err) alloc() {
-        frame = NIL
+    pub fn alloc() (metal.PageFrame? frame, metal.Err err) {
+        frame = nil
         err = metal.Err.OUT_OF_MEMORY
         if this.freeCount == 0 {
             return
         }
-        for size_t step = 0; step < MAX_FRAMES; step++ {
-            size_t idx = (this.nextHint + step) % MAX_FRAMES
+        for usize step = 0; step < MAX_FRAMES; step++ {
+            usize idx = (this.nextHint + step) % MAX_FRAMES
             if this.used[idx] == 0 {
                 this.used[idx] = 1
-                size_t fc = this.freeCount
+                usize fc = this.freeCount
                 if fc > 0 {
                     this.freeCount = fc - 1
                 }
                 this.nextHint = (idx + 1) % MAX_FRAMES
-                ui64 rawAddr = ARENA_BASE + ui64(idx) * ui64(metal.PAGE_SIZE)
+                u64 rawAddr = ARENA_BASE + u64(idx) * u64(metal.PAGE_SIZE)
                 metal.PhysAddr pa = metal.PhysAddr(rawAddr)
                 metal.PageFrame? pf = pa.toPageFrame()
-                if pf != NIL {
+                if pf != nil {
                     metal.fence(metal.BarrierKind.RELEASE)
                     frame = pf
                     err = metal.Err.OK
                     return
                 }
                 this.used[idx] = 0
-                size_t fc2 = this.freeCount
+                usize fc2 = this.freeCount
                 if fc2 < MAX_FRAMES {
                     this.freeCount = fc2 + 1
                 }
@@ -61,25 +59,25 @@ public:
         return
     }
 
-    metal.Err free(metal.PageFrame pf) {
-        ui64 raw = pf.value()
+    pub fn free(metal.PageFrame pf) metal.Err {
+        u64 raw = pf.value()
         if raw < ARENA_BASE {
             return metal.Err.UNALIGNED
         }
-        ui64 off = raw - ARENA_BASE
-        if off % ui64(metal.PAGE_SIZE) != 0 {
+        u64 off = raw - ARENA_BASE
+        if off % u64(metal.PAGE_SIZE) != 0 {
             return metal.Err.UNALIGNED
         }
-        ui64 idx64 = off / ui64(metal.PAGE_SIZE)
-        if idx64 >= ui64(MAX_FRAMES) {
+        u64 idx64 = off / u64(metal.PAGE_SIZE)
+        if idx64 >= u64(MAX_FRAMES) {
             return metal.Err.NOT_MAPPED
         }
-        size_t idx = size_t(idx64)
+        usize idx = usize(idx64)
         if this.used[idx] == 0 {
             return metal.Err.NOT_MAPPED
         }
         this.used[idx] = 0
-        size_t fc = this.freeCount
+        usize fc = this.freeCount
         if fc < MAX_FRAMES {
             this.freeCount = fc + 1
         }
@@ -89,19 +87,19 @@ public:
     }
 }
 
-public FramePool newPool() {
+pub fn newPool() FramePool {
     return FramePool()
 }
 
-public (metal.PageFrame? frame, metal.Err err) allocFrame(FramePool* p) {
+pub fn allocFrame(FramePool* p) (metal.PageFrame? frame, metal.Err err) {
     frame, err = p.alloc()
     return
 }
 
-public metal.Err freeFrame(FramePool* p, metal.PageFrame pf) {
+pub fn freeFrame(FramePool* p, metal.PageFrame pf) metal.Err {
     return p.free(pf)
 }
 
-public size_t poolAvailable(immut FramePool* p) {
+pub fn poolAvailable(immut FramePool* p) usize {
     return p.available()
 }

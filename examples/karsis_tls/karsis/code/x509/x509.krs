@@ -6,7 +6,7 @@ package x509
 // and SubjectPublicKeyInfo (all bounds VRA-proved!).
 // ============================================================================
 
-public enum X509Err {
+pub enum X509Err {
     OK,
     TOO_SHORT,
     BAD_TAG,
@@ -14,45 +14,43 @@ public enum X509Err {
     UNSUPPORTED,
 }
 
-public struct DerElem {
-    public:
-    ui8 tag
-    size_t headerStart
-    size_t contentStart
-    size_t contentLen
-    size_t totalEnd
+pub struct DerElem {
+    pub u8 tag
+    pub usize headerStart
+    pub usize contentStart
+    pub usize contentLen
+    pub usize totalEnd
 }
 
-public struct CertInfo {
-    public:
-    size_t tbsStart
-    size_t tbsEnd
-    size_t sigAlgOffset
-    size_t spkiStart
-    size_t spkiLen
-    bool isEd25519
-    bool isEcdsaP256
-    bool isRsa
-    bool parsed
+pub struct CertInfo {
+    pub usize tbsStart
+    pub usize tbsEnd
+    pub usize sigAlgOffset
+    pub usize spkiStart
+    pub usize spkiLen
+    pub bool isEd25519
+    pub bool isEcdsaP256
+    pub bool isRsa
+    pub bool parsed
 }
 
-public (DerElem elem, X509Err err) readDer(immut view[ui8] buf, size_t off) {
+pub fn readDer(immut view[u8] buf, usize off) (DerElem elem, X509Err err) {
     if off >= 65536 || off + 1 >= buf.len {
         return {DerElem{}, X509Err.TOO_SHORT}
     }
-    ui8 tag = buf[off]
-    ui8 lenByte = buf[off + 1]
-    size_t cStart = off + 2
-    size_t cLen = 0
+    u8 tag = buf[off]
+    u8 lenByte = buf[off + 1]
+    usize cStart = off + 2
+    usize cLen = 0
     if lenByte < 128 {
-        cLen = size_t(lenByte)
+        cLen = usize(lenByte)
     } else if lenByte == 0x81 {
         if off + 2 >= buf.len { return {DerElem{}, X509Err.TOO_SHORT} }
-        cLen = size_t(buf[off + 2])
+        cLen = usize(buf[off + 2])
         cStart = off + 3
     } else if lenByte == 0x82 {
         if off + 3 >= buf.len { return {DerElem{}, X509Err.TOO_SHORT} }
-        cLen = size_t(ui16(buf[off + 2]) * 256 + ui16(buf[off + 3]))
+        cLen = usize(u16(buf[off + 2]) * 256 + u16(buf[off + 3]))
         cStart = off + 4
     } else {
         return {DerElem{}, X509Err.BAD_LENGTH}
@@ -63,12 +61,12 @@ public (DerElem elem, X509Err err) readDer(immut view[ui8] buf, size_t off) {
     return {DerElem{tag, off, cStart, cLen, cStart + cLen}, X509Err.OK}
 }
 
-bool matchOid(immut view[ui8] buf, size_t start, size_t len, immut view[ui8] oid) {
+fn matchOid(immut view[u8] buf, usize start, usize len, immut view[u8] oid) bool {
     if len != oid.len || start > 65536 { return false }
     for i := range 0..31 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= len { break }
-        size_t idx = start + ii
+        usize idx = start + ii
         if idx >= buf.len || ii >= oid.len { return false }
         if buf[idx] != oid[ii] { return false }
     }
@@ -76,7 +74,7 @@ bool matchOid(immut view[ui8] buf, size_t start, size_t len, immut view[ui8] oid
 }
 
 // Parse an X.509 v3 DER certificate into CertInfo (zero heap, bounded)
-public (CertInfo info, X509Err err) parseLeafCert(immut view[ui8] der) {
+pub fn parseLeafCert(immut view[u8] der) (CertInfo info, X509Err err) {
     CertInfo ci = CertInfo{}
     // Outer Certificate SEQUENCE
     outer, e0 := readDer(der, 0)
@@ -93,7 +91,7 @@ public (CertInfo info, X509Err err) parseLeafCert(immut view[ui8] der) {
 
     // Walk tbsCertificate children:
     // [0] version (optional), serialNumber, signature, issuer, validity, subject, subjectPublicKeyInfo
-    size_t pos = tbs.contentStart
+    usize pos = tbs.contentStart
     first, ef := readDer(der, pos)
     if ef != X509Err.OK { return {ci, ef} }
     if first.tag == 0xA0 { // explicit [0] version tag
@@ -110,9 +108,9 @@ public (CertInfo info, X509Err err) parseLeafCert(immut view[ui8] der) {
     ci.sigAlgOffset = sigAlg.headerStart
     oidEl, eo := readDer(der, sigAlg.contentStart)
     if eo == X509Err.OK && oidEl.tag == 0x06 {
-        [3]ui8 ed25519Oid = [3]ui8{0x2B, 0x65, 0x70}
-        [8]ui8 ecdsa256Oid = [8]ui8{0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02}
-        [9]ui8 rsaSha256Oid = [9]ui8{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B}
+        [3]u8 ed25519Oid = [3]u8{0x2B, 0x65, 0x70}
+        [8]u8 ecdsa256Oid = [8]u8{0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x04, 0x03, 0x02}
+        [9]u8 rsaSha256Oid = [9]u8{0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B}
         if matchOid(der, oidEl.contentStart, oidEl.contentLen, ed25519Oid[0:3]) {
             ci.isEd25519 = true
         } else if matchOid(der, oidEl.contentStart, oidEl.contentLen, ecdsa256Oid[0:8]) {
@@ -134,8 +132,8 @@ public (CertInfo info, X509Err err) parseLeafCert(immut view[ui8] der) {
     // subjectPublicKeyInfo SEQUENCE
     spki, ep := readDer(der, pos)
     if ep != X509Err.OK || spki.tag != 0x30 { return {ci, X509Err.BAD_TAG} }
-    size_t spkiEnd = spki.totalEnd
-    size_t spkiBegin = spki.headerStart
+    usize spkiEnd = spki.totalEnd
+    usize spkiBegin = spki.headerStart
     ci.spkiStart = spkiBegin
     if spkiEnd >= spkiBegin {
         ci.spkiLen = spkiEnd - spkiBegin

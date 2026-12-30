@@ -7,37 +7,37 @@ package shader
 // statically bounded, VRA-verified stack machine.
 // ============================================================================
 
-public const int MAX_PROGRAM = 64
-public const int MAX_STACK = 16
-public const int MAX_STEPS = 64
+pub const i32 MAX_PROGRAM = 64
+pub const i32 MAX_STACK = 16
+pub const i32 MAX_STEPS = 64
 
 // Opcodes encoded as int constants for compact flat-bytecode transport
-public const int OP_HALT = 0
-public const int OP_PUSH_X = 1
-public const int OP_PUSH_Y = 2
-public const int OP_PUSH_Z = 3
-public const int OP_PUSH_K = 4
-public const int OP_ADD = 5
-public const int OP_SUB = 6
-public const int OP_MUL = 7
-public const int OP_MIN = 8
-public const int OP_MAX = 9
-public const int OP_NEG = 10
-public const int OP_ABS = 11
-public const int OP_SPHERE = 12       // pops r, pushes length(p) - r
-public const int OP_TORUS = 13        // pops t (minor r), R (major r), pushes sdf_torus_xz(p, R, t)
-public const int OP_BOX = 14          // pops b (half-extent cube), pushes sdf_box(p, b)
-public const int OP_SHIFT_X = 15      // pops dx, sets local px -= dx
-public const int OP_SHIFT_Y = 16      // pops dy, sets local py -= dy
-public const int OP_SHIFT_Z = 17      // pops dz, sets local pz -= dz
-public const int OP_RESET_P = 18      // restores (px, py, pz) to query point (x, y, z)
-public const int OP_SMOOTH_UNION = 19 // pops k, b, a; pushes polynomial smooth-min(a, b, k)
-public const int OP_CARVE = 20        // pops b, a; pushes max(a, -b)  (CSG subtraction)
-public const int OP_ROT_X = 21        // pops angle (radians), rotates local p around X
-public const int OP_ROT_Y = 22        // pops angle (radians), rotates local p around Y
+pub const i32 OP_HALT = 0
+pub const i32 OP_PUSH_X = 1
+pub const i32 OP_PUSH_Y = 2
+pub const i32 OP_PUSH_Z = 3
+pub const i32 OP_PUSH_K = 4
+pub const i32 OP_ADD = 5
+pub const i32 OP_SUB = 6
+pub const i32 OP_MUL = 7
+pub const i32 OP_MIN = 8
+pub const i32 OP_MAX = 9
+pub const i32 OP_NEG = 10
+pub const i32 OP_ABS = 11
+pub const i32 OP_SPHERE = 12       // pops r, pushes length(p) - r
+pub const i32 OP_TORUS = 13        // pops t (minor r), R (major r), pushes sdf_torus_xz(p, R, t)
+pub const i32 OP_BOX = 14          // pops b (half-extent cube), pushes sdf_box(p, b)
+pub const i32 OP_SHIFT_X = 15      // pops dx, sets local px -= dx
+pub const i32 OP_SHIFT_Y = 16      // pops dy, sets local py -= dy
+pub const i32 OP_SHIFT_Z = 17      // pops dz, sets local pz -= dz
+pub const i32 OP_RESET_P = 18      // restores (px, py, pz) to query point (x, y, z)
+pub const i32 OP_SMOOTH_UNION = 19 // pops k, b, a; pushes polynomial smooth-min(a, b, k)
+pub const i32 OP_CARVE = 20        // pops b, a; pushes max(a, -b)  (CSG subtraction)
+pub const i32 OP_ROT_X = 21        // pops angle (radians), rotates local p around X
+pub const i32 OP_ROT_Y = 22        // pops angle (radians), rotates local p around Y
 
 // Scoped error enum (zero heap, exhaustive switch-friendly)
-public enum VmErr {
+pub enum VmErr {
     OK = 0,
     STACK_OVERFLOW = 1,
     STACK_UNDERFLOW = 2,
@@ -45,7 +45,7 @@ public enum VmErr {
     STEP_LIMIT = 4,
 }
 
-private enum InternalTag {
+enum InternalTag {
     READY = 0,
     DONE = 1,
 }

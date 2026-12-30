@@ -9,7 +9,7 @@ import (
 func TestR4CheckInMemorySetsIsKarex(t *testing.T) {
 	s := newServer()
 	src := `package main
-int main() {
+fn main() i32 {
     return 0
 }
 `
@@ -39,11 +39,11 @@ func TestR4CheckAndPublishMainCollisionUsesRootKey(t *testing.T) {
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "helper.krs"), []byte("package main\n\npublic int helper() {\n    return 3\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "helper.krs"), []byte("package main\n\npub fn helper() i32 {\n    return 3\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rootFile := filepath.Join(projDir, "app.krs")
-	rootSrc := "package main\n\nimport \"main\" as m\n\nint main() {\n    return m.helper()\n}\n"
+	rootSrc := "package main\n\nimport \"main\" as m\n\nfn main() i32 {\n    return m.helper()\n}\n"
 	if err := os.WriteFile(rootFile, []byte(rootSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}

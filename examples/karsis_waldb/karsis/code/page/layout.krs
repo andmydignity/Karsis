@@ -16,22 +16,22 @@ package page
 //   [freeEnd..4096)  record payload bytes (grows downward)
 // ============================================================================
 
-public const size_t PAGE_SIZE = 4096
-public const size_t HEADER_SIZE = 32
-public const size_t SLOT_SIZE = 8
-public const size_t MAX_SLOTS = 64
-public const size_t MAX_VAL_LEN = 256
-public const size_t ALIGN = 8
-public const ui32 PAGE_MAGIC = 0x3142444b // "KDB1" LE
+pub const usize PAGE_SIZE = 4096
+pub const usize HEADER_SIZE = 32
+pub const usize SLOT_SIZE = 8
+pub const usize MAX_SLOTS = 64
+pub const usize MAX_VAL_LEN = 256
+pub const usize ALIGN = 8
+pub const u32 PAGE_MAGIC = 0x3142444b // "KDB1" LE
 
-const require: {
+const require {
     PAGE_SIZE == 4096
     HEADER_SIZE % ALIGN == 0
     SLOT_SIZE % ALIGN == 0
     HEADER_SIZE + (MAX_SLOTS * SLOT_SIZE) <= PAGE_SIZE
 }
 
-public enum PageErr {
+pub enum PageErr {
     OK = 0,
     BAD_MAGIC = 1,
     BAD_HEADER = 2,

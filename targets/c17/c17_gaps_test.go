@@ -13,11 +13,11 @@ import (
 
 func TestBuildWithMaxStackPassAndFail(t *testing.T) {
 	src := `package main
-import os
+import std/os
 
-int main() {
-    [256]size_t buf = [256]size_t{}
-    size_t n = os.argc()
+fn main() i32 {
+    [256]usize buf = [256]usize{}
+    usize n = os.argc()
     if n < 256 {
         buf[n] = n
         if buf[0] == 999 {
@@ -55,13 +55,13 @@ int main() {
 
 func TestEmitCallVariadicExitSleepMaskToBitset128(t *testing.T) {
 	src := `package main
-import ct
-import os
-import time
+import std/ct
+import std/os
+import std/time
 
-int sumAll(int ...xs) {
-    int s = 0
-    for size_t i = 0; i < xs.len; i++ {
+fn sumAll(i32 ...xs) i32 {
+    i32 s = 0
+    for usize i = 0; i < xs.len; i++ {
         v := xs[i]
         if s < 1000000 && s > -1000000 && v < 1000000 && v > -1000000 {
             s = s + v
@@ -70,15 +70,15 @@ int sumAll(int ...xs) {
     return s
 }
 
-secret bitset[64] makeMask(secret ui64 m) {
-    return ct.maskToBitset[64, ui64](m)
+fn makeMask(secret u64 m) secret bitset[64] {
+    return ct.maskToBitset[64, u64](m)
 }
 
-int main() {
-    [3]int a = [3]int{1, 2, 3}
-    view[int] v = a[0:3]
-    int total = sumAll(v...)
-    secret ui64 m = secret ui64(0xFF)
+fn main() i32 {
+    [3]i32 a = [3]i32{1, 2, 3}
+    view[i32] v = a[0:3]
+    i32 total = sumAll(v...)
+    secret u64 m = secret u64(0xFF)
     secret bitset[64] bs = makeMask(m)
     _ = bs
     if total < 0 {
@@ -113,22 +113,22 @@ int main() {
 func TestEmitExprBitsetAndPointerIndexingAndSlicing(t *testing.T) {
 	src := `package main
 
-secret bool readSecBitset16(secret bitset[16] b16, i32 i) {
-    require: i >= 0 && i < 16
+fn readSecBitset16(secret bitset[16] b16, i32 i) secret bool {
+    require i >= 0 && i < 16
     return b16[i]
 }
 
-secret bool readSecBitset48(secret bitset[48] b48, i32 i) {
-    require: i >= 0 && i < 48
+fn readSecBitset48(secret bitset[48] b48, i32 i) secret bool {
+    require i >= 0 && i < 48
     return b48[i]
 }
 
-bool readWideBitset(bitset[128] b128, i32 i) {
-    require: i >= 0 && i < 128
+fn readWideBitset(bitset[128] b128, i32 i) bool {
+    require i >= 0 && i < 128
     return b128[i]
 }
 
-int main() {
+fn main() i32 {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     pm := &arr
     i32 b = pm[2]
@@ -184,14 +184,14 @@ enum Err {
     FAIL = 1
 }
 
-(i32, i32, Err) pairOrErr(i32 x) {
+fn pairOrErr(i32 x) (i32, i32, Err) {
     if x < 0 {
         return {0, 0, Err.FAIL}
     }
     return {x, 1, Err.OK}
 }
 
-(i32, Err) run(i32 x) {
+fn run(i32 x) (i32, Err) {
     a, b := try pairOrErr(x)
     if a == 10 && b == 1 {
         return {0, Err.OK}
@@ -199,7 +199,7 @@ enum Err {
     return {1, Err.OK}
 }
 
-int main() {
+fn main() i32 {
     v, err := run(10)
     if err != Err.OK || v != 0 {
         return 1
@@ -215,15 +215,15 @@ int main() {
 
 func TestLibExportArrayNeedingBoundaryCheck(t *testing.T) {
 	files := map[string]string{
-		"karsis.mod": "name = \"mylib\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"mylib\"\nkarsis = \"0.6\"\n",
 		"main.krs": `package mylib
 
-public enum Mode {
+pub enum Mode {
     A = 0
     B = 1
 }
 
-public i32 checkModes([3]Mode ms) {
+pub fn checkModes([3]Mode ms) i32 {
     if ms[0] == Mode.B {
         return 1
     }
@@ -254,7 +254,7 @@ struct Pt {
     cold i32 tag
 }
 
-int main() {
+fn main() i32 {
     tiled [16]Pt arr = tiled [16]Pt{}
     arr[0] = Pt{3, 4}
     pa := &arr

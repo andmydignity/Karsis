@@ -3,7 +3,6 @@ package syntax
 func (p *Parser) parseConstRequire() ConstRequireStmt {
 	pos := p.expect(CONST).Pos
 	p.expect(REQUIRE)
-	p.expect(COLON)
 	clauses := p.parseContractBody()
 	return ConstRequireStmt{Pos: pos, Clauses: clauses}
 }
@@ -11,7 +10,6 @@ func (p *Parser) parseConstRequire() ConstRequireStmt {
 func (p *Parser) parseContractClause() ContractClause {
 	ck := p.advance().Kind
 	cPos := p.cur().Pos
-	p.expect(COLON)
 	clauses := p.parseContractBody()
 	p.skipSemis()
 	return ContractClause{Pos: cPos, Kind: ck, Clauses: clauses}
@@ -128,10 +126,7 @@ func (p *Parser) parseLocalTypeAlias(pos Pos) *LocalTypeAliasStmt {
 	return &LocalTypeAliasStmt{Pos: pos, Type: ty, Name: name}
 }
 
-func (p *Parser) parseDeclOrShort(pos Pos, allowTypeAlias bool) Stmt {
-	if allowTypeAlias && p.looksLikeTypeAlias() {
-		return p.parseLocalTypeAlias(pos)
-	}
+func (p *Parser) parseDeclOrShort(pos Pos) Stmt {
 	var s Stmt
 	if p.looksLikeVarDecl() {
 		s = p.parseVarDeclBody()
@@ -155,9 +150,11 @@ func (p *Parser) parseStmt() Stmt {
 			cr := p.parseConstRequire()
 			return &cr
 		}
-		return p.parseDeclOrShort(pos, false)
+		return p.parseDeclOrShort(pos)
 	case IMMUT:
-		return p.parseDeclOrShort(pos, true)
+		return p.parseDeclOrShort(pos)
+	case TYPE:
+		return p.parseLocalTypeAlias(pos)
 	case IF:
 		return p.parseIfStmt()
 	case SWITCH:
@@ -211,11 +208,8 @@ func (p *Parser) parseStmt() Stmt {
 		}
 	}
 
-	if p.looksLikeTypeAlias() {
-		return p.parseLocalTypeAlias(pos)
-	}
 	if p.looksLikeVarDecl() || p.looksLikeShortDecl() {
-		return p.parseDeclOrShort(pos, false)
+		return p.parseDeclOrShort(pos)
 	}
 
 	s := p.parseSimpleExprOrAssign()
@@ -285,10 +279,17 @@ func (p *Parser) parseSimpleExprOrAssign() Stmt {
 	pos := p.cur().Pos
 	expr := p.parseExpr()
 
-	// Check for `.with(...) { ... }` or `.tryWith(...) { ... }`
-	if p.cur().Kind == DOT && (p.peek(1).Kind == WITH || p.peek(1).Kind == TRYWITH) {
+	// Check for `.with(...) { ... }` or `.try with(...) { ... }`
+	if p.cur().Kind == DOT && (p.peek(1).Kind == WITH || (p.peek(1).Kind == TRY && p.peek(2).Kind == WITH)) {
 		p.advance() // .
-		isTry := p.advance().Kind == TRYWITH
+		isTry := false
+		if p.cur().Kind == TRY {
+			isTry = true
+			p.advance() // try
+			p.expect(WITH)
+		} else {
+			p.advance() // with
+		}
 		p.expect(LPAREN)
 		var handle Expr
 		var varType TypeExpr
@@ -415,19 +416,21 @@ func (p *Parser) parseSwitchStmt() *SwitchStmt {
 				p.err(p.cur().Pos, "'default' clause must be the last clause in switch")
 			}
 			cPos := p.advance().Pos
-			cc := CaseClause{Pos: cPos, Exprs: p.parseCommaExprs()}
-			p.expect(COLON)
-			p.skipSemis()
-			cc.Stmts = p.parseCaseStmts()
-			sw.Cases = append(sw.Cases, cc)
+			prevHdr := p.inHeader
+			p.inHeader = true
+			exprs := p.parseCommaExprs()
+			p.inHeader = prevHdr
+			blk := p.parseBlock()
+			p.match(SEMI)
+			sw.Cases = append(sw.Cases, CaseClause{Pos: cPos, Exprs: exprs, Stmts: blk.Stmts})
 		} else if p.cur().Kind == DEFAULT {
 			dPos := p.advance().Pos
 			if sw.Default != nil {
 				p.err(dPos, "duplicate 'default' clause in switch")
 			}
-			p.expect(COLON)
-			p.skipSemis()
-			dc := &CaseClause{Pos: dPos, Stmts: p.parseCaseStmts()}
+			blk := p.parseBlock()
+			p.match(SEMI)
+			dc := &CaseClause{Pos: dPos, Stmts: blk.Stmts}
 			if sw.Default == nil {
 				sw.Default = dc
 			}

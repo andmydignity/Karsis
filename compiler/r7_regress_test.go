@@ -44,7 +44,7 @@ func TestR7VerifyLockfileChecksNestedStageAndBakDirs(t *testing.T) {
 	if err := os.MkdirAll(modDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(modDir, "lib.krs"), []byte("package mod\npublic int ok() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(modDir, "lib.krs"), []byte("package mod\npub fn ok() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n\nrequire example.com/mod v1.0.0\n"), 0o644); err != nil {
@@ -89,7 +89,7 @@ func TestR7LoadDirDeduplicatesInternalSymlink(t *testing.T) {
 	if err := os.MkdirAll(realPkg, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(realPkg, "a.krs"), []byte("package realpkg\npublic int val() { return 42 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(realPkg, "a.krs"), []byte("package realpkg\npub fn val() i32 { return 42 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	aliasPkg := filepath.Join(projDir, "aliaspkg")

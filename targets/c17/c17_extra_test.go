@@ -71,20 +71,20 @@ func compileAndRunLibWithDriver(t *testing.T, files map[string]string, libName s
 func TestStreamsProducersAndCancel(t *testing.T) {
 	t.Run("producer_send_for_range_close_join", func(t *testing.T) {
 		src := `package main
-(stream[int, 4] out) genNums(int n) {
-    require: n >= 0 && n <= 100
-    for int i = 1; i <= n; i += 1 {
-        [4]int pkt = [4]int{i, 0, 0, 0}
+fn genNums(i32 n) (stream[i32, 4] out) {
+    require n >= 0 && n <= 100
+    for i32 i = 1; i <= n; i += 1 {
+        [4]i32 pkt = [4]i32{i, 0, 0, 0}
         out <- pkt
     }
     out.close()
 }
 
-int main() {
+fn main() i32 {
     s := genNums(10)
-    int sum = 0
+    i32 sum = 0
     for pkt := range s {
-        int v = pkt[0]
+        i32 v = pkt[0]
         if sum >= -100000 && sum <= 100000 && v >= -1000 && v <= 1000 {
             sum += v
         }
@@ -103,38 +103,38 @@ int main() {
 
 	t.Run("chained_producer_and_early_break_return", func(t *testing.T) {
 		src := `package main
-(stream[int, 4] out) countUp(int n) {
-    require: n >= 0 && n <= 200
-    for int i = 1; i <= n; i += 1 {
-        [4]int pkt = [4]int{i, 0, 0, 0}
+fn countUp(i32 n) (stream[i32, 4] out) {
+    require n >= 0 && n <= 200
+    for i32 i = 1; i <= n; i += 1 {
+        [4]i32 pkt = [4]i32{i, 0, 0, 0}
         out <- pkt
     }
     out.close()
 }
 
-(stream[int, 4] out) doubleEvens(stream[int, 4] inp) {
+fn doubleEvens(stream[i32, 4] inp) (stream[i32, 4] out) {
     for pkt := range inp {
-        int v = pkt[0]
+        i32 v = pkt[0]
         if v % 2 == 0 {
-            int d = 0
+            i32 d = 0
             if v >= -1000 && v <= 1000 {
                 d = v * 2
             }
-            [4]int outPkt = [4]int{d, 0, 0, 0}
+            [4]i32 outPkt = [4]i32{d, 0, 0, 0}
             out <- outPkt
         }
     }
     out.close()
 }
 
-service int takeFirstN(int limit) {
-    require: limit >= 0 && limit <= 100
+service fn takeFirstN(i32 limit) i32 {
+    require limit >= 0 && limit <= 100
     s1 := countUp(100)
     s2 := doubleEvens(s1)
-    int sum = 0
-    int taken = 0
+    i32 sum = 0
+    i32 taken = 0
     for pkt := range s2 {
-        int v = pkt[0]
+        i32 v = pkt[0]
         if sum >= -100000 && sum <= 100000 && v >= -10000 && v <= 10000 {
             sum += v
         }
@@ -148,7 +148,7 @@ service int takeFirstN(int limit) {
     return sum
 }
 
-service int earlyReturnFromStream() {
+service fn earlyReturnFromStream() i32 {
     s := countUp(50)
     for pkt := range s {
         if pkt[0] == 3 {
@@ -158,7 +158,7 @@ service int earlyReturnFromStream() {
     return 0
 }
 
-int main() {
+fn main() i32 {
     // first 3 evens doubled: 2*2 + 4*2 + 6*2 = 4 + 8 + 12 = 24
     if takeFirstN(3) != 24 {
         return 1
@@ -180,20 +180,20 @@ int main() {
 			t.Skip("skipping GCC test in -short mode")
 		}
 		src := `package main
-(stream[int, 4] out) boundedGen(int n) {
-    require: n >= 1 && n <= 10
-    for int i = 0; i < n; i += 1 {
-        [4]int pkt = [4]int{i, 0, 0, 0}
+fn boundedGen(i32 n) (stream[i32, 4] out) {
+    require n >= 1 && n <= 10
+    for i32 i = 0; i < n; i += 1 {
+        [4]i32 pkt = [4]i32{i, 0, 0, 0}
         out <- pkt
     }
     out.close()
 }
 
-int main() {
+fn main() i32 {
     s := boundedGen(3)
-    int sum = 0
+    i32 sum = 0
     for pkt := range s {
-        int v = pkt[0]
+        i32 v = pkt[0]
         if sum >= -100000 && sum <= 100000 && v >= -1000 && v <= 1000 {
             sum += v
         }
@@ -231,45 +231,43 @@ int main(void) {
 
 func TestModeLibBoundaryChecksAndExportedStructs(t *testing.T) {
 	files := map[string]string{
-		"karsis.mod": "name = \"blib\"\nkarsis = \"0.5\"\n",
+		"karsis.mod": "name = \"blib\"\nkarsis = \"0.6\"\n",
 		"blib.krs": `package blib
 
-public enum Mode {
+pub enum Mode {
     ALPHA = 1,
     BETA = 2,
     NEG = -5
 }
 
-public struct Counter {
-private:
-    int val : val >= 0 && val <= 1000
-public:
-    bool active
+pub struct Counter {
+    i32 val : val >= 0 && val <= 1000
+    pub bool active
 
-    Counter(int initVal) {
-        require: initVal >= 0 && initVal <= 100
+    Counter(i32 initVal) {
+        require initVal >= 0 && initVal <= 100
         this.val = 0
         this.active = true
         this.add(initVal)
     }
 
-    void add(int d) {
-        require: d >= 0 && d <= 100
+    pub fn add(i32 d) {
+        require d >= 0 && d <= 100
         if this.val >= 0 && this.val <= 900 {
             this.val += d
         }
     }
 
-    int get() immut {
+    pub fn get() i32 immut {
         return this.val
     }
 }
 
-public int sumViews(view[int] dst, immut view[int] src) {
-    require: dst.len == src.len
-    int total = 0
-    for size_t i = 0; i < dst.len; i += 1 {
-        int v = src[i]
+pub fn sumViews(view[i32] dst, immut view[i32] src) i32 {
+    require dst.len == src.len
+    i32 total = 0
+    for usize i = 0; i < dst.len; i += 1 {
+        i32 v = src[i]
         dst[i] = v
         if total >= -100000 && total <= 100000 && v >= -1000 && v <= 1000 {
             total += v
@@ -278,12 +276,12 @@ public int sumViews(view[int] dst, immut view[int] src) {
     return total
 }
 
-public int sumMutViews(view[int] a, view[int] b) {
-    require: a.len == b.len
-    int total = 0
-    for size_t i = 0; i < a.len; i += 1 {
-        int av = a[i]
-        int bv = b[i]
+pub fn sumMutViews(view[i32] a, view[i32] b) i32 {
+    require a.len == b.len
+    i32 total = 0
+    for usize i = 0; i < a.len; i += 1 {
+        i32 av = a[i]
+        i32 bv = b[i]
         if total >= -100000 && total <= 100000 && av >= -1000 && av <= 1000 && bv >= -1000 && bv <= 1000 {
             total += av + bv
         }
@@ -291,41 +289,45 @@ public int sumMutViews(view[int] a, view[int] b) {
     return total
 }
 
-public int checkPtr(int* p) {
+pub fn checkPtr(i32* p) i32 {
     return p
 }
 
-public int checkBool(bool flag) {
+pub fn checkBool(bool flag) i32 {
     if flag { return 1 }
     return 0
 }
 
-public int checkEnum(Mode m) {
+pub fn checkEnum(Mode m) i32 {
     switch m {
-    case Mode.ALPHA:
+    case Mode.ALPHA {
         return 10
-    case Mode.BETA:
+    }
+    case Mode.BETA {
         return 20
-    case Mode.NEG:
+    }
+    case Mode.NEG {
         return -5
-    default:
+    }
+    default {
         return 0
+    }
     }
 }
 
-public int checkOpt(int? x) {
-    if x != NIL {
-        return int(x)
+pub fn checkOpt(i32? x) i32 {
+    if x != nil {
+        return i32(x)
     }
     return -1
 }
 
-public int checkInv(Counter c) {
+pub fn checkInv(Counter c) i32 {
     return c.get()
 }
 
-public int checkRequire(int x) {
-    require: x >= 10 && x <= 20
+pub fn checkRequire(i32 x) i32 {
+    require x >= 10 && x <= 20
     return x
 }
 `,
@@ -502,7 +504,7 @@ int main(void) {
 func TestBitsetShiftsAllTiers(t *testing.T) {
 	t.Run("all_three_tiers_and_secret", func(t *testing.T) {
 		src := `package main
-int main() {
+fn main() i32 {
     // Tier 1: N <= 32
     bitset[16] b16 = bitset[16](0)
     b16[1] = true
@@ -553,11 +555,11 @@ int main() {
 			t.Skip("skipping GCC test in -short mode")
 		}
 		src := `package main
-bitset[16] shl16(bitset[16] b, size_t n) {
-    require: n < 16
+fn shl16(bitset[16] b, usize n) bitset[16] {
+    require n < 16
     return b << n
 }
-int main() {
+fn main() i32 {
     bitset[16] b = bitset[16](1)
     b = shl16(b, 2)
     if !b[2] { return 1 }
@@ -592,11 +594,11 @@ int main(void) { return (int)` + m[1] + `(1u, 16u); }
 			t.Skip("skipping GCC test in -short mode")
 		}
 		src := `package main
-bitset[48] shr48(bitset[48] b, size_t n) {
-    require: n < 48
+fn shr48(bitset[48] b, usize n) bitset[48] {
+    require n < 48
     return b >> n
 }
-int main() {
+fn main() i32 {
     bitset[48] b = bitset[48](4)
     b = shr48(b, 2)
     if !b[0] { return 1 }
@@ -629,9 +631,9 @@ int main(void) { return (int)` + m[1] + `(4ULL, 48u); }
 
 func TestCTComparisonsAndDeclassify(t *testing.T) {
 	src := `package main
-import ct
+import std/ct
 
-secret bool compareUnsigned(secret ui64 a, secret ui64 b) {
+fn compareUnsigned(secret u64 a, secret u64 b) secret bool {
     secret bool lt = (a < b)
     secret bool gt = (a > b)
     secret bool le = (a <= b)
@@ -639,27 +641,27 @@ secret bool compareUnsigned(secret ui64 a, secret ui64 b) {
     return ct.and(gt, ct.and(ge, ct.and(ct.not(lt), ct.not(le))))
 }
 
-int main() {
-    secret ui64 u1 = secret(ui64(99))
-    secret ui64 u2 = secret(ui64(42))
+fn main() i32 {
+    secret u64 u1 = secret(u64(99))
+    secret u64 u2 = secret(u64(42))
     if !declassify(compareUnsigned(u1, u2)) { return 1 }
 
     // Declassify secret scalar
-    secret ui64 s = secret(ui64(0x1234))
+    secret u64 s = secret(u64(0x1234))
     if declassify(s) != 0x1234 { return 2 }
 
     // for range over plain array & view into secret accumulator
-    [4]ui8 a = [4]ui8{1, 2, 3, 4}
-    secret ui64 acc = secret(ui64(0))
+    [4]u8 a = [4]u8{1, 2, 3, 4}
+    secret u64 acc = secret(u64(0))
     for _, v := range a {
-        acc = ct.xor(acc, secret(ui64(v)))
+        acc = ct.xor(acc, secret(u64(v)))
     }
     if declassify(acc) != 4 { return 3 }
 
-    view[ui8] av = a[:]
-    secret ui64 acc2 = secret(ui64(0))
+    view[u8] av = a[:]
+    secret u64 acc2 = secret(u64(0))
     for _, v := range av {
-        acc2 = ct.xor(acc2, secret(ui64(v)))
+        acc2 = ct.xor(acc2, secret(u64(v)))
     }
     if declassify(acc2) != 4 { return 4 }
 
@@ -677,19 +679,18 @@ func TestVecSlotWithTryWithAndDefer(t *testing.T) {
 		src := `package main
 
 struct Item {
-public:
-    int id
-    int val
+    pub i32 id
+    pub i32 val
 }
 
-int testDeferControlFlow() {
-    int trace = 0
+fn testDeferControlFlow() i32 {
+    i32 trace = 0
     defer {
         if trace >= 0 && trace <= 1000000 {
             trace = trace * 10 + 1
         }
     }
-    for int i = 0; i < 4; i += 1 {
+    for i32 i = 0; i < 4; i += 1 {
         defer {
             if trace >= 0 && trace <= 1000000 {
                 trace = trace * 10 + 2
@@ -708,8 +709,8 @@ int testDeferControlFlow() {
     return trace
 }
 
-int testEarlyReturnDefer() {
-    int out = 0
+fn testEarlyReturnDefer() i32 {
+    i32 out = 0
     defer { out += 100 }
     {
         defer { out += 20 }
@@ -718,21 +719,21 @@ int testEarlyReturnDefer() {
     return 0
 }
 
-int main() {
+fn main() i32 {
     // vec push/pop/index/slice/for range
-    v := vec[int]{}
+    v := vec[i32]{}
     v.reserve(8)
     _ = v.push(10)
     _ = v.push(20)
     _ = v.push(30)
     _ = v.push(40)
     p := v.pop()
-    if p == NIL || int(p) != 40 { return 1 }
+    if p == nil || i32(p) != 40 { return 1 }
     if v.len() != 3 { return 2 }
-    int vsum = 0
+    i32 vsum = 0
     for x := range v[0:3] {
         if x <= 1000 && vsum >= -10000 && vsum <= 10000 {
-            vsum += int(x)
+            vsum += i32(x)
         }
     }
     if vsum != 3 { return 3 }
@@ -742,15 +743,15 @@ int main() {
     h1 := arena.insert(Item{1, 10})
     h2 := arena.insert(Item{2, 20})
     arena.with(h1, it) {
-        int iv = it.val
+        i32 iv = it.val
         if iv >= -1000 && iv <= 1000 {
             it.val = iv + 5
         }
     }
     _ = arena.remove(h2)
-    int total = 0
+    i32 total = 0
     for h, it := range arena {
-        int iv = it.val
+        i32 iv = it.val
         if arena.contains(h) && total >= -10000 && total <= 10000 && iv >= -1000 && iv <= 1000 {
             total += iv
         }
@@ -777,10 +778,9 @@ int main() {
 	t.Run("stale_slot_handle_trap", func(t *testing.T) {
 		src := `package main
 struct Entry {
-public:
-    int x
+    pub i32 x
 }
-int main() {
+fn main() i32 {
     arena := slot[Entry]{}
     h := arena.insert(Entry{7})
     _ = arena.remove(h)
@@ -801,45 +801,46 @@ func TestStdlibRuntimeBridges(t *testing.T) {
 	t.Run("conv_slice_io_fs_time_math_os", func(t *testing.T) {
 		tmpFile := filepath.Join(t.TempDir(), "karsis_fs_test.txt")
 		src := `package main
-import conv
-import slice
-import io
-import fs
-import time
-import math
-import os
+import std/conv
+import std/binary
+import std/slice
+import std/io
+import std/fs
+import std/time
+import std/math
+import std/os
 
-int main() {
+fn main() i32 {
     // conv: parse, parseRadix, fmtFloat, StrBuf, negative invalid/overflow
-    v1, e1 := conv.parse[int]("123")
+    v1, e1 := conv.parse[i32]("123")
     if e1 != conv.Err.OK || v1 != 123 { return 1 }
-    v2, e2 := conv.parseRadix("ff", ui8(16))
+    v2, e2 := conv.parseRadix("ff", u8(16))
     if e2 != conv.Err.OK || v2 != 255 { return 2 }
-    _, eBad := conv.parse[int]("not_a_num")
+    _, eBad := conv.parse[i32]("not_a_num")
     if eBad == conv.Err.OK { return 3 }
-    _, eOv := conv.parse[ui8]("999")
+    _, eOv := conv.parse[u8]("999")
     if eOv == conv.Err.OK { return 4 }
 
     conv.StrBuf[64] sb = conv.StrBuf[64]()
     sb.str("v=")
     sb.fmt(i64(42))
-    sb.fmtFloat(3.5, ui8(1))
+    sb.fmtFloat(3.5, u8(1))
     if sb.len() == 0 { return 5 }
 
-    // slice: copy, fill, eq, find, toBytes/fromBytes LE/BE
-    [4]ui8 a = [4]ui8{}
-    [4]ui8 b = [4]ui8{}
-    slice.fill(a[:], ui8(7))
+    // slice: copy, fill, eq, find, binary: toBytes/fromBytes LE/BE
+    [4]u8 a = [4]u8{}
+    [4]u8 b = [4]u8{}
+    slice.fill(a[:], u8(7))
     slice.copy(b[:], a[:])
     if !slice.eq(a[:], b[:]) { return 6 }
-    idx := slice.find(a[:], ui8(7))
-    if idx == NIL || size_t(idx) != 0 { return 7 }
-    [4]ui8 le = [4]ui8{}
-    slice.toBytes[0, ui32](le[0:4], ui32(0x11223344))
-    if slice.fromBytes[ui32, 0](le[0:4]) != 0x11223344 { return 8 }
-    [4]ui8 be = [4]ui8{}
-    slice.toBytes[1, ui32](be[0:4], ui32(0x11223344))
-    if slice.fromBytes[ui32, 1](be[0:4]) != 0x11223344 { return 9 }
+    idx := slice.find(a[:], u8(7))
+    if idx == nil || usize(idx) != 0 { return 7 }
+    [4]u8 le = [4]u8{}
+    binary.toBytes[0, u32](le[0:4], u32(0x11223344))
+    if binary.fromBytes[u32, 0](le[0:4]) != 0x11223344 { return 8 }
+    [4]u8 be = [4]u8{}
+    binary.toBytes[1, u32](be[0:4], u32(0x11223344))
+    if binary.fromBytes[u32, 1](be[0:4]) != 0x11223344 { return 9 }
 
     // io: write
     _, ioErr := io.write("ok\n")
@@ -847,11 +848,11 @@ int main() {
 
     // fs: open/write/read/seek/stat/close + invalid path
     badF, badErr := fs.open("/nonexistent/karsis/does_not_exist_12345.tmp", fs.OpenMode.READ)
-    if badErr == io.Err.OK || badF != NIL {
+    if badErr == io.Err.OK || badF != nil {
         return 10
     }
     fOpt, fErr := fs.open("` + filepath.ToSlash(tmpFile) + `", fs.OpenMode.WRITE_TRUNC)
-    if fErr != io.Err.OK || fOpt == NIL { return 11 }
+    if fErr != io.Err.OK || fOpt == nil { return 11 }
     f := fs.File(fOpt)
     wn, wErr := f.write("hello")
     if wErr != io.Err.OK || wn != 5 {
@@ -860,10 +861,10 @@ int main() {
     }
     _ = f.close()
     rOpt, rOpenErr := fs.open("` + filepath.ToSlash(tmpFile) + `", fs.OpenMode.READ)
-    if rOpenErr != io.Err.OK || rOpt == NIL { return 13 }
+    if rOpenErr != io.Err.OK || rOpt == nil { return 13 }
     rf := fs.File(rOpt)
     _, _ = rf.seek(0, fs.SeekOrigin.START)
-    [8]ui8 rbuf = [8]ui8{}
+    [8]u8 rbuf = [8]u8{}
     rn, rErr := rf.read(rbuf[:5])
     if rErr != io.Err.OK || rn != 5 {
         _ = rf.close()
@@ -892,12 +893,12 @@ int main() {
     if ovS || ss != 5 { return 17 }
     sm, ovM := math.checkedMul(i64(6), i64(7))
     if ovM || sm != 42 { return 18 }
-    ti, tiOk := math.tryToI64(ui64(99))
+    ti, tiOk := math.tryToI64(u64(99))
     if !tiOk || ti != 99 { return 19 }
     if math.clamp(15, 0, 10) != 10 { return 20 }
 
     // os.randomBytes
-    [16]ui8 rnd = [16]ui8{}
+    [16]u8 rnd = [16]u8{}
     if os.randomBytes(rnd[:]) != io.Err.OK { return 21 }
 
     return 0
@@ -913,7 +914,7 @@ int main() {
 func TestSelfTestAndMetal(t *testing.T) {
 	t.Run("self_test_on_exit0", func(t *testing.T) {
 		src := `package main
-int main() {
+fn main() i32 {
     return 0
 }
 `
@@ -925,11 +926,11 @@ int main() {
 
 	t.Run("metal_emit_guards", func(t *testing.T) {
 		src := `package main
-int add(int a, int b) {
-    require: a >= 0 && a <= 10 && b >= 0 && b <= 10
+fn add(i32 a, i32 b) i32 {
+    require a >= 0 && a <= 10 && b >= 0 && b <= 10
     return a + b
 }
-int main() {
+fn main() i32 {
     return add(1, 2)
 }
 `
@@ -960,27 +961,29 @@ enum SignedCode {
 }
 
 struct Counter {
-public:
-    int n
+    pub i32 n
 }
 
-(int a, int b) pair(int x) {
-    require: x >= -1000 && x <= 1000
+fn pair(i32 x) (i32 a, i32 b) {
+    require x >= -1000 && x <= 1000
     return {x + 1, x + 2}
 }
 
-int classify(SignedCode c) {
+fn classify(SignedCode c) i32 {
     switch c {
-    case SignedCode.MIN, SignedCode.NEG:
+    case SignedCode.MIN, SignedCode.NEG {
         return -10
-    case SignedCode.ZERO:
+    }
+    case SignedCode.ZERO {
         return 0
-    default:
+    }
+    default {
         return 10
+    }
     }
 }
 
-int main() {
+fn main() i32 {
     // Tagged switch with multi-expr case + default + INT32_MIN enum
     if classify(SignedCode.MIN) != -10 { return 1 }
     if classify(SignedCode.NEG) != -10 { return 2 }
@@ -988,20 +991,20 @@ int main() {
     if classify(SignedCode.POS) != 10 { return 4 }
 
     // IncDecStmt on local, struct field, and pointer
-    int x = 10
+    i32 x = 10
     x++
     x--
     x++
     if x != 11 { return 6 }
 
     Counter c = Counter{5}
-    int cn = c.n
+    i32 cn = c.n
     if cn >= 0 && cn < 100 {
         c.n = cn + 1
     }
     if c.n != 6 { return 7 }
 
-    int* p = &x
+    i32* p = &x
     if p >= -1000 && p < 1000 {
         p++
     }
@@ -1022,9 +1025,9 @@ int main() {
 
 func TestTimeDateTimeRoundTrip(t *testing.T) {
 	src := `package main
-import "time"
+import "std/time"
 
-int main() {
+fn main() i32 {
     // Epoch: 1970-01-01T00:00:00.123Z
     time.DateTime epoch = time.DateTime{1970, 1, 1, 0, 0, 0, 123}
     time.SystemTime stEpoch = epoch.toSystemTime()

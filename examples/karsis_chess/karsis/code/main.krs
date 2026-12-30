@@ -1,6 +1,6 @@
-import io
-import conv
-import time
+import std/io
+import std/conv
+import std/time
 import board
 import movegen
 import eval
@@ -26,10 +26,10 @@ import search
 // ============================================================================
 
 // Variadic parameter helper over first-class `int...` (Clause 6.2(5))
-int sumAll(int... nums) {
-    int total = 0
+fn sumAll(i32... nums) i32 {
+    i32 total = 0
     for _, v := range nums {
-        int val = v
+        i32 val = v
         if total < 1000000 && total > -1000000 && val < 1000000 && val > -1000000 {
             total = total + val
         }
@@ -37,17 +37,17 @@ int sumAll(int... nums) {
     return total
 }
 
-void printBanner(immut view[char] line) {
+fn printBanner(immut view[char] line) {
     _ = io.println(line)
 }
 
 // Generic helper deduced by structural matching (Clause 7.6)
-bool valuesMatch[type T](T a, T b) {
+fn valuesMatch[type T](T a, T b) bool {
     return a == b
 }
 
 // Error propagation with `try` over FenErr enum (Clause 9.3)
-board.FenErr loadAndValidate(board.Board* b, immut view[char] fen, immut view[char] sampleUci) {
+fn loadAndValidate(board.Board* b, immut view[char] fen, immut view[char] sampleUci) board.FenErr {
     try board.parseFenInto(b, fen)
     _, uciErr := board.parseUciMove(sampleUci)
     if uciErr != board.FenErr.OK {
@@ -58,12 +58,11 @@ board.FenErr loadAndValidate(board.Board* b, immut view[char] fen, immut view[ch
 
 // Second-class `box` holding borrowed pointers (Clause 6.4.4)
 box EngineSession {
-    public:
-    search.Searcher* engine
-    board.Board* game
+    pub search.Searcher* engine
+    pub board.Board* game
 
-    search.SearchResult think(i8 depth, i32 nodeLimit) {
-        require: {
+    pub fn think(i8 depth, i32 nodeLimit) search.SearchResult {
+        require {
             depth >= 1
             depth <= 8
             nodeLimit >= 100
@@ -72,7 +71,7 @@ box EngineSession {
     }
 }
 
-void printU64(ui64 v) {
+fn printU64(u64 v) {
     [32]char buf = [32]char{}
     n, err := conv.fmt(v, buf[0:32])
     if err == conv.Err.OK {
@@ -82,7 +81,7 @@ void printU64(ui64 v) {
     }
 }
 
-void printI32(i32 v) {
+fn printI32(i32 v) {
     [32]char buf = [32]char{}
     n, err := conv.fmt(i64(v), buf[0:32])
     if err == conv.Err.OK {
@@ -92,7 +91,7 @@ void printI32(i32 v) {
     }
 }
 
-void printMove(board.Move m) {
+fn printMove(board.Move m) {
     [8]char mb = [8]char{}
     mn := board.formatMoveUci(m, mb[0:8])
     if mn > 0 && mn <= 8 {
@@ -102,7 +101,7 @@ void printMove(board.Move m) {
     }
 }
 
-void printScore(i32 sc) {
+fn printScore(i32 sc) {
     if sc >= search.SCORE_MATE_THRESHOLD {
         i32 plies = search.SCORE_MATE - sc
         i32 moves = (plies + 1) / 2
@@ -122,44 +121,43 @@ void printScore(i32 sc) {
 
 // Concurrent stream producer (Clause 13.1): computes perft cases off-thread
 // Packet layout: [caseId, depth, gotNodes, expectedNodes]
-(stream[ui64, 4] out) perftStreamProducer() {
+fn perftStreamProducer() (stream[u64, 4] out) {
     b1, e1 := board.parseFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
     if e1 == board.FenErr.OK {
         n1 := movegen.perft(&b1, 3)
-        out <- [4]ui64{1, 3, n1, 8902}
+        out <- [4]u64{1, 3, n1, 8902}
     }
     b2, e2 := board.parseFen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
     if e2 == board.FenErr.OK {
         n2 := movegen.perft(&b2, 3)
-        out <- [4]ui64{2, 3, n2, 97862}
+        out <- [4]u64{2, 3, n2, 97862}
     }
     b3, e3 := board.parseFen("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1")
     if e3 == board.FenErr.OK {
         n3 := movegen.perft(&b3, 3)
-        out <- [4]ui64{3, 3, n3, 2812}
+        out <- [4]u64{3, 3, n3, 2812}
     }
     b4, e4 := board.parseFen("r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1")
     if e4 == board.FenErr.OK {
         n4 := movegen.perft(&b4, 3)
-        out <- [4]ui64{4, 3, n4, 9467}
+        out <- [4]u64{4, 3, n4, 9467}
     }
     b5, e5 := board.parseFen("rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8")
     if e5 == board.FenErr.OK {
         n5 := movegen.perft(&b5, 2)
-        out <- [4]ui64{5, 2, n5, 1486}
+        out <- [4]u64{5, 2, n5, 1486}
     }
     out.close()
     return
 }
 
 struct AuditCounts {
-    public:
-    int passed
-    int failed
+    pub i32 passed
+    pub i32 failed
 }
 
 // Fault-tolerant `service` consumer (Clause 10.4 + 11.4)
-service void perftStreamAuditor(stream[ui64, 4] inp, AuditCounts* counts) {
+service fn perftStreamAuditor(stream[u64, 4] inp, AuditCounts* counts) {
     for pkt := range inp {
         caseId := pkt[0]
         depth := pkt[1]
@@ -168,11 +166,11 @@ service void perftStreamAuditor(stream[ui64, 4] inp, AuditCounts* counts) {
         ok := valuesMatch(got, expected)
         if ok {
             _ = io.print("  [PASS] Stream Case #")
-            int p = counts.passed
+            i32 p = counts.passed
             if p < 1000000 { counts.passed = p + 1 }
         } else {
             _ = io.print("  [FAIL] Stream Case #")
-            int f = counts.failed
+            i32 f = counts.failed
             if f < 1000000 { counts.failed = f + 1 }
         }
         printU64(caseId)
@@ -189,15 +187,15 @@ service void perftStreamAuditor(stream[ui64, 4] inp, AuditCounts* counts) {
     }
 }
 
-bool runTactic(
+fn runTactic(
     search.Searcher* engine,
     immut view[char] name,
     immut view[char] fen,
     i8 depth,
     immut view[char] expectedUci,
     bool showBoard,
-) {
-    require: {
+) bool {
+    require {
         depth >= 1
         depth <= 8
     }
@@ -221,8 +219,8 @@ bool runTactic(
     bool match = gn == expectedUci.len
     if match {
         for i := range 0..7 {
-            if size_t(i) < gn && size_t(i) < expectedUci.len {
-                if gotBuf[size_t(i)] != expectedUci[size_t(i)] {
+            if usize(i) < gn && usize(i) < expectedUci.len {
+                if gotBuf[usize(i)] != expectedUci[usize(i)] {
                     match = false
                 }
             }
@@ -246,14 +244,14 @@ bool runTactic(
     _ = io.print(" tt=")
     printU64(res.ttHits)
     _ = io.print(" (")
-    printU64(ui64(ms))
+    printU64(u64(ms))
     _ = io.println(" ms)")
 
     if res.pvLen > 0 {
         _ = io.print("           PV: ")
         for i := range 0..15 {
-            if size_t(i) >= res.pvLen { break }
-            printMove(res.pv[size_t(i)])
+            if usize(i) >= res.pvLen { break }
+            printMove(res.pv[usize(i)])
             _ = io.print(" ")
         }
         _ = io.println("")
@@ -264,7 +262,7 @@ bool runTactic(
     return match
 }
 
-int main() {
+fn main() i32 {
     printBanner("============================================================================")
     printBanner("  KARSIS CHESS  |  Full-Language Zero-Heap Bitboard Engine in Pure .krs")
     printBanner("  Features: try/enum, defer, box, interface, T?, stream+service, secret+ct")
@@ -278,17 +276,17 @@ int main() {
     AuditCounts counts = AuditCounts{0, 0}
     perftStream := perftStreamProducer()
     perftStreamAuditor(perftStream, &counts)
-    int perftPassed = counts.passed
-    int perftFailed = counts.failed
+    i32 perftPassed = counts.passed
+    i32 perftFailed = counts.failed
     perftMs := tPerft.elapsed().to[time.MS]()
-    [2]int caseCounts = [2]int{perftPassed, perftFailed}
-    int totalPerftCases = sumAll(caseCounts[0:2]...)
+    [2]i32 caseCounts = [2]i32{perftPassed, perftFailed}
+    i32 totalPerftCases = sumAll(caseCounts[0:2]...)
     _ = io.print("  >> Streamed Perft: ")
     printI32(perftPassed)
     _ = io.print(" / ")
     printI32(totalPerftCases)
     _ = io.print(" passed (")
-    printU64(ui64(perftMs))
+    printU64(u64(perftMs))
     _ = io.println(" ms)")
 
     // ---- 2. `try` Error Propagation + Interface Eval Check ----
@@ -319,7 +317,7 @@ int main() {
     search.Searcher engine = search.Searcher{}
     search.ttClear(&engine.tt)
 
-    ui32 solved = 0
+    u32 solved = 0
     if runTactic(&engine, "Mate-in-1 (Scholar)", "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4", 2, "h5f7", false) {
         solved = solved + 1
     }
@@ -333,7 +331,7 @@ int main() {
         solved = solved + 1
     }
     _ = io.print("  >> Solved ")
-    printU64(ui64(solved))
+    printU64(u64(solved))
     _ = io.println(" / 4 tactical positions")
 
     // ---- 4. Engine-vs-Engine Self-Play via `box EngineSession` ----
@@ -347,14 +345,14 @@ int main() {
     }
     search.ttClear(&engine.tt)
 
-    ui64 totalNodes = 0
-    ui64 totalMs = 0
+    u64 totalNodes = 0
+    u64 totalMs = 0
 
     for ply := range 0..15 {
         board.MoveList legal = board.MoveList{}
         movegen.generateLegal(&game, &legal, false)
         if legal.count == 0 {
-            ui8 gs = game.side
+            u8 gs = game.side
             if gs < 2 && movegen.inCheck(&game, gs) {
                 _ = io.println("  >> CHECKMATE!")
             } else {
@@ -370,11 +368,11 @@ int main() {
         el := t0.elapsed()
         ms := el.to[time.MS]()
 
-        ui64 rn = res.nodes
+        u64 rn = res.nodes
         if totalNodes < 1000000000000 && rn < 1000000000000 {
             totalNodes = totalNodes + rn
         }
-        ui64 msU = ui64(ms)
+        u64 msU = u64(ms)
         if totalMs < 1000000000000 && msU < 1000000000000 {
             totalMs = totalMs + msU
         }
@@ -394,7 +392,7 @@ int main() {
         _ = io.print(" tt=")
         printU64(res.ttHits)
         _ = io.print("  ")
-        printU64(ui64(ms))
+        printU64(u64(ms))
         _ = io.println("ms")
 
         _ = board.makeMove(&game, res.bestMove)

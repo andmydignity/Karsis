@@ -24,25 +24,25 @@ func expectR3OK(t *testing.T, name, src string, opts Options) {
 // Bug 1: for loops with s.Post != nil must reject disjunction || anywhere in s.Cond.
 func TestSoundnessR3ForPostDisjunction(t *testing.T) {
 	expectR3Err(t, "for_post_right_side_or", `package main
-void f(bool flag) {
-    for int i = 0; i < 10 && (flag || i < 5); i++ {
+fn f(bool flag) {
+    for i32 i = 0; i < 10 && (flag || i < 5); i++ {
     }
 }
-int main() { return 0 }`, Options{}, "disjunction")
+fn main() i32 { return 0 }`, Options{}, "disjunction")
 
 	expectR3Err(t, "for_post_nested_or", `package main
-void f(bool a, bool b) {
-    for int i = 0; i < 10 && i >= 0 && (a || b); i++ {
+fn f(bool a, bool b) {
+    for i32 i = 0; i < 10 && i >= 0 && (a || b); i++ {
     }
 }
-int main() { return 0 }`, Options{}, "disjunction")
+fn main() i32 { return 0 }`, Options{}, "disjunction")
 
 	expectR3OK(t, "for_post_conjunction_ok", `package main
-void f(bool flag) {
-    for int i = 0; i < 10 && flag; i++ {
+fn f(bool flag) {
+    for i32 i = 0; i < 10 && flag; i++ {
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }
 
 // Bug 2: midpoint progress checking must reject hi = mid for LE, GT, GE, and signed unknown lo.
@@ -87,9 +87,9 @@ func TestSoundnessR3MidpointProgress(t *testing.T) {
 
 	// End-to-end: LE with hi = mid must be rejected even for unsigned size_t.
 	expectR3Err(t, "midpoint_le_unsigned_err", `package main
-void f(size_t lo, size_t hi, bool goRight) {
+fn f(usize lo, usize hi, bool goRight) {
     for lo <= hi {
-        size_t mid = lo + (hi - lo) / 2
+        usize mid = lo + (hi - lo) / 2
         if goRight {
             lo = mid + 1
         } else {
@@ -97,11 +97,11 @@ void f(size_t lo, size_t hi, bool goRight) {
         }
     }
 }
-int main() { return 0 }`, Options{}, "no progressing update")
+fn main() i32 { return 0 }`, Options{}, "no progressing update")
 
 	// End-to-end: LT with signed lo that may be negative must be rejected for hi = mid.
 	expectR3Err(t, "midpoint_lt_signed_neg_err", `package main
-void f(i32 lo, i32 hi, bool goRight) {
+fn f(i32 lo, i32 hi, bool goRight) {
     for lo < hi {
         i32 mid = lo + (hi - lo) / 2
         if goRight {
@@ -111,11 +111,11 @@ void f(i32 lo, i32 hi, bool goRight) {
         }
     }
 }
-int main() { return 0 }`, Options{}, "no progressing update")
+fn main() i32 { return 0 }`, Options{}, "no progressing update")
 
 	// End-to-end: LT with signed lo provably >= 0 is accepted.
 	expectR3OK(t, "midpoint_lt_signed_nonneg_ok", `package main
-void f(i32 hi, bool goRight) {
+fn f(i32 hi, bool goRight) {
     i32 lo = 0
     for lo < hi {
         i32 mid = lo + (hi - lo) / 2
@@ -126,11 +126,11 @@ void f(i32 hi, bool goRight) {
         }
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 
 	// End-to-end: LT with hi = mid - 1 is accepted even for signed lo.
 	expectR3OK(t, "midpoint_lt_minus_one_ok", `package main
-void f(i32 lo, i32 hi, bool goRight) {
+fn f(i32 lo, i32 hi, bool goRight) {
     for lo < hi {
         i32 mid = lo + (hi - lo) / 2
         if goRight {
@@ -140,27 +140,27 @@ void f(i32 lo, i32 hi, bool goRight) {
         }
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }
 
 // Bug 3: NoEscape bypasses via composite literals, slice/conversion/deref, and multi-assign.
 func TestSoundnessR3NoEscapeBypasses(t *testing.T) {
 	expectR3Err(t, "return_struct_wrapping_noescape_ptr", `package main
-struct Node { int v }
+struct Node { i32 v }
 struct Holder { Node* p }
-Holder f(slot[Node] s, slot.Handle h) {
+fn f(slot[Node] s, slot.Handle h) Holder {
     Node dummy = Node{0}
     s.with(h, p) {
         return Holder{p}
     }
     return Holder{&dummy}
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	expectR3Err(t, "return_array_wrapping_noescape_ptr", `package main
-struct Node { int v }
+struct Node { i32 v }
 struct Holder { Node* p }
-void f(slot[Node] s, slot.Handle h) {
+fn f(slot[Node] s, slot.Handle h) {
     Node dummy = Node{0}
     [1]Holder arr = [1]Holder{Holder{&dummy}}
     s.with(h, p) {
@@ -168,12 +168,12 @@ void f(slot[Node] s, slot.Handle h) {
     }
     _ = arr
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	expectR3Err(t, "assign_outer_struct_wrapping_noescape_ptr", `package main
-struct Node { int v }
+struct Node { i32 v }
 struct Holder { Node* p }
-void f(slot[Node] s, slot.Handle h) {
+fn f(slot[Node] s, slot.Handle h) {
     Node dummy = Node{0}
     Holder outer = Holder{&dummy}
     s.with(h, p) {
@@ -181,12 +181,12 @@ void f(slot[Node] s, slot.Handle h) {
     }
     _ = outer
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	expectR3Err(t, "var_alias_struct_then_return", `package main
-struct Node { int v }
+struct Node { i32 v }
 struct Holder { Node* p }
-Holder f(slot[Node] s, slot.Handle h) {
+fn f(slot[Node] s, slot.Handle h) Holder {
     Node dummy = Node{0}
     s.with(h, p) {
         Holder holder = Holder{p}
@@ -194,7 +194,7 @@ Holder f(slot[Node] s, slot.Handle h) {
     }
     return Holder{&dummy}
 }
-int main() { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
 
 	// Direct unit test for SliceExpr, ConversionExpr, UnaryExpr{STAR}, CompositeLitExpr unwrapping.
 	sc := &scope{vars: map[string]*varBinding{
@@ -256,28 +256,28 @@ func TestSoundnessR3TiledValidation(t *testing.T) {
 func TestSoundnessR3ContinueDefers(t *testing.T) {
 	// Must not panic when continue runs after an unreachable/return statement (Bot vraState).
 	expectR3OK(t, "continue_after_unreachable_no_panic", `package main
-void f() {
-    for int i = 0; i < 5; i++ {
+fn f() {
+    for i32 i = 0; i < 5; i++ {
         if i == 2 {
             return
             continue
         }
     }
 }
-int main() { return 0 }`, Options{VRACheck: true})
+fn main() i32 { return 0 }`, Options{VRACheck: true})
 
 	// Defer on continue must be joined into the next loop iteration's VRA state.
 	expectR3Err(t, "continue_defer_sets_zero_div", `package main
-void f() {
-    int d = 1
-    for int i = 0; i < 5; i++ {
+fn f() {
+    i32 d = 1
+    for i32 i = 0; i < 5; i++ {
         defer { d = 0 }
         if i == 0 {
             continue
         }
-        int x = 10 / d
+        i32 x = 10 / d
         _ = x
     }
 }
-int main() { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 }

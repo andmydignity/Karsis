@@ -92,11 +92,11 @@ var mathFloatPreds = map[string]string{
 var mathFloat1 = map[string]string{
 	"sqrt": "sqrt", "sin": "sin", "cos": "cos", "tan": "tan",
 	"log": "log", "exp": "exp", "floor": "floor", "ceil": "ceil",
-	"round": "round", "abs": "fabs",
+	"round": "round",
 }
 
 var mathFloat2 = map[string]bool{
-	"atan2": true, "pow": true, "fmin": true, "fmax": true,
+	"atan2": true, "pow": true,
 }
 
 var builtinRecvFmt = map[string]string{
@@ -486,7 +486,7 @@ func (g *generator) emitStdFuncCall(b *strings.Builder, ex *ir.CallExpr, ct *sem
 		return g.emitStdOSCall(b, ex, ct, name)
 	case "metal":
 		return g.emitStdMetalCall(b, ex, name)
-	case "slice":
+	case "binary", "slice":
 		return g.emitStdSliceCall(b, ex, ct, name)
 	case "time":
 		return g.emitStdTimeCall(b, ex, name)
@@ -786,6 +786,14 @@ func (g *generator) emitStdTimeCall(b *strings.Builder, ex *ir.CallExpr, name st
 			ns = ex.TimeUnitNanos
 		}
 		return fmt.Sprintf("((uint64_t)((%s) * %dULL))", valC, ns)
+	case "ns":
+		return fmt.Sprintf("((uint64_t)(%s))", g.emitExprC(b, ex.Args[0], sema.TUI64))
+	case "us":
+		return fmt.Sprintf("((uint64_t)((%s) * 1000ULL))", g.emitExprC(b, ex.Args[0], sema.TUI64))
+	case "ms":
+		return fmt.Sprintf("((uint64_t)((%s) * 1000000ULL))", g.emitExprC(b, ex.Args[0], sema.TUI64))
+	case "sec":
+		return fmt.Sprintf("((uint64_t)((%s) * 1000000000ULL))", g.emitExprC(b, ex.Args[0], sema.TUI64))
 	case "sleep":
 		return fmt.Sprintf("KARSIS_STD_time_sleep(%s)", g.emitExprC(b, ex.Args[0], sema.TUI64))
 	}
@@ -814,20 +822,16 @@ func (g *generator) emitStdMathCall(b *strings.Builder, ex *ir.CallExpr, ct *sem
 		return fmt.Sprintf("((%s)%s((double)(%s), (double)(%s)))", g.cType(ft), name, aC, bC)
 	}
 	switch name {
-	case "fclamp":
-		xC := g.emitExprC(b, ex.Args[0], nil)
-		loC := g.emitExprC(b, ex.Args[1], nil)
-		hiC := g.emitExprC(b, ex.Args[2], nil)
-		tx := g.nextTmp("FCLX")
-		tl := g.nextTmp("FCLL")
-		th := g.nextTmp("FCLH")
-		g.line(b, "double %s = (double)(%s), %s = (double)(%s), %s = (double)(%s);", tx, xC, tl, loC, th, hiC)
-		return fmt.Sprintf("((%s)((isnan(%s) || isnan(%s) || isnan(%s) || %s > %s) ? (double)NAN : ((%s < %s) ? %s : ((%s > %s) ? %s : %s))))",
-			g.cType(ct.TypeArgs[0].Type), tx, tl, th, tl, th, tx, tl, tl, tx, th, th, tx)
-	case "absInt":
+	case "abs":
 		t := ct.TypeArgs[0].Type
 		tC := g.cType(t)
 		aC := g.emitExprC(b, ex.Args[0], t)
+		if t != nil && t.IsFloat() {
+			if t.Kind == sema.Float {
+				return fmt.Sprintf("((%s)fabsf((float)(%s)))", tC, aC)
+			}
+			return fmt.Sprintf("((%s)fabs((double)(%s)))", tC, aC)
+		}
 		tmp := g.nextTmp("ABSI")
 		g.line(b, "%s %s = %s;", tC, tmp, aC)
 		if t.IsUnsignedInt() {
@@ -849,6 +853,16 @@ func (g *generator) emitStdMathCall(b *strings.Builder, ex *ir.CallExpr, ct *sem
 		tC := g.cType(t)
 		aC := g.emitExprC(b, ex.Args[0], t)
 		bC := g.emitExprC(b, ex.Args[1], t)
+		if t != nil && t.IsFloat() {
+			fn := "fmin"
+			if name == "max" {
+				fn = "fmax"
+			}
+			if t.Kind == sema.Float {
+				return fmt.Sprintf("((%s)%sf((float)(%s), (float)(%s)))", tC, fn, aC, bC)
+			}
+			return fmt.Sprintf("((%s)%s((double)(%s), (double)(%s)))", tC, fn, aC, bC)
+		}
 		pfx, cmp := "MIN", "<"
 		if name == "max" {
 			pfx, cmp = "MAX", ">"
@@ -862,6 +876,14 @@ func (g *generator) emitStdMathCall(b *strings.Builder, ex *ir.CallExpr, ct *sem
 		xC := g.emitExprC(b, ex.Args[0], t)
 		loC := g.emitExprC(b, ex.Args[1], t)
 		hiC := g.emitExprC(b, ex.Args[2], t)
+		if t != nil && t.IsFloat() {
+			tx := g.nextTmp("FCLX")
+			tl := g.nextTmp("FCLL")
+			th := g.nextTmp("FCLH")
+			g.line(b, "double %s = (double)(%s), %s = (double)(%s), %s = (double)(%s);", tx, xC, tl, loC, th, hiC)
+			return fmt.Sprintf("((%s)((isnan(%s) || isnan(%s) || isnan(%s) || %s > %s) ? (double)NAN : ((%s < %s) ? %s : ((%s > %s) ? %s : %s))))",
+				g.cType(t), tx, tl, th, tl, th, tx, tl, tl, tx, th, th, tx)
+		}
 		tx := g.nextTmp("CLX")
 		tl := g.nextTmp("CLL")
 		th := g.nextTmp("CLH")

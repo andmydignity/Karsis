@@ -8,7 +8,7 @@ import (
 
 func TestR6HashPackageDoesNotSkipNestedGitOrStageDirs(t *testing.T) {
 	pkgRoot := t.TempDir()
-	if err := os.WriteFile(filepath.Join(pkgRoot, "lib.krs"), []byte("package mod\npublic int ok() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pkgRoot, "lib.krs"), []byte("package mod\npub fn ok() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	baseHash, err := hashPackage(pkgRoot, "example.com/mod")

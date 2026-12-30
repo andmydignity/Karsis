@@ -1,13 +1,13 @@
 package main
 
-import io
-import conv
-import metal
+import std/io
+import std/conv
+import std/metal
 import pmm
 import vmm
 import ksched
 
-void logKV(immut view[char] tag, ui64 val, bool hex) {
+fn logKV(immut view[char] tag, u64 val, bool hex) {
     conv.StrBuf[128] b = conv.StrBuf[128]()
     b.str("[kboot] ")
     b.str(tag)
@@ -20,12 +20,12 @@ void logKV(immut view[char] tag, ui64 val, bool hex) {
     _ = io.println(b.raw()[:b.len()])
 }
 
-int main() {
+fn main() i32 {
     _ = io.println("=== Karsis Microkernel Core (pure .krs, zero heap, <metal>) ===")
-    logKV("PAGE_SIZE      = ", ui64(metal.PAGE_SIZE), false)
-    logKV("MIN_STACK_SIZE = ", ui64(metal.MIN_STACK_SIZE), false)
-    logKV("MAX_CPUS       = ", ui64(metal.MAX_CPUS), false)
-    logKV("cpuId / hwCpu  = ", ui64(metal.cpuId()), false)
+    logKV("PAGE_SIZE      = ", u64(metal.PAGE_SIZE), false)
+    logKV("MIN_STACK_SIZE = ", u64(metal.MIN_STACK_SIZE), false)
+    logKV("MAX_CPUS       = ", u64(metal.MAX_CPUS), false)
+    logKV("cpuId / hwCpu  = ", u64(metal.cpuId()), false)
     if metal.HAS_MMU {
         io.println("[kboot] HAS_MMU        = true")
     }
@@ -40,19 +40,19 @@ int main() {
     // Phase 1: PMM alignment & reuse verification
     f1, e1 := pmm.allocFrame(&k.phys)
     f2, e2 := pmm.allocFrame(&k.phys)
-    if e1 != metal.Err.OK || e2 != metal.Err.OK || f1 == NIL || f2 == NIL {
+    if e1 != metal.Err.OK || e2 != metal.Err.OK || f1 == nil || f2 == nil {
         _ = io.println("FAIL: pmm alloc")
         return 1
     }
     metal.PageFrame pf1 = metal.PageFrame(f1)
     metal.PageFrame pf2 = metal.PageFrame(f2)
-    if pf1.value() % ui64(metal.PAGE_SIZE) != 0 || pf2.value() % ui64(metal.PAGE_SIZE) != 0 {
+    if pf1.value() % u64(metal.PAGE_SIZE) != 0 || pf2.value() % u64(metal.PAGE_SIZE) != 0 {
         _ = io.println("FAIL: pmm alignment")
         return 2
     }
     logKV("pmm alloc #1   = ", pf1.value(), true)
     logKV("pmm alloc #2   = ", pf2.value(), true)
-    logKV("pmm free left  = ", ui64(pmm.poolAvailable(&k.phys)), false)
+    logKV("pmm free left  = ", u64(pmm.poolAvailable(&k.phys)), false)
 
     // Phase 2: 4-level x86-64 VMM mapping & translation
     metal.VirtAddr kernVa = metal.VirtAddr(0xFFFF800000001000)
@@ -79,12 +79,12 @@ int main() {
 
     metal.VirtAddr probeVa = metal.VirtAddr(0xFFFF8000000012AB)
     tpa, pte, terr := vmm.translate(&k.virt, probeVa)
-    if terr != metal.Err.OK || tpa == NIL {
+    if terr != metal.Err.OK || tpa == nil {
         _ = io.println("FAIL: translate kernVa")
         return 7
     }
     metal.PhysAddr resolved = metal.PhysAddr(tpa)
-    ui64 pf1v = pf1.value()
+    u64 pf1v = pf1.value()
     if pf1v >= 0xFFFFFFFFFFFFF000 {
         _ = io.println("FAIL: pf1 overflow")
         return 8
@@ -95,14 +95,14 @@ int main() {
     }
     logKV("vmm kern PA    = ", resolved.value(), true)
     logKV("vmm kern PTE   = ", pte, true)
-    logKV("vmm tables     = ", ui64(vmm.tablesUsed(&k.virt)), false)
+    logKV("vmm tables     = ", u64(vmm.tablesUsed(&k.virt)), false)
 
     if vmm.unmapPage(&k.virt, userVa) != metal.Err.OK {
         _ = io.println("FAIL: unmap userVa")
         return 9
     }
     tpa2, _, terr2 := vmm.translate(&k.virt, userVa)
-    if terr2 != metal.Err.NOT_MAPPED || tpa2 != NIL {
+    if terr2 != metal.Err.NOT_MAPPED || tpa2 != nil {
         _ = io.println("FAIL: expected NOT_MAPPED after unmap")
         return 10
     }
@@ -121,7 +121,7 @@ int main() {
     }
 
     metal.TrapInfo timerInfo = metal.TrapInfo{metal.TrapKind.TIMER, metal.VirtAddr(0), 32}
-    for int i = 0; i < 40; i++ {
+    for i32 i = 0; i < 40; i++ {
         if ksched.handleTrap(&k, timerInfo) != metal.Err.OK {
             _ = io.println("FAIL: timer trap")
             return 13
@@ -135,7 +135,7 @@ int main() {
         return 14
     }
     tpa3, pte3, terr3 := vmm.translate(&k.virt, faultVa)
-    if terr3 != metal.Err.OK || tpa3 == NIL {
+    if terr3 != metal.Err.OK || tpa3 == nil {
         _ = io.println("FAIL: faultVa still unmapped")
         return 15
     }
@@ -152,8 +152,8 @@ int main() {
     logKV("ctx switches   = ", k.ctxSwitches, false)
     logKV("page faults    = ", k.pageFaults, false)
     logKV("syscalls       = ", k.syscalls, false)
-    logKV("vmm mappings   = ", ui64(vmm.mappingCount(&k.virt)), false)
-    logKV("pmm free final = ", ui64(pmm.poolAvailable(&k.phys)), false)
+    logKV("vmm mappings   = ", u64(vmm.mappingCount(&k.virt)), false)
+    logKV("pmm free final = ", u64(pmm.poolAvailable(&k.phys)), false)
     _ = io.println("=== KERNEL BOOT & SELF-TEST PASSED ===")
     return 0
 }

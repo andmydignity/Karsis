@@ -21,7 +21,7 @@ func TestC17CovExprStmtArrayCmpAndLetExpr(t *testing.T) {
 	t.Run("public_array_cmp", func(t *testing.T) {
 		src := `package main
 
-bool check([4]int arr) {
+fn check([4]i32 arr) bool {
     bool a = 0 < arr < 100
     bool b = arr < 50
     bool c = arr <= 90
@@ -29,8 +29,8 @@ bool check([4]int arr) {
     return a && b && c && d
 }
 
-int main() {
-    [4]int x = [4]int{1, 2, 3, 4}
+fn main() i32 {
+    [4]i32 x = [4]i32{1, 2, 3, 4}
     if check(x) {
         return 0
     }
@@ -48,9 +48,9 @@ int main() {
 	t.Run("secret_array_cmp_and_widen", func(t *testing.T) {
 		src := `package main
 
-int main() {
-    [4](secret ui32) sa = [4](secret ui32){1, 2, 3, 4}
-    [4](secret ui64) su = [4](secret ui64){1, 2, 3, 4}
+fn main() i32 {
+    [4](secret u32) sa = [4](secret u32){1, 2, 3, 4}
+    [4](secret u64) su = [4](secret u64){1, 2, 3, 4}
     bool r1 = 0 < sa < 100
     secret bool r2 = sa <= 90
     secret bool r3 = sa > 1
@@ -71,19 +71,19 @@ int main() {
 	t.Run("chained_cmp_let_expr", func(t *testing.T) {
 		src := `package main
 
-int bump(int x) {
-    require: x >= 0 && x <= 1000
+fn bump(i32 x) i32 {
+    require x >= 0 && x <= 1000
     return x + 1
 }
 
-bool chain(int a, int b, int c, int d) {
-    require: a >= 0 && a <= 100, b >= 0 && b <= 100, c >= 0 && c <= 100, d >= 0 && d <= 100
+fn chain(i32 a, i32 b, i32 c, i32 d) bool {
+    require a >= 0 && a <= 100, b >= 0 && b <= 100, c >= 0 && c <= 100, d >= 0 && d <= 100
     bool r1 = a < b < c < d
     bool r2 = 0 <= bump(a) < bump(b) <= 200
     return r1 && r2
 }
 
-int main() {
+fn main() i32 {
     if chain(1, 2, 3, 4) {
         return 0
     }
@@ -101,11 +101,11 @@ func TestC17CovExprStmtUnaryAndCTCmp(t *testing.T) {
 	t.Run("unary_ops_and_bitsets", func(t *testing.T) {
 		src := `package main
 
-int unaryAll(int x, bool flag, bitset[8] b8, bitset[48] b48, bitset[80] b80,
-             secret bitset[16] sb16, secret bitset[48] sb48, secret bool sflag) {
-    require: x >= -100 && x <= 100
-    int neg = -x
-    int pos = +x
+fn unaryAll(i32 x, bool flag, bitset[8] b8, bitset[48] b48, bitset[80] b80,
+             secret bitset[16] sb16, secret bitset[48] sb48, secret bool sflag) i32 {
+    require x >= -100 && x <= 100
+    i32 neg = -x
+    i32 pos = +x
     bool inv = !flag
     bitset[8] nb8 = ~b8
     bitset[48] nb48 = ~b48
@@ -113,7 +113,7 @@ int unaryAll(int x, bool flag, bitset[8] b8, bitset[48] b48, bitset[80] b80,
     bitset[16] dsb16 = declassify(~sb16)
     bitset[48] dsb48 = declassify(~sb48)
     bool dsf = declassify(!sflag)
-    int* p = &x
+    i32* p = &x
     _ = p
     if inv && dsf {
         return neg + pos
@@ -126,7 +126,7 @@ int unaryAll(int x, bool flag, bitset[8] b8, bitset[48] b48, bitset[80] b80,
     return 0
 }
 
-int main() {
+fn main() i32 {
     bitset[8] b8 = bitset[8](0)
     bitset[48] b48 = bitset[48](0)
     bitset[80] b80 = bitset[80](0)
@@ -147,12 +147,12 @@ int main() {
 	t.Run("hardened_unary_minus_and_i64_min", func(t *testing.T) {
 		src := `package main
 
-int negVal(int x) {
-    require: x >= -1000 && x <= 1000
+fn negVal(i32 x) i32 {
+    require x >= -1000 && x <= 1000
     return -x
 }
 
-int main() {
+fn main() i32 {
     i64 minv = -9223372036854775808
     _ = minv
     return negVal(1) + 1
@@ -170,7 +170,7 @@ int main() {
 	t.Run("ct_cmp_all_ops", func(t *testing.T) {
 		src := `package main
 
-secret bool cmpUnsigned(secret ui64 a, secret ui64 b) {
+fn cmpUnsigned(secret u64 a, secret u64 b) secret bool {
     secret bool l = a < b
     secret bool g = a > b
     secret bool le = a <= b
@@ -178,7 +178,7 @@ secret bool cmpUnsigned(secret ui64 a, secret ui64 b) {
     return l | g | le | ge
 }
 
-secret bool cmpU32(secret ui32 a, secret ui32 b) {
+fn cmpU32(secret u32 a, secret u32 b) secret bool {
     secret bool l = a < b
     secret bool g = a > b
     secret bool le = a <= b
@@ -186,11 +186,11 @@ secret bool cmpU32(secret ui32 a, secret ui32 b) {
     return l | g | le | ge
 }
 
-int main() {
-    secret ui64 u = 7
-    secret ui64 v = 9
-    secret ui32 x = 3
-    secret ui32 y = 5
+fn main() i32 {
+    secret u64 u = 7
+    secret u64 v = 9
+    secret u32 x = 3
+    secret u32 y = 5
     if declassify(cmpUnsigned(u, v) & cmpU32(x, y)) {
         return 0
     }
@@ -211,32 +211,31 @@ int main() {
 
 func TestC17CovExprStmtMultiCallAndDiscard(t *testing.T) {
 	src := `package main
-import time
-import math
-import conv
-import ct
+import std/time
+import std/math
+import std/conv
+import std/ct
 
 struct Pair {
-public:
-    int base
+    pub i32 base
     Pair() {
         this.base = 10
     }
-    (int pub, secret ui64 sec) split(int x) immut {
-        require: x >= 0 && x <= 100
+    pub fn split(i32 x) (i32 pubv, secret u64 sec) immut {
+        require x >= 0 && x <= 100
         if this.base >= 0 && this.base <= 1000 {
-            return {this.base + x, secret(ui64(x))}
+            return {this.base + x, secret(u64(x))}
         }
-        return {0, secret(ui64(x))}
+        return {0, secret(u64(x))}
     }
 }
 
-(int a, secret ui64 b) userMulti(int x) {
-    require: x >= 0 && x <= 100
-    return {x, secret(ui64(x))}
+fn userMulti(i32 x) (i32 a, secret u64 b) {
+    require x >= 0 && x <= 100
+    return {x, secret(u64(x))}
 }
 
-int main() {
+fn main() i32 {
     // User func discarding both scalar and secret slots
     _, _ = userMulti(7)
     a, _ := userMulti(8)
@@ -262,21 +261,21 @@ int main() {
 
     _, _ = conv.parse[i32]("42")
     _, _ = conv.parse[bool]("true")
-    _, _ = conv.parse[float]("1.5")
-    _, _ = conv.parse[double]("2.5")
+    _, _ = conv.parse[f32]("1.5")
+    _, _ = conv.parse[f64]("2.5")
 
     [32]char buf = [32]char{'\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0'}
     _, _ = conv.fmt[i32](12, buf[0:32])
-    _, _ = conv.fmt[ui32](ui32(12), buf[0:32])
+    _, _ = conv.fmt[u32](u32(12), buf[0:32])
     _, _ = conv.fmt[bool](true, buf[0:32])
-    _, _ = conv.fmtRadix(ui64(255), ui8(16), buf[0:32])
+    _, _ = conv.fmtRadix(u64(255), u8(16), buf[0:32])
 
-    secret ui64 x = 10
-    secret ui64 y = 20
+    secret u64 x = 10
+    secret u64 y = 20
     secret bool cin = false
-    _, _ = ct.addCarry[ui64](x, y, cin)
-    _, _ = ct.subBorrow[ui64](y, x, cin)
-    _, _ = ct.wideningMul[ui64](x, y)
+    _, _ = ct.addCarry[u64](x, y, cin)
+    _, _ = ct.subBorrow[u64](y, x, cin)
+    _, _ = ct.wideningMul[u64](x, y)
 
     return 0
 }
@@ -307,7 +306,7 @@ int main() {
 
 func TestC17CovExprStmtMemberAndDeclassify(t *testing.T) {
 	src := `package main
-import time
+import std/time
 
 enum Mode {
     ALPHA,
@@ -315,44 +314,43 @@ enum Mode {
 }
 
 struct Point {
-public:
-    int x
-    int y
+    pub i32 x
+    pub i32 y
 }
 
-int readPtr(Point* p) {
-    int px = p.x
-    int py = p.y
+fn readPtr(Point* p) i32 {
+    i32 px = p.x
+    i32 py = p.y
     if px >= 0 && px <= 100 && py >= 0 && py <= 100 {
         return px + py
     }
     return 0
 }
 
-size_t readLengths([4]int arr, view[int] vw) {
+fn readLengths([4]i32 arr, view[i32] vw) usize {
     if vw.len <= 100 {
         return arr.len + vw.len
     }
     return arr.len
 }
 
-int main() {
+fn main() i32 {
     Point pt = Point{1, 2}
-    int r1 = readPtr(&pt)
+    i32 r1 = readPtr(&pt)
     Point? opt = pt
-    int r2 = 0
-    if opt != NIL {
+    i32 r2 = 0
+    if opt != nil {
         r2 = opt.x
     }
-    [4]int arr = [4]int{1, 2, 3, 4}
-    size_t r3 = readLengths(arr, arr[0:4])
-    ui64 ms = time.MS
+    [4]i32 arr = [4]i32{1, 2, 3, 4}
+    usize r3 = readLengths(arr, arr[0:4])
+    u64 ms = time.MS
     Mode m = Mode.ALPHA
 
-    secret ui64 sx = 42
-    ui64 dx = declassify(sx)
-    [4](secret ui32) sarr = [4](secret ui32){1, 2, 3, 4}
-    [4]ui32 darr = declassify(sarr)
+    secret u64 sx = 42
+    u64 dx = declassify(sx)
+    [4](secret u32) sarr = [4](secret u32){1, 2, 3, 4}
+    [4]u32 darr = declassify(sarr)
 
     _ = r1
     _ = r2
@@ -376,18 +374,17 @@ func TestC17CovExprStmtContainerIndexAssign(t *testing.T) {
 	src := `package main
 
 struct Entry {
-public:
-    int score
-    int count
+    pub i32 score
+    pub i32 count
 }
 
-int main() {
-    v := vec[int]{}
+fn main() i32 {
+    v := vec[i32]{}
     _ = v.push(1)
     _ = v.push(2)
     v[0] = 10
 
-    vf := vec[double]{}
+    vf := vec[f64]{}
     _ = vf.push(1.0)
     _ = vf.push(2.0)
     vf[1] += 5.0
@@ -398,7 +395,7 @@ int main() {
     _ = ve.push(Entry{1, 2})
     ve[0].score = 42
 
-    s := slot[int]{}
+    s := slot[i32]{}
     h := s.insert(7)
     s[h] = 99
     _ = s.remove(h)
@@ -417,18 +414,18 @@ int main() {
 func TestC17CovExprStmtLoopsAndReturns(t *testing.T) {
 	src := `package main
 
-int bump(int x) {
-    require: x >= 0 && x <= 100
+fn bump(i32 x) i32 {
+    require x >= 0 && x <= 100
     return x + 1
 }
 
-void voidFn() {
+fn voidFn() {
     return
 }
 
-int singleWithDefer(int x) {
-    require: x >= 0 && x <= 100
-    int y = x
+fn singleWithDefer(i32 x) i32 {
+    require x >= 0 && x <= 100
+    i32 y = x
     defer { y += 1 }
     if x == 0 {
         return 10
@@ -436,41 +433,41 @@ int singleWithDefer(int x) {
     return y
 }
 
-(int q, int r) namedBareReturn(int a, int b) {
-    require: b > 0, a >= 0
+fn namedBareReturn(i32 a, i32 b) (i32 q, i32 r) {
+    require b > 0, a >= 0
     q = a / b
     r = a % b
     return
 }
 
-(int a, int b) forwardMultiCall(int x, int y) {
-    require: x >= 0 && x <= 100, y > 0 && y <= 100
+fn forwardMultiCall(i32 x, i32 y) (i32 a, i32 b) {
+    require x >= 0 && x <= 100, y > 0 && y <= 100
     return namedBareReturn(x, y)
 }
 
-(int a, secret ui64 s) forwardSecretMulti(int x) {
-    require: x >= 0 && x <= 100
-    return {x, secret(ui64(x))}
+fn forwardSecretMulti(i32 x) (i32 a, secret u64 s) {
+    require x >= 0 && x <= 100
+    return {x, secret(u64(x))}
 }
 
-(int a, secret ui64 s) passThroughSecretMulti(int x) {
-    require: x >= 0 && x <= 100
+fn passThroughSecretMulti(i32 x) (i32 a, secret u64 s) {
+    require x >= 0 && x <= 100
     return forwardSecretMulti(x)
 }
 
-secret ui64 secretScalarReturn(secret ui64 x) {
+fn secretScalarReturn(secret u64 x) secret u64 {
     return x
 }
 
-int forTests() {
-    int n = 0
-    for int i = 0; i < 4; i += 1 {
+fn forTests() i32 {
+    i32 n = 0
+    for i32 i = 0; i < 4; i += 1 {
         if n >= 0 && n <= 100 {
             n += i
         }
     }
 
-    int k = 0
+    i32 k = 0
     for k < 3 {
         k += 1
     }
@@ -489,16 +486,16 @@ int forTests() {
     return 0
 }
 
-int main() {
+fn main() i32 {
     voidFn()
     _ = singleWithDefer(0)
     _ = singleWithDefer(3)
     _, _ = forwardMultiCall(10, 3)
     _, _ = passThroughSecretMulti(5)
-    _ = declassify(secretScalarReturn(secret(ui64(9))))
+    _ = declassify(secretScalarReturn(secret(u64(9))))
     _ = forTests()
 
-    int n = 0
+    i32 n = 0
     outer: loop {
         n += 1
         if n == 2 {

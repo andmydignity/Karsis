@@ -6,9 +6,9 @@ import (
 
 func TestC17LabeledLoopsWithDefer(t *testing.T) {
 	src := `package main
-import "io"
+import "std/io"
 
-void mark(int x) {
+fn mark(i32 x) {
     if x == 1 {
         _ = io.print("D")
     } else if x == 2 {
@@ -16,8 +16,8 @@ void mark(int x) {
     }
 }
 
-int main() {
-    int acc = 0
+fn main() i32 {
+    i32 acc = 0
 outer:
     for i := 0; i < 3; i++ {
         defer mark(1)
@@ -55,31 +55,31 @@ outer:
 
 func TestC17TryErrorPropagationWithDefer(t *testing.T) {
 	src := `package main
-import "io"
+import "std/io"
 
 enum Err { OK, FAIL }
 
-void logDefer() {
+fn logDefer() {
     _ = io.print("D")
 }
 
-(int, Err) maybe(int x) {
-    require: x >= -100, x <= 100
+fn maybe(i32 x) (i32, Err) {
+    require x >= -100, x <= 100
     if x < 0 {
         return {0, Err.FAIL}
     }
     return {x * 2, Err.OK}
 }
 
-Err mustBePos(int x) {
+fn mustBePos(i32 x) Err {
     if x < 0 {
         return Err.FAIL
     }
     return Err.OK
 }
 
-(int, Err) run(int x) {
-    require: x >= -100, x <= 100
+fn run(i32 x) (i32, Err) {
+    require x >= -100, x <= 100
     defer logDefer()
     try mustBePos(x)
     v := try maybe(x)
@@ -89,7 +89,7 @@ Err mustBePos(int x) {
     return {v, Err.OK}
 }
 
-int main() {
+fn main() i32 {
     v1, e1 := run(5)
     if e1 != Err.OK || v1 != 11 {
         return 1
@@ -112,10 +112,10 @@ int main() {
 
 func TestC17TimeDeadlineAndAtomicBool(t *testing.T) {
 	src := `package main
-import "time"
-import "atomic"
+import "std/time"
+import "std/atomic"
 
-int main() {
+fn main() i32 {
     d0 := time.noDeadline()
     if d0.expired() {
         return 1

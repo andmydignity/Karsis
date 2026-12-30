@@ -372,18 +372,18 @@ func TestSemaCovTypesFundamentalKindToType(t *testing.T) {
 		kind syntax.Kind
 		want *Type
 	}{
-		{syntax.KW_INT, TI32},
+		{syntax.KW_I32, TI32},
 		{syntax.KW_I32, TI32},
 		{syntax.KW_I8, TI8},
 		{syntax.KW_I16, TI16},
 		{syntax.KW_I64, TI64},
-		{syntax.KW_UI8, TUI8},
-		{syntax.KW_UI16, TUI16},
-		{syntax.KW_UI32, TUI32},
-		{syntax.KW_UI64, TUI64},
-		{syntax.KW_SIZE_T, TSizeT},
-		{syntax.KW_FLOAT, TFloat},
-		{syntax.KW_DOUBLE, TDouble},
+		{syntax.KW_U8, TUI8},
+		{syntax.KW_U16, TUI16},
+		{syntax.KW_U32, TUI32},
+		{syntax.KW_U64, TUI64},
+		{syntax.KW_USIZE, TSizeT},
+		{syntax.KW_F32, TFloat},
+		{syntax.KW_F64, TDouble},
 		{syntax.KW_BOOL, TBool},
 		{syntax.KW_CHAR, TChar},
 		{syntax.KW_VOID, TVoid},
@@ -530,10 +530,10 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	if got := c.resolveType(&syntax.FundamentalType{Kind: syntax.KW_I64}, sc, typeEnv); got != TI64 {
 		t.Fatalf("fundamental = %v, want i64", got)
 	}
-	if got := c.resolveType(&syntax.ImmutType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}}, sc, typeEnv); !got.IsImmut {
+	if got := c.resolveType(&syntax.ImmutType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}}, sc, typeEnv); !got.IsImmut {
 		t.Fatalf("immut int = %v, want IsImmut=true", got)
 	}
-	if got := c.resolveType(&syntax.SecretType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}}, sc, typeEnv); !got.IsSecret {
+	if got := c.resolveType(&syntax.SecretType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}}, sc, typeEnv); !got.IsSecret {
 		t.Fatalf("secret ui8 = %v, want IsSecret=true", got)
 	}
 	if got := c.resolveType(&syntax.SlotHandleType{}, sc, typeEnv); got != TSlotHandle {
@@ -549,9 +549,9 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	// Pointer error cases
 	for _, elem := range []syntax.TypeExpr{
 		&syntax.FundamentalType{Kind: syntax.KW_VOID},
-		&syntax.PointerType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
-		&syntax.NullableType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
-		&syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
+		&syntax.PointerType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
+		&syntax.NullableType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
+		&syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
 	} {
 		b := len(c.errors)
 		_ = c.resolveType(&syntax.PointerType{Pos: pos, Elem: elem}, sc, typeEnv)
@@ -563,8 +563,8 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	// Nullable error cases
 	for _, elem := range []syntax.TypeExpr{
 		&syntax.FundamentalType{Kind: syntax.KW_VOID},
-		&syntax.NullableType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
-		&syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
+		&syntax.NullableType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
+		&syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
 	} {
 		b := len(c.errors)
 		_ = c.resolveType(&syntax.NullableType{Pos: pos, Elem: elem}, sc, typeEnv)
@@ -574,13 +574,13 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	}
 
 	// Array valid & error cases
-	if got := c.resolveType(&syntax.ArrayType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "4"}, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}}, sc, typeEnv); got.Kind != Array || got.Len != 4 {
+	if got := c.resolveType(&syntax.ArrayType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "4"}, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}}, sc, typeEnv); got.Kind != Array || got.Len != 4 {
 		t.Fatalf("array = %v, want [4]int", got)
 	}
 	for _, elem := range []syntax.TypeExpr{
 		&syntax.FundamentalType{Kind: syntax.KW_VOID},
-		&syntax.PointerType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
-		&syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
+		&syntax.PointerType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
+		&syntax.ViewType{Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
 	} {
 		b := len(c.errors)
 		_ = c.resolveType(&syntax.ArrayType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "2"}, Elem: elem}, sc, typeEnv)
@@ -596,13 +596,13 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	if got := c.resolveType(&syntax.ViewType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_CHAR}}, sc, typeEnv); got.Kind != View {
 		t.Fatalf("view = %v, want view", got)
 	}
-	if got := c.resolveType(&syntax.StreamType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "8"}, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}}, sc, typeEnv); got.Kind != Stream {
+	if got := c.resolveType(&syntax.StreamType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "8"}, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}}, sc, typeEnv); got.Kind != Stream {
 		t.Fatalf("stream = %v, want stream", got)
 	}
-	if got := c.resolveType(&syntax.VecType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}}, sc, typeEnv); got.Kind != Vec {
+	if got := c.resolveType(&syntax.VecType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}}, sc, typeEnv); got.Kind != Vec {
 		t.Fatalf("vec = %v, want vec", got)
 	}
-	if got := c.resolveType(&syntax.SlotType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}}, sc, typeEnv); got.Kind != Slot {
+	if got := c.resolveType(&syntax.SlotType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}}, sc, typeEnv); got.Kind != Slot {
 		t.Fatalf("slot = %v, want slot", got)
 	}
 
@@ -610,9 +610,9 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	c.prog.Opts.Metal = true
 	c.prog.Opts.IsKarex = false
 	for _, te := range []syntax.TypeExpr{
-		&syntax.StreamType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "4"}, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
-		&syntax.VecType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
-		&syntax.SlotType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_INT}},
+		&syntax.StreamType{Pos: pos, Len: &syntax.IntLitExpr{Lexeme: "4"}, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
+		&syntax.VecType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
+		&syntax.SlotType{Pos: pos, Elem: &syntax.FundamentalType{Kind: syntax.KW_I32}},
 	} {
 		b := len(c.errors)
 		_ = c.resolveType(te, sc, typeEnv)
@@ -659,10 +659,10 @@ func TestSemaCovTypesResolveType(t *testing.T) {
 	if got := c.resolveType(&syntax.NamedType{Pos: pos, Pkg: "io", Name: "Chunk", TypeArgs: []syntax.TypeArg{{Expr: &syntax.IntLitExpr{Lexeme: "0"}}}}, sc, typeEnv); got != TInvalid || len(c.errors) != before+1 {
 		t.Fatal("io.Chunk[0] should fail")
 	}
-	if got := c.resolveType(&syntax.NamedType{Pos: pos, Pkg: "io", Name: "Parsed", TypeArgs: []syntax.TypeArg{{Type: &syntax.FundamentalType{Kind: syntax.KW_INT}}}}, sc, typeEnv); got == TInvalid {
+	if got := c.resolveType(&syntax.NamedType{Pos: pos, Pkg: "io", Name: "Parsed", TypeArgs: []syntax.TypeArg{{Type: &syntax.FundamentalType{Kind: syntax.KW_I32}}}}, sc, typeEnv); got == TInvalid {
 		t.Fatal("io.Parsed[int] should resolve")
 	}
-	if got := c.resolveType(&syntax.NamedType{Pos: pos, Pkg: "metal", Name: "SpinLock", TypeArgs: []syntax.TypeArg{{Type: &syntax.FundamentalType{Kind: syntax.KW_INT}}}}, sc, typeEnv); got == TInvalid {
+	if got := c.resolveType(&syntax.NamedType{Pos: pos, Pkg: "metal", Name: "SpinLock", TypeArgs: []syntax.TypeArg{{Type: &syntax.FundamentalType{Kind: syntax.KW_I32}}}}, sc, typeEnv); got == TInvalid {
 		t.Fatal("metal.SpinLock[int] should resolve")
 	}
 

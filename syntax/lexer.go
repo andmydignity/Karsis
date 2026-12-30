@@ -320,10 +320,10 @@ func (l *Lexer) scanIdent(pos Pos) Token {
 		if msg := checkIdentRules(lex); msg != "" {
 			l.err(pos, "%s", msg)
 		}
-		// Reject C encoding prefixes u8, u, U, L before string or char literals
-		if (lex == "u8" || lex == "u" || lex == "U" || lex == "L") && (l.peek() == '"' || l.peek() == '\'') {
-			l.err(pos, "C encoding prefix %q is excluded", lex)
-		}
+	}
+	// Reject C encoding prefixes u8, u, U, L before string or char literals (even though u8 is now KW_U8)
+	if (lex == "u8" || lex == "u" || lex == "U" || lex == "L") && (l.peek() == '"' || l.peek() == '\'') {
+		l.err(pos, "C encoding prefix %q is excluded", lex)
 	}
 
 	return Token{Kind: kind, Lexeme: lex, Pos: pos}

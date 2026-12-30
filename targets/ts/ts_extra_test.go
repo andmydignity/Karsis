@@ -22,44 +22,44 @@ func assertContainsAll(t *testing.T, got string, wants ...string) {
 
 func TestStdCallMath(t *testing.T) {
 	src := `package main
-import math
+import std/math
 
-int main() {
+fn main() i32 {
     i32 a = 3
     i32 b = 7
     i32 mn = math.min[i32](a, b)
     i32 mx = math.max[i32](a, b)
-    i32 ab = math.absInt[i32](-5)
+    i32 ab = math.abs[i32](-5)
     i32 cl = math.clamp[i32](5, 0, 10)
 
     i64 x = 10
     i64 y = 20
     i64 mn64 = math.min[i64](x, y)
     i64 mx64 = math.max[i64](x, y)
-    i64 ab64 = math.absInt[i64](-5)
+    i64 ab64 = math.abs[i64](-5)
     i64 cl64 = math.clamp[i64](x, 0, y)
 
-    ui64 ux = 1
-    ui64 uy = 2
-    ui64 umn = math.min[ui64](ux, uy)
-    ui64 umx = math.max[ui64](ux, uy)
-    ui64 ucl = math.clamp[ui64](ux, 0, uy)
+    u64 ux = 1
+    u64 uy = 2
+    u64 umn = math.min[u64](ux, uy)
+    u64 umx = math.max[u64](ux, uy)
+    u64 ucl = math.clamp[u64](ux, 0, uy)
 
     ca, ok1 := math.checkedAdd[i32](a, b)
     cs, ok2 := math.checkedSub[i32](a, b)
     cm, ok3 := math.checkedMul[i32](a, b)
     ca64, ok4 := math.checkedAdd[i64](x, y)
 
-    double f = 1.5
-    double sq = math.sqrt[double](f)
-    double fa = math.abs[double](f)
-    double fmn = math.fmin[double](f, 2.0)
-    double fmx = math.fmax[double](f, 2.0)
-    double fcl = math.fclamp[double](f, 0.0, 2.0)
-    bool inf = math.isInf[double](f)
-    bool nan = math.isNan[double](f)
-    bool fin = math.isFinite[double](f)
-    ti, ok5 := math.tryToI64[double](f)
+    f64 f = 1.5
+    f64 sq = math.sqrt[f64](f)
+    f64 fa = math.abs[f64](f)
+    f64 fmn = math.min[f64](f, 2.0)
+    f64 fmx = math.max[f64](f, 2.0)
+    f64 fcl = math.clamp[f64](f, 0.0, 2.0)
+    bool inf = math.isInf[f64](f)
+    bool nan = math.isNan[f64](f)
+    bool fin = math.isFinite[f64](f)
+    ti, ok5 := math.tryToI64[f64](f)
 
     _ = mn; _ = mx; _ = ab; _ = cl
     _ = mn64; _ = mx64; _ = ab64; _ = cl64
@@ -95,24 +95,24 @@ int main() {
 
 func TestStdCallSlice(t *testing.T) {
 	src := `package main
-import slice
+import std/slice
 
-int main() {
+fn main() i32 {
     i32 a = 1
     i32 b = 2
     slice.swap[i32](&a, &b)
 
-    [4]ui8 dst = [4]ui8{0, 0, 0, 0}
-    [4]ui8 src = [4]ui8{1, 2, 3, 4}
-    slice.fill[ui8](dst, 7)
-    slice.copy[ui8](dst, src)
-    slice.shiftLeft[ui8](dst, 1)
-    bool same = slice.eq[ui8](dst, src)
-    bool sw = slice.startsWith[ui8](dst, src)
-    bool ew = slice.endsWith[ui8](dst, src)
-    f1 := slice.find[ui8](dst, 2)
-    f2 := slice.findSub[ui8](dst, src)
-    size_t cl = slice.cstrLen("hello")
+    [4]u8 dst = [4]u8{0, 0, 0, 0}
+    [4]u8 src = [4]u8{1, 2, 3, 4}
+    slice.fill[u8](dst, 7)
+    slice.copy[u8](dst, src)
+    slice.shiftLeft[u8](dst, 1)
+    bool same = slice.eq[u8](dst, src)
+    bool sw = slice.startsWith[u8](dst, src)
+    bool ew = slice.endsWith[u8](dst, src)
+    f1 := slice.find[u8](dst, 2)
+    f2 := slice.findSub[u8](dst, src)
+    usize cl = slice.cstrLen("hello")
 
     _ = same; _ = sw; _ = ew; _ = f1; _ = f2; _ = cl
     return 0
@@ -135,43 +135,43 @@ int main() {
 
 func TestStdCallCT(t *testing.T) {
 	src := `package main
-import ct
+import std/ct
 
-secret ui64 useCT(secret bool cond, secret ui32 a, secret ui32 b, secret ui64 x, secret ui64 y, immut view[secret ui8] b1, immut view[secret ui8] b2, view[secret ui8] out, view[ui8] plain) {
-    require: b1.len == 8 && b2.len == 8 && out.len == 8 && plain.len == 8
-    secret ui32 sel = ct.select[ui32](cond, a, b)
-    secret ui32 rl = ct.rotl[ui32](sel, 3)
-    secret ui32 rr = ct.rotr[ui32](rl, 5)
-    secret ui32 ao = ct.and[ui32](rr, b)
-    secret ui32 oo = ct.or[ui32](ao, a)
-    secret ui32 xo = ct.xor[ui32](oo, b)
-    secret ui32 no = ct.not[ui32](xo)
-    secret ui32 wa = ct.wrapAdd[ui32](no, a)
-    secret ui32 ws = ct.wrapSub[ui32](wa, b)
-    secret ui32 wm = ct.wrapMul[ui32](ws, a)
+fn useCT(secret bool cond, secret u32 a, secret u32 b, secret u64 x, secret u64 y, immut view[secret u8] b1, immut view[secret u8] b2, view[secret u8] out, view[u8] plain) secret u64 {
+    require b1.len == 8 && b2.len == 8 && out.len == 8 && plain.len == 8
+    secret u32 sel = ct.select[u32](cond, a, b)
+    secret u32 rl = ct.rotl[u32](sel, 3)
+    secret u32 rr = ct.rotr[u32](rl, 5)
+    secret u32 ao = ct.and[u32](rr, b)
+    secret u32 oo = ct.or[u32](ao, a)
+    secret u32 xo = ct.xor[u32](oo, b)
+    secret u32 no = ct.not[u32](xo)
+    secret u32 wa = ct.wrapAdd[u32](no, a)
+    secret u32 ws = ct.wrapSub[u32](wa, b)
+    secret u32 wm = ct.wrapMul[u32](ws, a)
 
-    secret ui64 wm64 = ct.wrapMul[ui64](x, y)
-    sum, carry := ct.addCarry[ui64](x, y, cond)
-    diff, borrow := ct.subBorrow[ui64](x, y, carry)
-    lo, hi := ct.wideningMul[ui64](sum, diff)
-    secret ui16 tr = ct.trunc[ui16, ui64](lo)
+    secret u64 wm64 = ct.wrapMul[u64](x, y)
+    sum, carry := ct.addCarry[u64](x, y, cond)
+    diff, borrow := ct.subBorrow[u64](x, y, carry)
+    lo, hi := ct.wideningMul[u64](sum, diff)
+    secret u16 tr = ct.trunc[u16, u64](lo)
 
-    secret bitset[16] m16 = ct.maskToBitset[16, ui32](wm)
-    secret bitset[32] m32 = ct.maskToBitset[32, ui32](wm)
-    secret bitset[64] m64 = ct.maskToBitset[64, ui64](hi)
+    secret bitset[16] m16 = ct.maskToBitset[16, u32](wm)
+    secret bitset[32] m32 = ct.maskToBitset[32, u32](wm)
+    secret bitset[64] m64 = ct.maskToBitset[64, u64](hi)
     _ = borrow; _ = tr; _ = m16; _ = m32; _ = m64
 
-    secret bool eq = ct.eq[ui8](b1, b2)
-    secret bool iz = ct.isZero[ui8](b1)
-    ct.selectSlice[ui8](eq, out, b1, b2)
-    ct.xorSlice[ui8](out, b1, b2)
-    ct.wipe[ui8](out)
-    ct.cswap[ui64](iz, &x, &y)
-    ct.declassifySlice[ui8](plain, out)
+    secret bool eq = ct.eq[u8](b1, b2)
+    secret bool iz = ct.isZero[u8](b1)
+    ct.selectSlice[u8](eq, out, b1, b2)
+    ct.xorSlice[u8](out, b1, b2)
+    ct.wipe[u8](out)
+    ct.cswap[u64](iz, &x, &y)
+    ct.declassifySlice[u8](plain, out)
     return wm64
 }
 
-int main() {
+fn main() i32 {
     return 0
 }
 `
@@ -203,21 +203,21 @@ int main() {
 
 func TestStdCallConvIOAndTime(t *testing.T) {
 	src := `package main
-import conv
-import io
-import time
+import std/conv
+import std/io
+import std/time
 
-int main() {
+fn main() i32 {
     v, e1 := conv.parse[i32]("42")
     v64, e2 := conv.parse[i64]("42")
     vb, e3 := conv.parse[bool]("true")
-    vf, e4 := conv.parse[double]("3.14")
+    vf, e4 := conv.parse[f64]("3.14")
     vr, e5 := conv.parseRadix("ff", 16)
 
     [32]char buf = [32]char{}
     n1, e6 := conv.fmt[i32](v, buf)
     n2, e7 := conv.fmtRadix(vr, 16, buf)
-    n3, e8 := conv.fmtFloat[double](vf, 2, buf)
+    n3, e8 := conv.fmtFloat[f64](vf, 2, buf)
 
     conv.StrBuf[32] sb = conv.StrBuf[32]()
     _ = sb.len()
@@ -230,14 +230,14 @@ int main() {
 
     time.Duration d = time.from[time.MS](10)
     time.sleep(d)
-    ui64 dns = d.to[time.NS]()
-    ui64 dus = d.to[time.US]()
-    ui64 dms = d.to[time.MS]()
-    ui64 dsec = d.to[time.SEC]()
+    u64 dns = d.to[time.NS]()
+    u64 dus = d.to[time.US]()
+    u64 dms = d.to[time.MS]()
+    u64 dsec = d.to[time.SEC]()
     bool dz = d.isZero()
     time.SystemTime st = time.unixNow()
     i64 secs = st.asSecs()
-    ui32 sn = st.subsecNanos()
+    u32 sn = st.subsecNanos()
     time.DateTime dt = st.toUTC()
     time.SystemTime rtSt = dt.toSystemTime()
     i32 yr = dt.year
@@ -281,17 +281,17 @@ func TestControlFlowResourcesAndDefer(t *testing.T) {
 	src := `package main
 
 struct Item {
-    int val
+    i32 val
 }
 
-(stream[int, 4] out) gen(int n) {
-    require: n >= 0 && n <= 10
+fn gen(i32 n) (stream[i32, 4] out) {
+    require n >= 0 && n <= 10
     defer {
-        int done = 1
+        i32 done = 1
         _ = done
     }
-    for int i = 0; i < n; i += 1 {
-        out <- [4]int{i, 0, 0, 0}
+    for i32 i = 0; i < n; i += 1 {
+        out <- [4]i32{i, 0, 0, 0}
         if i == 2 {
             return
         }
@@ -299,20 +299,20 @@ struct Item {
     out.close()
 }
 
-(int res) checked(int x) {
-    require: x >= 0 && x < 100
-    ensure: res >= 0
+fn checked(i32 x) (i32 res) {
+    require x >= 0 && x < 100
+    ensure res >= 0
     res = x + 1
 }
 
-int main() {
-    int acc = 0
-    for int i = 0; i < 5; i++ {
+fn main() i32 {
+    i32 acc = 0
+    for i32 i = 0; i < 5; i++ {
         if acc < 1000 {
             acc += i
         }
     }
-    for int i = 0; i < 3; i += 1 {
+    for i32 i = 0; i < 3; i += 1 {
         if acc < 1000 {
             acc += i
         }
@@ -334,7 +334,7 @@ int main() {
         _ = k
     }
 
-    [3]int arr = [3]int{1, 2, 3}
+    [3]i32 arr = [3]i32{1, 2, 3}
     for i, val := range arr {
         _ = i
         _ = val
@@ -343,7 +343,7 @@ int main() {
         _ = i
     }
 
-    v := vec[int]{}
+    v := vec[i32]{}
     _ = v.push(10)
     for i, val := range v {
         _ = i
@@ -353,7 +353,7 @@ int main() {
         _ = i
     }
 
-    immut view[int] vw = arr
+    immut view[i32] vw = arr
     for i, val := range vw {
         _ = i
         _ = val
@@ -386,12 +386,15 @@ int main() {
     }
 
     switch acc {
-        case 0:
+        case 0 {
             acc = 1
-        case 1, 2:
+        }
+        case 1, 2 {
             acc = 2
-        default:
+        }
+        default {
             acc = 3
+        }
     }
 
     for chunk := range gen(3) {
@@ -427,19 +430,19 @@ func TestStructsPointersCompoundOpsAndContainers(t *testing.T) {
 	src := `package main
 
 struct Point {
-    int x
-    int y
+    i32 x
+    i32 y
 }
 
 struct Counter {
-    int n
+    i32 n
 
-    Counter(int init) {
+    Counter(i32 init) {
         this.n = init
     }
 
-    int bump(int d) {
-        require: d >= 0 && d < 10
+    fn bump(i32 d) i32 {
+        require d >= 0 && d < 10
         if this.n >= 0 && this.n < 100 {
             this.n += d
         }
@@ -447,14 +450,14 @@ struct Counter {
     }
 }
 
-int main() {
+fn main() i32 {
     Point pt = Point{1, 2}
     Point* pp = &pt
     pp.x = 10
     pp.y = 5
 
     Counter c = Counter(3)
-    int cn = c.bump(4)
+    i32 cn = c.bump(4)
     _ = cn
 
     i32 x = 5
@@ -464,20 +467,20 @@ int main() {
     i8 a8 = 1
     a8 += 1; a8 -= 1; a8 *= 2; a8 /= 2; a8 %= 2
 
-    ui8 u8 = 1
-    u8 += 1; u8 -= 1; u8 *= 2; u8 /= 2; u8 %= 2
+    u8 v8 = 1
+    v8 += 1; v8 -= 1; v8 *= 2; v8 /= 2; v8 %= 2
 
     i32 a32 = 1
     a32 += 1; a32 -= 1; a32 *= 2; a32 /= 2; a32 %= 2
 
-    ui32 u32 = 1
-    u32 += 1; u32 -= 1; u32 *= 2; u32 /= 2; u32 %= 2
+    u32 v32 = 1
+    v32 += 1; v32 -= 1; v32 *= 2; v32 /= 2; v32 %= 2
 
     i64 a64 = 1
     a64 += 1; a64 -= 1; a64 *= 2; a64 /= 2; a64 %= 2
 
-    ui64 u64 = 1
-    u64 += 1; u64 -= 1; u64 *= 2; u64 /= 2; u64 %= 2
+    u64 v64 = 1
+    v64 += 1; v64 -= 1; v64 *= 2; v64 /= 2; v64 %= 2
 
     bitset[32] bs32 = bitset[32](0)
     bs32[1] = true
@@ -500,7 +503,7 @@ int main() {
         v[0] = ve
     }
 
-    _ = a8; _ = u8; _ = a32; _ = u32; _ = a64; _ = u64
+    _ = a8; _ = v8; _ = a32; _ = v32; _ = a64; _ = v64
     return 0
 }
 `
@@ -538,16 +541,16 @@ enum Reserved {
 
 const i64 BIG_C = 100
 const Reserved DEF_R = Reserved.in
-const [2]int PAIR_C = [2]int{1, 2}
+const [2]i32 PAIR_C = [2]i32{1, 2}
 
-(int res) singleNamed(int x) {
-    require: x >= 0 && x < 100
+fn singleNamed(i32 x) (i32 res) {
+    require x >= 0 && x < 100
     res = x + 1
 }
 
-(int a, int b) multiNamed(int x) {
-    require: x >= 0 && x < 100
-    ensure: a >= 0 && b >= 0
+fn multiNamed(i32 x) (i32 a, i32 b) {
+    require x >= 0 && x < 100
+    ensure a >= 0 && b >= 0
     if x < 0 {
         return {0, 0}
     }
@@ -555,8 +558,8 @@ const [2]int PAIR_C = [2]int{1, 2}
     b = x + 1
 }
 
-int main() {
-    int s = singleNamed(1)
+fn main() i32 {
+    i32 s = singleNamed(1)
     a, b := multiNamed(2)
     Reserved r = Reserved.function
     _ = s; _ = a; _ = b; _ = r
@@ -580,15 +583,15 @@ int main() {
 	t.Run("emit_package_multipkg", func(t *testing.T) {
 		files := map[string]string{
 			"util/util.krs": `package util
-public int addOne(int x) {
-    require: x >= 0 && x < 100
+pub fn addOne(i32 x) i32 {
+    require x >= 0 && x < 100
     return x + 1
 }
 `,
 			"main.krs": `package main
 import util
 
-int main() {
+fn main() i32 {
     return util.addOne(41)
 }
 `,

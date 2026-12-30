@@ -1,7 +1,7 @@
-import io
-import conv
-import math
-import time
+import std/io
+import std/conv
+import std/math
+import std/time
 import shader
 import vault
 import render
@@ -11,7 +11,7 @@ import render
 // Press Ctrl+C to stop.
 // ============================================================================
 
-void printI64(immut view[char] label, i64 v) {
+fn printI64(immut view[char] label, i64 v) {
     [48]char buf = [48]char{}
     _ = io.print(label)
     n, err := conv.fmt(v, buf[0:48])
@@ -22,7 +22,7 @@ void printI64(immut view[char] label, i64 v) {
     }
 }
 
-void printHex(immut view[char] label, ui64 v) {
+fn printHex(immut view[char] label, u64 v) {
     [48]char buf = [48]char{}
     _ = io.print(label)
     n, err := conv.fmtRadix(v, 16, buf[0:48])
@@ -34,23 +34,23 @@ void printHex(immut view[char] label, ui64 v) {
     }
 }
 
-int main() {
+fn main() i32 {
     // 1. Compile 3D CSG sculpture into flat stack-allocated bytecode
-    [64]int ops = [64]int{}
-    [64]double imm = [64]double{}
-    int progLen = shader.buildSculptureProgram(ops[0:64], imm[0:64])
+    [64]i32 ops = [64]i32{}
+    [64]f64 imm = [64]f64{}
+    i32 progLen = shader.buildSculptureProgram(ops[0:64], imm[0:64])
     if progLen < 0 || progLen > 64 {
         _ = io.println("ERROR: invalid program length")
         return 1
     }
 
     // 2. Cryptographically seal bytecode in constant time (<ct>, secret ui64)
-    ui64 keyLo = 0x517cc1b727220a95
-    ui64 keyHi = 0x9e3779b97f4a7c15
-    ui64 seal = vault.signBytecode(ops[0:64], progLen, keyLo, keyHi)
+    u64 keyLo = 0x517cc1b727220a95
+    u64 keyHi = 0x9e3779b97f4a7c15
+    u64 seal = vault.signBytecode(ops[0:64], progLen, keyLo, keyHi)
 
     // 3. Verify tamper rejection once at startup
-    [64]int badOps = ops
+    [64]i32 badOps = ops
     badOps[6] = shader.OP_SPHERE
     if vault.verifyBytecode(badOps[0:64], progLen, keyLo, keyHi, seal) != vault.SealStatus.TAMPERED {
         _ = io.println("ERROR: tamper check failed")
@@ -66,8 +66,8 @@ int main() {
     [3]char homeSeq = [3]char{char(27), '[', 'H'}
     _ = io.print(clearSeq[0:4])
 
-    double rotX = 0.72
-    double rotY = 0.48
+    f64 rotX = 0.72
+    f64 rotY = 0.48
     i64 frame = 0
 
     loop {

@@ -14,15 +14,15 @@ import (
 func TestC17SecretEarlyReturnPublicScalarScrubsRegs(t *testing.T) {
 	src := `package main
 
-int earlyPub(secret ui64 k) {
+fn earlyPub(secret u64 k) i32 {
     if declassify(k) == 0 {
         return 42
     }
     return 7
 }
 
-int main() {
-    secret ui64 k = 0
+fn main() i32 {
+    secret u64 k = 0
     return earlyPub(k) - 42
 }
 `

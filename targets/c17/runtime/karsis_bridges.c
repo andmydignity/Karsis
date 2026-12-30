@@ -303,6 +303,13 @@ void KARSIS_STD_fs_file_read(size_t *out_n, int32_t *out_err, KARSIS_FS_FILE *f,
     *out_err = KARSIS_IO_ERR_OK;
 }
 
+void KARSIS_STD_net_conn_readSecret(size_t *out_n, int32_t *out_err, KARSIS_NET_TCP_CONN *c, void *data, size_t len) {
+    KARSIS_STD_net_conn_read(out_n, out_err, c, (KARSIS_VIEW_ui8){ .data = (uint8_t *)data, .len = len });
+    if (*out_err != KARSIS_IO_ERR_OK && data && len > 0) {
+        KARSIS_WIPE_BYTES(data, len);
+    }
+}
+
 void KARSIS_STD_fs_file_readSecret(size_t *out_n, int32_t *out_err, KARSIS_FS_FILE *f, void *data, size_t len) {
     *out_n = 0;
     uint64_t h = f->handle;

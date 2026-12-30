@@ -11,17 +11,17 @@ func TestTiledArrayAndColdFieldsC17(t *testing.T) {
 	src := `package main
 
 struct Particle {
-    float x
-    float y
+    f32 x
+    f32 y
     i32 id
     cold i32 tag
 }
 
-int main() {
+fn main() i32 {
     tiled [16]Particle ps = tiled [16]Particle{}
     for i := 0; i < 16; i++ {
-        ps[i].x = float(i) * 2.0
-        ps[i].y = float(i) + 1.0
+        ps[i].x = f32(i) * 2.0
+        ps[i].y = f32(i) + 1.0
         ps[i].id = i
         ps[i].tag = i * 10
     }
@@ -74,7 +74,7 @@ struct Entity {
     cold i32 debugId
 }
 
-int main() {
+fn main() i32 {
     tiled vec[Entity] v = tiled vec[Entity]{}
     _ = v.push(Entity{100, 1, 42})
     _ = v.push(Entity{50, 2, 99})
@@ -83,7 +83,7 @@ int main() {
         return 1
     }
     Entity? popped = v.pop()
-    if popped == NIL || popped.debugId != 99 {
+    if popped == nil || popped.debugId != 99 {
         return 2
     }
 
@@ -117,27 +117,27 @@ func TestTiledSemaRejections(t *testing.T) {
 	}{
 		{
 			name: "primitive_elem",
-			src:  "package main\nint main() { tiled [8]i32 a = tiled [8]i32{}; return 0 }",
+			src:  "package main\nfn main() i32 { tiled [8]i32 a = tiled [8]i32{}; return 0 }",
 			want: "flat struct",
 		},
 		{
 			name: "secret_field",
-			src:  "package main\nstruct S { secret ui32 k }\nint main() { tiled [8]S a = tiled [8]S{}; return 0 }",
+			src:  "package main\nstruct S { secret u32 k }\nfn main() i32 { tiled [8]S a = tiled [8]S{}; return 0 }",
 			want: "secret fields",
 		},
 		{
 			name: "addr_of_elem",
-			src:  "package main\nstruct P { i32 x }\nint main() { tiled [8]P a = tiled [8]P{}; _ = &a[0]; return 0 }",
+			src:  "package main\nstruct P { i32 x }\nfn main() i32 { tiled [8]P a = tiled [8]P{}; _ = &a[0]; return 0 }",
 			want: "cannot take address of element",
 		},
 		{
 			name: "addr_of_field",
-			src:  "package main\nstruct P { i32 x }\nint main() { tiled [8]P a = tiled [8]P{}; _ = &a[0].x; return 0 }",
+			src:  "package main\nstruct P { i32 x }\nfn main() i32 { tiled [8]P a = tiled [8]P{}; _ = &a[0].x; return 0 }",
 			want: "cannot take address of field of tiled element",
 		},
 		{
 			name: "no_view_coercion",
-			src:  "package main\nstruct P { i32 x }\nvoid f(view[P] v) {}\nint main() { tiled [8]P a = tiled [8]P{}; f(a); return 0 }",
+			src:  "package main\nstruct P { i32 x }\nfn f(view[P] v) {}\nfn main() i32 { tiled [8]P a = tiled [8]P{}; f(a); return 0 }",
 			want: "cannot pass",
 		},
 	}

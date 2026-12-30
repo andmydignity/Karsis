@@ -69,7 +69,7 @@ func TestLowerExprKinds(t *testing.T) {
 	alignOfExpr := &syntax.SizeAlignExpr{
 		Pos:  pos,
 		Op:   syntax.ALIGNOF,
-		Type: &syntax.FundamentalType{Kind: syntax.KW_UI64},
+		Type: &syntax.FundamentalType{Kind: syntax.KW_U64},
 	}
 	boundExpr := &syntax.TypeBoundExpr{Pos: pos, Kind: syntax.KW_I32, Bound: "max"}
 	rawFallback := &syntax.ChainedCmpExpr{Pos: pos}
@@ -310,15 +310,15 @@ func TestLowerConstIntCases(t *testing.T) {
 
 	szNil := &syntax.SizeAlignExpr{
 		Op:   syntax.SIZEOF,
-		Type: &syntax.ArrayType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}, Len: nil},
+		Type: &syntax.ArrayType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}, Len: nil},
 	}
 	szConst := &syntax.SizeAlignExpr{
 		Op:   syntax.SIZEOF,
-		Type: &syntax.ArrayType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}, Len: constLen},
+		Type: &syntax.ArrayType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}, Len: constLen},
 	}
 	szLit := &syntax.SizeAlignExpr{
 		Op:   syntax.SIZEOF,
-		Type: &syntax.ArrayType{Elem: &syntax.FundamentalType{Kind: syntax.KW_UI8}, Len: litLen},
+		Type: &syntax.ArrayType{Elem: &syntax.FundamentalType{Kind: syntax.KW_U8}, Len: litLen},
 	}
 	descRange := &syntax.ForRangeStmt{
 		Key:  "i",

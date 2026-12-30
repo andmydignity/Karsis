@@ -80,7 +80,6 @@ const (
 	CONTINUE
 	DEFER
 	WITH
-	TRYWITH
 	TRY
 	RETURN
 	REQUIRE
@@ -92,31 +91,30 @@ const (
 	SECRET
 	TILED
 	COLD
-	PRIVATE
-	PUBLIC
+	PUB
 	SERVICE
 
-	// User-Defined Types
+	// Declarations & User-Defined Types
+	FN
 	STRUCT
 	ENUM
 	INTERFACE
 	BOX
 
 	// Fundamental and Built-in Types
-	KW_INT
-	KW_FLOAT
-	KW_DOUBLE
 	KW_BOOL
 	KW_CHAR
 	KW_I8
 	KW_I16
 	KW_I32
 	KW_I64
-	KW_UI8
-	KW_UI16
-	KW_UI32
-	KW_UI64
-	KW_SIZE_T
+	KW_U8
+	KW_U16
+	KW_U32
+	KW_U64
+	KW_USIZE
+	KW_F32
+	KW_F64
 	KW_VOID
 	BITSET
 	VIEW
@@ -211,7 +209,6 @@ var names = map[Kind]string{
 	CONTINUE: "continue",
 	DEFER: "defer",
 	WITH: "with",
-	TRYWITH: "tryWith",
 	TRY: "try",
 	RETURN: "return",
 	REQUIRE: "require",
@@ -221,27 +218,26 @@ var names = map[Kind]string{
 	SECRET: "secret",
 	TILED: "tiled",
 	COLD: "cold",
-	PRIVATE: "private",
-	PUBLIC: "public",
+	PUB: "pub",
 	SERVICE: "service",
+	FN: "fn",
 	STRUCT: "struct",
 	ENUM: "enum",
 	INTERFACE: "interface",
 	BOX: "box",
-	KW_INT: "int",
-	KW_FLOAT: "float",
-	KW_DOUBLE: "double",
 	KW_BOOL: "bool",
 	KW_CHAR: "char",
 	KW_I8: "i8",
 	KW_I16: "i16",
 	KW_I32: "i32",
 	KW_I64: "i64",
-	KW_UI8: "ui8",
-	KW_UI16: "ui16",
-	KW_UI32: "ui32",
-	KW_UI64: "ui64",
-	KW_SIZE_T: "size_t",
+	KW_U8: "u8",
+	KW_U16: "u16",
+	KW_U32: "u32",
+	KW_U64: "u64",
+	KW_USIZE: "usize",
+	KW_F32: "f32",
+	KW_F64: "f64",
 	KW_VOID: "void",
 	BITSET: "bitset",
 	VIEW: "view",
@@ -249,7 +245,7 @@ var names = map[Kind]string{
 	VEC: "vec",
 	SLOT: "slot",
 	TYPE: "type",
-	NIL: "NIL",
+	NIL: "nil",
 	TRUE: "true",
 	FALSE: "false",
 	THIS: "this",
@@ -308,6 +304,9 @@ func FundamentalTypes() []string {
 
 // TriggersASI reports whether k triggers Automatic Semicolon Insertion at line end.
 func (k Kind) TriggersASI() bool {
+	if k.IsFundamentalType() {
+		return true
+	}
 	switch k {
 	case IDENT, INT, FLOAT, CHAR, STRING,
 		TRUE, FALSE, NIL, THIS, IMMUT,
@@ -321,10 +320,10 @@ func (k Kind) TriggersASI() bool {
 // IsFundamentalType reports whether k is a fundamental_type keyword (Annex C.4).
 func (k Kind) IsFundamentalType() bool {
 	switch k {
-	case KW_INT, KW_FLOAT, KW_DOUBLE, KW_BOOL, KW_CHAR,
+	case KW_BOOL, KW_CHAR,
 		KW_I8, KW_I16, KW_I32, KW_I64,
-		KW_UI8, KW_UI16, KW_UI32, KW_UI64,
-		KW_SIZE_T, KW_VOID:
+		KW_U8, KW_U16, KW_U32, KW_U64,
+		KW_USIZE, KW_F32, KW_F64, KW_VOID:
 		return true
 	}
 	return false
@@ -333,9 +332,9 @@ func (k Kind) IsFundamentalType() bool {
 // IsIntegerType reports whether k is a fundamental integer type keyword.
 func (k Kind) IsIntegerType() bool {
 	switch k {
-	case KW_INT, KW_I8, KW_I16, KW_I32, KW_I64,
-		KW_UI8, KW_UI16, KW_UI32, KW_UI64,
-		KW_SIZE_T:
+	case KW_I8, KW_I16, KW_I32, KW_I64,
+		KW_U8, KW_U16, KW_U32, KW_U64,
+		KW_USIZE:
 		return true
 	}
 	return false

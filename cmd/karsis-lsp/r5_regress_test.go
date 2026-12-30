@@ -40,7 +40,7 @@ func TestR5CheckInMemoryDoesNotLeakOtherDirCache(t *testing.T) {
 	// so parsing "Widget w" fails as a syntax error instead of recognizing Widget as a type.
 	dirB := t.TempDir()
 	srcB := `package main
-int main() {
+fn main() i32 {
     Widget w = Widget{}
     return 0
 }

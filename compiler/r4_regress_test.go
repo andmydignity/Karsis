@@ -18,14 +18,14 @@ func TestR4AppModeMainCollisionUsesRootKey(t *testing.T) {
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "helper.krs"), []byte("package main\n\npublic int helper() {\n    return 9\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "helper.krs"), []byte("package main\n\npub fn helper() i32 {\n    return 9\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rootSrc := `package main
 
 import "main" as m
 
-int main() {
+fn main() i32 {
     return m.helper()
 }
 `
@@ -73,13 +73,13 @@ func TestR4LoaderDeduplicatesCanonicalDirs(t *testing.T) {
 	if err := os.MkdirAll(utilDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(utilDir, "util.krs"), []byte("package util\n\npublic int val() {\n    return 5\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(utilDir, "util.krs"), []byte("package util\n\npub fn val() i32 {\n    return 5\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "a.krs"), []byte("package sub\n\nimport \"util\"\n\npublic int fromShort() {\n    return util.val()\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "a.krs"), []byte("package sub\n\nimport \"util\"\n\npub fn fromShort() i32 {\n    return util.val()\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\n\nimport \"sub/util\"\nimport \"sub\"\n\nint main() {\n    _ = util.val()\n    _ = sub.fromShort()\n    return 0\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\n\nimport \"sub/util\"\nimport \"sub\"\n\nfn main() i32 {\n    _ = util.val()\n    _ = sub.fromShort()\n    return 0\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

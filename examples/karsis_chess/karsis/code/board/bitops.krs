@@ -4,23 +4,23 @@ package board
 // Pure Karsis bitset[64] Bitboard Operations (Zero UB, VRA-proved shifts)
 // ============================================================================
 
-public const bitset[64] ZERO_BB   = bitset[64](0)
-public const bitset[64] FILE_A_BB = bitset[64](0x0101010101010101)
-public const bitset[64] FILE_B_BB = bitset[64](0x0202020202020202)
-public const bitset[64] FILE_G_BB = bitset[64](0x4040404040404040)
-public const bitset[64] FILE_H_BB = bitset[64](0x8080808080808080)
-public const bitset[64] NOT_FILE_A = bitset[64](0xFEFEFEFEFEFEFEFE)
-public const bitset[64] NOT_FILE_AB = bitset[64](0xFCFCFCFCFCFCFCFC)
-public const bitset[64] NOT_FILE_H = bitset[64](0x7F7F7F7F7F7F7F7F)
-public const bitset[64] NOT_FILE_GH = bitset[64](0x3F3F3F3F3F3F3F3F)
-public const bitset[64] RANK_1_BB = bitset[64](0x00000000000000FF)
-public const bitset[64] RANK_2_BB = bitset[64](0x000000000000FF00)
-public const bitset[64] RANK_3_BB = bitset[64](0x0000000000FF0000)
-public const bitset[64] RANK_4_BB = bitset[64](0x00000000FF000000)
-public const bitset[64] RANK_5_BB = bitset[64](0x000000FF00000000)
-public const bitset[64] RANK_6_BB = bitset[64](0x0000FF0000000000)
-public const bitset[64] RANK_7_BB = bitset[64](0x00FF000000000000)
-public const bitset[64] RANK_8_BB = bitset[64](0xFF00000000000000)
+pub const bitset[64] ZERO_BB   = bitset[64](0)
+pub const bitset[64] FILE_A_BB = bitset[64](0x0101010101010101)
+pub const bitset[64] FILE_B_BB = bitset[64](0x0202020202020202)
+pub const bitset[64] FILE_G_BB = bitset[64](0x4040404040404040)
+pub const bitset[64] FILE_H_BB = bitset[64](0x8080808080808080)
+pub const bitset[64] NOT_FILE_A = bitset[64](0xFEFEFEFEFEFEFEFE)
+pub const bitset[64] NOT_FILE_AB = bitset[64](0xFCFCFCFCFCFCFCFC)
+pub const bitset[64] NOT_FILE_H = bitset[64](0x7F7F7F7F7F7F7F7F)
+pub const bitset[64] NOT_FILE_GH = bitset[64](0x3F3F3F3F3F3F3F3F)
+pub const bitset[64] RANK_1_BB = bitset[64](0x00000000000000FF)
+pub const bitset[64] RANK_2_BB = bitset[64](0x000000000000FF00)
+pub const bitset[64] RANK_3_BB = bitset[64](0x0000000000FF0000)
+pub const bitset[64] RANK_4_BB = bitset[64](0x00000000FF000000)
+pub const bitset[64] RANK_5_BB = bitset[64](0x000000FF00000000)
+pub const bitset[64] RANK_6_BB = bitset[64](0x0000FF0000000000)
+pub const bitset[64] RANK_7_BB = bitset[64](0x00FF000000000000)
+pub const bitset[64] RANK_8_BB = bitset[64](0xFF00000000000000)
 
 const bitset[64] LOW_32 = bitset[64](0x00000000FFFFFFFF)
 const bitset[64] LOW_16 = bitset[64](0x000000000000FFFF)
@@ -29,7 +29,7 @@ const bitset[64] LOW_4  = bitset[64](0x000000000000000F)
 const bitset[64] LOW_2  = bitset[64](0x0000000000000003)
 const bitset[64] LOW_1  = bitset[64](0x0000000000000001)
 
-const [256]ui8 POPCOUNT8 = [256]ui8{
+const [256]u8 POPCOUNT8 = [256]u8{
     0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4,
     1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,
     1, 2, 2, 3, 2, 3, 3, 4, 2, 3, 3, 4, 3, 4, 4, 5,
@@ -48,40 +48,40 @@ const [256]ui8 POPCOUNT8 = [256]ui8{
     4, 5, 5, 6, 5, 6, 6, 7, 5, 6, 6, 7, 6, 7, 7, 8,
 }
 
-public bitset[64] singleBit(ui8 sq) {
-    require: {
+pub fn singleBit(u8 sq) bitset[64] {
+    require {
         sq < 64
     }
-    return bitset[64](ui64(1)) << sq
+    return bitset[64](u64(1)) << sq
 }
 
-public bool isSet(bitset[64] bb, ui8 sq) {
-    require: {
+pub fn isSet(bitset[64] bb, u8 sq) bool {
+    require {
         sq < 64
     }
     return bb[sq]
 }
 
 // O(1) popcount using 8-bit lookup table (no loops!)
-public (ui8 res) popcount64(bitset[64] bb) {
-    ensure: res <= 64
-    ui64 u0 = ui64(bb & LOW_8)
-    ui64 u1 = ui64((bb >> 8) & LOW_8)
-    ui64 u2 = ui64((bb >> 16) & LOW_8)
-    ui64 u3 = ui64((bb >> 24) & LOW_8)
-    ui64 u4 = ui64((bb >> 32) & LOW_8)
-    ui64 u5 = ui64((bb >> 40) & LOW_8)
-    ui64 u6 = ui64((bb >> 48) & LOW_8)
-    ui64 u7 = ui64((bb >> 56) & LOW_8)
-    ui8 sum = 0
-    if u0 < 256 { sum = sum + POPCOUNT8[size_t(u0)] }
-    if u1 < 256 { sum = sum + POPCOUNT8[size_t(u1)] }
-    if u2 < 256 { sum = sum + POPCOUNT8[size_t(u2)] }
-    if u3 < 256 { sum = sum + POPCOUNT8[size_t(u3)] }
-    if u4 < 256 { sum = sum + POPCOUNT8[size_t(u4)] }
-    if u5 < 256 { sum = sum + POPCOUNT8[size_t(u5)] }
-    if u6 < 256 { sum = sum + POPCOUNT8[size_t(u6)] }
-    if u7 < 256 { sum = sum + POPCOUNT8[size_t(u7)] }
+pub fn popcount64(bitset[64] bb) (u8 res) {
+    ensure res <= 64
+    u64 u0 = u64(bb & LOW_8)
+    u64 u1 = u64((bb >> 8) & LOW_8)
+    u64 u2 = u64((bb >> 16) & LOW_8)
+    u64 u3 = u64((bb >> 24) & LOW_8)
+    u64 u4 = u64((bb >> 32) & LOW_8)
+    u64 u5 = u64((bb >> 40) & LOW_8)
+    u64 u6 = u64((bb >> 48) & LOW_8)
+    u64 u7 = u64((bb >> 56) & LOW_8)
+    u8 sum = 0
+    if u0 < 256 { sum = sum + POPCOUNT8[usize(u0)] }
+    if u1 < 256 { sum = sum + POPCOUNT8[usize(u1)] }
+    if u2 < 256 { sum = sum + POPCOUNT8[usize(u2)] }
+    if u3 < 256 { sum = sum + POPCOUNT8[usize(u3)] }
+    if u4 < 256 { sum = sum + POPCOUNT8[usize(u4)] }
+    if u5 < 256 { sum = sum + POPCOUNT8[usize(u5)] }
+    if u6 < 256 { sum = sum + POPCOUNT8[usize(u6)] }
+    if u7 < 256 { sum = sum + POPCOUNT8[usize(u7)] }
     if sum > 64 {
         return 64
     }
@@ -89,12 +89,12 @@ public (ui8 res) popcount64(bitset[64] bb) {
 }
 
 // O(1) Count Trailing Zeros (0..63, or 64 if empty) using binary search on bitset[64]
-public ui8 ctz64(bitset[64] bb) {
+pub fn ctz64(bitset[64] bb) u8 {
     if bb == ZERO_BB {
         return 64
     }
     bitset[64] x = bb
-    ui8 n = 0
+    u8 n = 0
     if (x & LOW_32) == ZERO_BB {
         n = n + 32
         x = x >> 32
@@ -122,8 +122,8 @@ public ui8 ctz64(bitset[64] bb) {
 }
 
 // Clear the least significant set bit using Brian Kernighan's identity: b & (b - 1)
-public bitset[64] clearLsb(bitset[64] bb) {
-    ui64 u = ui64(bb)
+pub fn clearLsb(bitset[64] bb) bitset[64] {
+    u64 u = u64(bb)
     if u == 0 {
         return ZERO_BB
     }
@@ -131,11 +131,11 @@ public bitset[64] clearLsb(bitset[64] bb) {
 }
 
 // Directional shifts with edge wrapping masks
-public bitset[64] shiftN(bitset[64] bb)  { return bb << 8 }
-public bitset[64] shiftS(bitset[64] bb)  { return bb >> 8 }
-public bitset[64] shiftE(bitset[64] bb)  { return (bb & NOT_FILE_H) << 1 }
-public bitset[64] shiftW(bitset[64] bb)  { return (bb & NOT_FILE_A) >> 1 }
-public bitset[64] shiftNE(bitset[64] bb) { return (bb & NOT_FILE_H) << 9 }
-public bitset[64] shiftNW(bitset[64] bb) { return (bb & NOT_FILE_A) << 7 }
-public bitset[64] shiftSE(bitset[64] bb) { return (bb & NOT_FILE_H) >> 7 }
-public bitset[64] shiftSW(bitset[64] bb) { return (bb & NOT_FILE_A) >> 9 }
+pub fn shiftN(bitset[64] bb) bitset[64]  { return bb << 8 }
+pub fn shiftS(bitset[64] bb) bitset[64]  { return bb >> 8 }
+pub fn shiftE(bitset[64] bb) bitset[64]  { return (bb & NOT_FILE_H) << 1 }
+pub fn shiftW(bitset[64] bb) bitset[64]  { return (bb & NOT_FILE_A) >> 1 }
+pub fn shiftNE(bitset[64] bb) bitset[64] { return (bb & NOT_FILE_H) << 9 }
+pub fn shiftNW(bitset[64] bb) bitset[64] { return (bb & NOT_FILE_A) << 7 }
+pub fn shiftSE(bitset[64] bb) bitset[64] { return (bb & NOT_FILE_H) >> 7 }
+pub fn shiftSW(bitset[64] bb) bitset[64] { return (bb & NOT_FILE_A) >> 9 }

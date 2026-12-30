@@ -573,7 +573,7 @@ func formatExpr(e syntax.Expr) string {
 	case *syntax.ThisExpr:
 		return "this"
 	case *syntax.NilExpr:
-		return "NIL"
+		return "nil"
 	case *syntax.IntLitExpr:
 		return x.Lexeme
 	case *syntax.FloatLitExpr:
@@ -1555,20 +1555,20 @@ var builtinSizedBufMethods = map[string][]struct {
 	name, detail, doc string
 }{
 	"conv.StrBuf": {
-		{"len", "size_t len() immut", "- **ensure:** `res <= N`"},
-		{"err", "conv.Err err() immut", ""},
-		{"raw", "[N]char raw() immut", "Backing buffer (no NUL terminator; slice to `b.len()`)"},
-		{"reset", "void reset()", "Resets `len = 0` and `err = OK`"},
-		{"str", "void str(immut view[char] s)", "Appends bytes; sticky `Err.BUFFER_TOO_SMALL` on overflow"},
-		{"ch", "void ch(char c)", "Appends one character; sticky `Err.BUFFER_TOO_SMALL` on overflow"},
-		{"fmt", "void fmt[type T](T v)", "Appends formatted integer or bool"},
-		{"fmtRadix", "void fmtRadix(ui64 v, ui8 base)", "- **require:** `2 <= base <= 36`"},
-		{"fmtFloat", "void fmtFloat[type T](T v, ui8 precision)", "- *Hosted (Level 2)*\n- **require:** `precision <= 9` (float) or `<= 17` (double)"},
+		{"len", "fn len() usize immut", "- **ensure:** `res <= N`"},
+		{"err", "fn err() conv.Err immut", ""},
+		{"raw", "fn raw() [N]char immut", "Backing buffer (no NUL terminator; slice to `b.len()`)"},
+		{"reset", "fn reset()", "Resets `len = 0` and `err = OK`"},
+		{"str", "fn str(immut view[char] s)", "Appends bytes; sticky `Err.BUFFER_TOO_SMALL` on overflow"},
+		{"ch", "fn ch(char c)", "Appends one character; sticky `Err.BUFFER_TOO_SMALL` on overflow"},
+		{"fmt", "fn fmt[type T](T v)", "Appends formatted integer or bool"},
+		{"fmtRadix", "fn fmtRadix(u64 v, u8 base)", "- **require:** `2 <= base <= 36`"},
+		{"fmtFloat", "fn fmtFloat[type T](T v, u8 precision)", "- *Hosted (Level 2)*\n- **require:** `precision <= 9` (f32) or `<= 17` (f64)"},
 	},
 	"io.Chunk": {
-		{"len", "size_t len() immut", "- **ensure:** `res <= N`"},
-		{"err", "io.Err err() immut", ""},
-		{"raw", "[N]ui8 raw() immut", "Backing buffer; slice to `chunk.len()`"},
+		{"len", "fn len() usize immut", "- **ensure:** `res <= N`"},
+		{"err", "fn err() io.Err immut", ""},
+		{"raw", "fn raw() [N]u8 immut", "Backing buffer; slice to `chunk.len()`"},
 	},
 }
 
@@ -1645,8 +1645,8 @@ func isLikelyTypeName(cand string) bool {
 	case "if", "else", "for", "loop", "switch", "case", "default", "break", "continue",
 		"return", "defer", "with", "try", "require", "ensure", "const", "immut",
 		"var", "let", "import", "package", "struct", "box", "enum", "interface",
-		"type", "public", "private", "service", "producer", "declassify", "sizeof",
-		"alignof", "true", "false", "NIL":
+		"type", "pub", "service", "producer", "declassify", "sizeof",
+		"alignof", "true", "false", "nil":
 		return false
 	}
 	return true

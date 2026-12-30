@@ -940,9 +940,9 @@ func defaultLiteralType(t *Type) *Type {
 }
 
 var fundamentalTypeMap = map[syntax.Kind]*Type{
-	syntax.KW_INT: TI32, syntax.KW_I32: TI32, syntax.KW_I8: TI8, syntax.KW_I16: TI16, syntax.KW_I64: TI64,
-	syntax.KW_UI8: TUI8, syntax.KW_UI16: TUI16, syntax.KW_UI32: TUI32, syntax.KW_UI64: TUI64,
-	syntax.KW_SIZE_T: TSizeT, syntax.KW_FLOAT: TFloat, syntax.KW_DOUBLE: TDouble,
+	syntax.KW_I32: TI32, syntax.KW_I8: TI8, syntax.KW_I16: TI16, syntax.KW_I64: TI64,
+	syntax.KW_U8: TUI8, syntax.KW_U16: TUI16, syntax.KW_U32: TUI32, syntax.KW_U64: TUI64,
+	syntax.KW_USIZE: TSizeT, syntax.KW_F32: TFloat, syntax.KW_F64: TDouble,
 	syntax.KW_BOOL: TBool, syntax.KW_CHAR: TChar, syntax.KW_VOID: TVoid,
 }
 

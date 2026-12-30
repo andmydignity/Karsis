@@ -50,7 +50,7 @@ func TestGetPackageAndForeignImportEndToEnd(t *testing.T) {
 	runGit("init", "-b", "main")
 	libSrc := `package hello
 
-public int answer() {
+pub fn answer() i32 {
     return 42
 }
 `
@@ -70,7 +70,7 @@ public int answer() {
 
 import "github.com/test/hello"
 
-int main() {
+fn main() i32 {
     if hello.answer() != 42 {
         return 1
     }

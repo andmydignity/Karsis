@@ -8,35 +8,33 @@ package html
 // - Word-wraps cleanly to `width` columns into caller-provided buffer.
 // ============================================================================
 
-public struct Link {
-    public:
-    size_t hrefStart
-    size_t hrefLen
+pub struct Link {
+    pub usize hrefStart
+    pub usize hrefLen
 }
 
-public struct Doc {
-    public:
-    size_t titleLen
-    size_t textLen
-    size_t linkCount
-    bool hasSearch
-    size_t searchActionStart
-    size_t searchActionLen
-    size_t searchParamStart
-    size_t searchParamLen
+pub struct Doc {
+    pub usize titleLen
+    pub usize textLen
+    pub usize linkCount
+    pub bool hasSearch
+    pub usize searchActionStart
+    pub usize searchActionLen
+    pub usize searchParamStart
+    pub usize searchParamLen
 }
 
-bool containsCI(immut view[char] hay, immut view[char] needle) {
+fn containsCI(immut view[char] hay, immut view[char] needle) bool {
     if needle.len == 0 || hay.len < needle.len { return false }
-    size_t limit = hay.len - needle.len
+    usize limit = hay.len - needle.len
     for i := range 0..255 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii > limit { break }
         bool ok = true
         for j := range 0..31 {
-            size_t jj = size_t(j)
+            usize jj = usize(j)
             if jj >= needle.len { break }
-            size_t hi = ii + jj
+            usize hi = ii + jj
             if hi >= hay.len { ok = false; break }
             if toLowerByte(hay[hi]) != toLowerByte(needle[jj]) { ok = false; break }
         }
@@ -46,17 +44,17 @@ bool containsCI(immut view[char] hay, immut view[char] needle) {
 }
 
 // Find an HTML attribute's value range (supports double-quoted, single-quoted, and unquoted values)
-(size_t vStart, size_t vLen) findAttrVal(
+fn findAttrVal(
     immut view[char] html,
-    size_t attrStart,
-    size_t tagEnd,
+    usize attrStart,
+    usize tagEnd,
     immut view[char] attrName,
-) {
+) (usize vStart, usize vLen) {
     if attrStart > 262144 || tagEnd > html.len || attrStart >= tagEnd || attrName.len == 0 || attrName.len > 16 {
         return {0, 0}
     }
     for a := range 0..1023 {
-        size_t ai = attrStart + size_t(a)
+        usize ai = attrStart + usize(a)
         if ai >= 262144 || ai >= tagEnd || ai >= html.len { break }
         // Must be at start of attr region or preceded by whitespace
         if ai > attrStart {
@@ -66,11 +64,11 @@ bool containsCI(immut view[char] hay, immut view[char] needle) {
             }
         }
         bool match = true
-        size_t eqPos = ai
+        usize eqPos = ai
         for j := range 0..15 {
-            size_t jj = size_t(j)
+            usize jj = usize(j)
             if jj >= attrName.len { break }
-            size_t ki = ai + jj
+            usize ki = ai + jj
             if ki >= tagEnd || ki >= html.len { match = false; break }
             if toLowerByte(html[ki]) != toLowerByte(attrName[jj]) { match = false; break }
             eqPos = ki + 1
@@ -78,24 +76,24 @@ bool containsCI(immut view[char] hay, immut view[char] needle) {
         if !match || eqPos >= tagEnd || eqPos >= html.len || html[eqPos] != '=' {
             continue
         }
-        size_t valPos = eqPos + 1
+        usize valPos = eqPos + 1
         if valPos >= tagEnd || valPos >= html.len { return {0, 0} }
         char q = html[valPos]
         if q == '"' || q == '\'' {
-            size_t hs = valPos + 1
-            size_t hl = 0
+            usize hs = valPos + 1
+            usize hl = 0
             for h := range 0..255 {
-                size_t hi = hs + size_t(h)
+                usize hi = hs + usize(h)
                 if hi >= tagEnd || hi >= html.len { break }
                 if html[hi] == q { break }
                 if hl < 256 { hl = hl + 1 }
             }
             return {hs, hl}
         } else {
-            size_t hs = valPos
-            size_t hl = 0
+            usize hs = valPos
+            usize hl = 0
             for h := range 0..255 {
-                size_t hi = hs + size_t(h)
+                usize hi = hs + usize(h)
                 if hi >= tagEnd || hi >= html.len { break }
                 char hc = html[hi]
                 if hc == ' ' || hc == '\t' || hc == '\r' || hc == '\n' || hc == '>' { break }
@@ -107,25 +105,25 @@ bool containsCI(immut view[char] hay, immut view[char] needle) {
     return {0, 0}
 }
 
-ui8 toLowerByte(char c) {
-    ui8 b = ui8(c)
-    if b >= ui8('A') && b <= ui8('Z') {
+fn toLowerByte(char c) u8 {
+    u8 b = u8(c)
+    if b >= u8('A') && b <= u8('Z') {
         return b + 32
     }
     return b
 }
 
-bool tagEq(immut view[char] tag, immut view[char] name) {
+fn tagEq(immut view[char] tag, immut view[char] name) bool {
     if tag.len != name.len { return false }
     for i := range 0..15 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= tag.len || ii >= name.len { break }
         if toLowerByte(tag[ii]) != toLowerByte(name[ii]) { return false }
     }
     return true
 }
 
-size_t emitCh(view[char] out, size_t pos, char c) {
+fn emitCh(view[char] out, usize pos, char c) usize {
     if pos < out.len {
         out[pos] = c
         return pos + 1
@@ -133,10 +131,10 @@ size_t emitCh(view[char] out, size_t pos, char c) {
     return pos
 }
 
-size_t emitStr(view[char] out, size_t pos, immut view[char] s) {
-    size_t p = pos
+fn emitStr(view[char] out, usize pos, immut view[char] s) usize {
+    usize p = pos
     for i := range 0..63 {
-        size_t ii = size_t(i)
+        usize ii = usize(i)
         if ii >= s.len || p >= out.len { break }
         out[p] = s[ii]
         p = p + 1
@@ -144,10 +142,10 @@ size_t emitStr(view[char] out, size_t pos, immut view[char] s) {
     return p
 }
 
-size_t emitNum(view[char] out, size_t pos, size_t num) {
+fn emitNum(view[char] out, usize pos, usize num) usize {
     [16]char tmp = [16]char{}
-    size_t n = num
-    size_t d = 0
+    usize n = num
+    usize d = 0
     if n == 0 {
         return emitCh(out, pos, '0')
     }
@@ -155,12 +153,12 @@ size_t emitNum(view[char] out, size_t pos, size_t num) {
         _ = i
         if n == 0 { break }
         if d < 16 {
-            tmp[d] = char(ui8('0') + ui8(n % 10))
+            tmp[d] = char(u8('0') + u8(n % 10))
             d = d + 1
         }
         n = n / 10
     }
-    size_t p = pos
+    usize p = pos
     for i := range 0..15 {
         _ = i
         if d == 0 || d > 16 { break }
@@ -173,32 +171,32 @@ size_t emitNum(view[char] out, size_t pos, size_t num) {
 }
 
 // Render HTML into `out` text buffer with optional ANSI escapes, extracting `titleOut` and links
-public Doc render(
+pub fn render(
     immut view[char] html,
     view[char] out,
     view[char] titleOut,
     view[Link] links,
-    size_t wrapCol,
+    usize wrapCol,
     bool useAnsi,
-) {
+) Doc {
     Doc doc = Doc{}
-    size_t pos = 0
-    size_t outPos = 0
-    size_t col = 0
-    size_t linkIdx = 0
+    usize pos = 0
+    usize outPos = 0
+    usize col = 0
+    usize linkIdx = 0
 
-    size_t blankRun = 0
+    usize blankRun = 0
     bool skipContent = false // inside <script>, <style>, <noscript>, <svg>, <nav>
     bool inTitle = false
     bool inHeading = false
     bool lastWasSpace = true
     bool lastWasNl = true
-    size_t navDepth = 0
-    size_t searchDepth = 0
+    usize navDepth = 0
+    usize searchDepth = 0
     bool inForm = false
     bool curFormIsSearch = false
-    size_t curFormActionStart = 0
-    size_t curFormActionLen = 0
+    usize curFormActionStart = 0
+    usize curFormActionLen = 0
 
     for iter := range 0..131071 {
         _ = iter
@@ -214,7 +212,7 @@ public Doc render(
                 pos = pos + 4
                 for c := range 0..4095 {
                     _ = c
-                    if pos + 2 >= html.len {
+                    if html.len < 3 || pos > html.len - 3 {
                         pos = html.len
                         break
                     }
@@ -228,14 +226,14 @@ public Doc render(
             }
 
             // Parse tag name
-            size_t tPos = pos + 1
+            usize tPos = pos + 1
             bool isClose = false
             if tPos < html.len && html[tPos] == '/' {
                 isClose = true
                 tPos = tPos + 1
             }
             [16]char tagBuf = [16]char{}
-            size_t tagLen = 0
+            usize tagLen = 0
             for k := range 0..15 {
                 _ = k
                 if tPos >= html.len { break }
@@ -254,20 +252,20 @@ public Doc render(
 
             // Scan to end of tag '>', respecting single/double-quoted attributes
             // (prevents leaking JSON/HTML inside data-mw='{"...":"<span>...</span>"}')
-            size_t attrStart = tPos
-            size_t tagEnd = html.len
-            ui8 inQuote = 0
+            usize attrStart = tPos
+            usize tagEnd = html.len
+            u8 inQuote = 0
             for k := range 0..4095 {
                 _ = k
                 if tPos >= html.len { break }
                 char ac = html[tPos]
                 if inQuote != 0 {
-                    if ui8(ac) == inQuote {
+                    if u8(ac) == inQuote {
                         inQuote = 0
                     }
                 } else {
                     if ac == '"' || ac == '\'' {
-                        inQuote = ui8(ac)
+                        inQuote = u8(ac)
                     } else if ac == '>' {
                         tagEnd = tPos + 1
                         break
@@ -282,7 +280,7 @@ public Doc render(
                 if !isClose {
                     if searchDepth < 32 { searchDepth = searchDepth + 1 }
                 } else {
-                    if searchDepth > 0 { searchDepth = searchDepth - 1 }
+                    if searchDepth > 0 && searchDepth <= 32 { searchDepth = searchDepth - 1 }
                 }
             } else if tagEq(tagName, "form") && !skipContent {
                 if !isClose {
@@ -295,19 +293,19 @@ public Doc render(
                     clsStart, clsLen := findAttrVal(html, attrStart, tagEnd, "class")
                     bool isS = searchDepth > 0
                     if !isS && rLen > 0 && rStart <= 262144 && rLen <= 256 {
-                        size_t rEnd = rStart + rLen
+                        usize rEnd = rStart + rLen
                         if rStart <= rEnd && rEnd <= html.len { isS = containsCI(html[rStart:rEnd], "search") }
                     }
                     if !isS && idLen > 0 && idStart <= 262144 && idLen <= 256 {
-                        size_t idEnd = idStart + idLen
+                        usize idEnd = idStart + idLen
                         if idStart <= idEnd && idEnd <= html.len { isS = containsCI(html[idStart:idEnd], "search") }
                     }
                     if !isS && clsLen > 0 && clsStart <= 262144 && clsLen <= 256 {
-                        size_t clsEnd = clsStart + clsLen
+                        usize clsEnd = clsStart + clsLen
                         if clsStart <= clsEnd && clsEnd <= html.len { isS = containsCI(html[clsStart:clsEnd], "search") }
                     }
                     if !isS && aLen > 0 && aStart <= 262144 && aLen <= 256 {
-                        size_t aEnd = aStart + aLen
+                        usize aEnd = aStart + aLen
                         if aStart <= aEnd && aEnd <= html.len { isS = containsCI(html[aStart:aEnd], "search") }
                     }
                     curFormIsSearch = isS
@@ -321,7 +319,7 @@ public Doc render(
                 bool isSearchType = false
                 bool isHidden = false
                 if tLen > 0 && tStart <= 262144 && tLen <= 256 {
-                    size_t tEnd = tStart + tLen
+                    usize tEnd = tStart + tLen
                     if tStart <= tEnd && tEnd <= html.len {
                         immut view[char] tv = html[tStart:tEnd]
                         isSearchType = tagEq(tv, "search")
@@ -339,7 +337,7 @@ public Doc render(
                 if !isClose {
                     if navDepth < 32 { navDepth = navDepth + 1 }
                 } else {
-                    if navDepth > 0 { navDepth = navDepth - 1 }
+                    if navDepth > 0 && navDepth <= 32 { navDepth = navDepth - 1 }
                 }
             } else if tagEq(tagName, "title") {
                 inTitle = !isClose
@@ -407,19 +405,19 @@ public Doc render(
                 } else if tagEq(tagName, "a") && !isClose {
                     if attrStart <= 262144 {
                     for a := range 0..511 {
-                        size_t ai = attrStart + size_t(a)
+                        usize ai = attrStart + usize(a)
                         if ai >= 262144 || ai + 6 >= tagEnd || ai + 6 >= html.len { break }
-                        if toLowerByte(html[ai]) == ui8('h') &&
-                           toLowerByte(html[ai + 1]) == ui8('r') &&
-                           toLowerByte(html[ai + 2]) == ui8('e') &&
-                           toLowerByte(html[ai + 3]) == ui8('f') &&
+                        if toLowerByte(html[ai]) == u8('h') &&
+                           toLowerByte(html[ai + 1]) == u8('r') &&
+                           toLowerByte(html[ai + 2]) == u8('e') &&
+                           toLowerByte(html[ai + 3]) == u8('f') &&
                            html[ai + 4] == '=' {
                             char q = html[ai + 5]
-                            size_t hs = ai + 6
-                            size_t hl = 0
+                            usize hs = ai + 6
+                            usize hl = 0
                             if q == '"' || q == '\'' {
                                 for h := range 0..255 {
-                                    size_t hi = hs + size_t(h)
+                                    usize hi = hs + usize(h)
                                     if hi >= tagEnd || hi >= html.len { break }
                                     if html[hi] == q { break }
                                     if hl < 1000 { hl = hl + 1 }
@@ -427,7 +425,7 @@ public Doc render(
                             } else {
                                 hs = ai + 5
                                 for h := range 0..255 {
-                                    size_t hi = hs + size_t(h)
+                                    usize hi = hs + usize(h)
                                     if hi >= tagEnd || hi >= html.len { break }
                                     char hc = html[hi]
                                     if hc == ' ' || hc == '\t' || hc == '\r' || hc == '\n' || hc == '>' { break }
@@ -465,9 +463,10 @@ public Doc render(
 
         // Capture <title> text
         if inTitle {
-            if doc.titleLen < titleOut.len && ch != '\n' && ch != '\r' {
-                titleOut[doc.titleLen] = ch
-                doc.titleLen = doc.titleLen + 1
+            usize tl = doc.titleLen
+            if tl < titleOut.len && ch != '\n' && ch != '\r' {
+                titleOut[tl] = ch
+                doc.titleLen = tl + 1
             }
             pos = pos + 1
             continue
@@ -476,7 +475,7 @@ public Doc render(
         // HTML entities (&amp; &lt; &gt; &quot; &nbsp; etc.)
         if ch == '&' {
             char decoded = '&'
-            size_t adv = 1
+            usize adv = 1
             if pos + 4 < html.len && html[pos + 1] == 'a' && html[pos + 2] == 'm' && html[pos + 3] == 'p' && html[pos + 4] == ';' {
                 decoded = '&'; adv = 5
             } else if pos + 3 < html.len && html[pos + 1] == 'l' && html[pos + 2] == 't' && html[pos + 3] == ';' {

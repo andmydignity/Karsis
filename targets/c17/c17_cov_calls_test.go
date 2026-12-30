@@ -25,60 +25,60 @@ func emitAllC(t *testing.T, src string, opts ...testkit.Opt) string {
 
 func TestC17CovCallsMath(t *testing.T) {
 	src := `package main
-import math
+import std/math
 
-int main() {
-    float xf = 1.5
-    float yf = 2.5
-    double xd = 1.5
-    double yd = 2.5
+fn main() i32 {
+    f32 xf = 1.5
+    f32 yf = 2.5
+    f64 xd = 1.5
+    f64 yd = 2.5
 
-    _ = math.sqrt[float](xf)
-    _ = math.floor[float](xf)
-    _ = math.ceil[float](xf)
-    _ = math.round[float](xf)
-    _ = math.abs[float](xf)
-    _ = math.sin[float](xf)
-    _ = math.cos[float](xf)
-    _ = math.tan[float](xf)
-    _ = math.log[float](xf)
-    _ = math.exp[float](xf)
-    _ = math.pow[float](xf, yf)
-    _ = math.atan2[float](xf, yf)
-    _ = math.fmin[float](xf, yf)
-    _ = math.fmax[float](xf, yf)
-    _ = math.fclamp[float](xf, 0.0, 2.0)
+    _ = math.sqrt[f32](xf)
+    _ = math.floor[f32](xf)
+    _ = math.ceil[f32](xf)
+    _ = math.round[f32](xf)
+    _ = math.abs[f32](xf)
+    _ = math.sin[f32](xf)
+    _ = math.cos[f32](xf)
+    _ = math.tan[f32](xf)
+    _ = math.log[f32](xf)
+    _ = math.exp[f32](xf)
+    _ = math.pow[f32](xf, yf)
+    _ = math.atan2[f32](xf, yf)
+    _ = math.min[f32](xf, yf)
+    _ = math.max[f32](xf, yf)
+    _ = math.clamp[f32](xf, 0.0, 2.0)
 
-    _ = math.sqrt[double](xd)
-    _ = math.floor[double](xd)
-    _ = math.ceil[double](xd)
-    _ = math.round[double](xd)
-    _ = math.abs[double](xd)
-    _ = math.sin[double](xd)
-    _ = math.cos[double](xd)
-    _ = math.tan[double](xd)
-    _ = math.log[double](xd)
-    _ = math.exp[double](xd)
-    _ = math.pow[double](xd, yd)
-    _ = math.atan2[double](xd, yd)
-    _ = math.fmin[double](xd, yd)
-    _ = math.fmax[double](xd, yd)
-    _ = math.fclamp[double](xd, 0.0, 2.0)
+    _ = math.sqrt[f64](xd)
+    _ = math.floor[f64](xd)
+    _ = math.ceil[f64](xd)
+    _ = math.round[f64](xd)
+    _ = math.abs[f64](xd)
+    _ = math.sin[f64](xd)
+    _ = math.cos[f64](xd)
+    _ = math.tan[f64](xd)
+    _ = math.log[f64](xd)
+    _ = math.exp[f64](xd)
+    _ = math.pow[f64](xd, yd)
+    _ = math.atan2[f64](xd, yd)
+    _ = math.min[f64](xd, yd)
+    _ = math.max[f64](xd, yd)
+    _ = math.clamp[f64](xd, 0.0, 2.0)
 
-    _ = math.isNan[double](xd)
-    _ = math.isInf[double](xd)
-    _ = math.isFinite[double](xd)
+    _ = math.isNan[f64](xd)
+    _ = math.isInf[f64](xd)
+    _ = math.isFinite[f64](xd)
 
     i8 a8 = -1
     i16 a16 = -2
     i32 a32 = -3
     i64 a64 = -4
-    ui32 u32 = 5
-    _ = math.absInt[i8](a8)
-    _ = math.absInt[i16](a16)
-    _ = math.absInt[i32](a32)
-    _ = math.absInt[i64](a64)
-    _ = math.absInt[ui32](u32)
+    u32 v32 = 5
+    _ = math.abs[i8](a8)
+    _ = math.abs[i16](a16)
+    _ = math.abs[i32](a32)
+    _ = math.abs[i64](a64)
+    _ = math.abs[u32](v32)
 
     _ = math.min[i32](a32, 10)
     _ = math.max[i32](a32, 10)
@@ -106,66 +106,66 @@ int main() {
 
 func TestC17CovCallsCt(t *testing.T) {
 	src := `package main
-import ct
+import std/ct
 
-secret ui64 runCt() {
-    secret ui64 a = secret(ui64(10))
-    secret ui64 b = secret(ui64(20))
-    secret ui32 a32 = secret(ui32(7))
-    secret ui32 b32 = secret(ui32(3))
+fn runCt() secret u64 {
+    secret u64 a = secret(u64(10))
+    secret u64 b = secret(u64(20))
+    secret u32 a32 = secret(u32(7))
+    secret u32 b32 = secret(u32(3))
     secret bool cond = secret(true)
 
-    _ = ct.and[ui64](a, b)
-    _ = ct.or[ui64](a, b)
-    _ = ct.xor[ui64](a, b)
-    _ = ct.wrapAdd[ui64](a, b)
-    _ = ct.wrapSub[ui64](a, b)
-    _ = ct.wrapMul[ui64](a, b)
-    _ = ct.not[ui64](a)
+    _ = ct.and[u64](a, b)
+    _ = ct.or[u64](a, b)
+    _ = ct.xor[u64](a, b)
+    _ = ct.wrapAdd[u64](a, b)
+    _ = ct.wrapSub[u64](a, b)
+    _ = ct.wrapMul[u64](a, b)
+    _ = ct.not[u64](a)
 
-    _ = ct.shl[ui64](a, ui8(2))
-    _ = ct.shr[ui64](a, ui8(1))
-    _ = ct.rotl[ui64](a, ui8(3))
-    _ = ct.rotr[ui64](a, ui8(3))
-    _ = ct.rotl[ui32](a32, ui8(2))
-    _ = ct.rotr[ui32](b32, ui8(2))
+    _ = ct.shl[u64](a, u8(2))
+    _ = ct.shr[u64](a, u8(1))
+    _ = ct.rotl[u64](a, u8(3))
+    _ = ct.rotr[u64](a, u8(3))
+    _ = ct.rotl[u32](a32, u8(2))
+    _ = ct.rotr[u32](b32, u8(2))
 
-    _ = ct.select[ui64](cond, a, b)
-    secret ui64 p = a
-    secret ui64 q = b
-    ct.cswap[ui64](cond, &p, &q)
+    _ = ct.select[u64](cond, a, b)
+    secret u64 p = a
+    secret u64 q = b
+    ct.cswap[u64](cond, &p, &q)
 
-    [4](secret ui8) bufA = [4](secret ui8){secret(ui8(1)), secret(ui8(2)), secret(ui8(3)), secret(ui8(4))}
-    [4](secret ui8) bufB = [4](secret ui8){secret(ui8(1)), secret(ui8(2)), secret(ui8(3)), secret(ui8(4))}
-    [4](secret ui8) dst = [4](secret ui8){}
-    [4]ui8 pubDst = [4]ui8{}
+    [4](secret u8) bufA = [4](secret u8){secret(u8(1)), secret(u8(2)), secret(u8(3)), secret(u8(4))}
+    [4](secret u8) bufB = [4](secret u8){secret(u8(1)), secret(u8(2)), secret(u8(3)), secret(u8(4))}
+    [4](secret u8) dst = [4](secret u8){}
+    [4]u8 pubDst = [4]u8{}
 
-    _ = ct.eq[ui8](bufA[0:4], bufB[0:4])
-    _ = ct.isZero[ui8](bufA[0:4])
-    ct.wipe[ui8](dst[0:4])
-    ct.xorSlice[ui8](dst[0:4], bufA[0:4], bufB[0:4])
-    ct.selectSlice[ui8](cond, dst[0:4], bufA[0:4], bufB[0:4])
-    ct.declassifySlice[ui8](pubDst[0:4], dst[0:4])
+    _ = ct.eq[u8](bufA[0:4], bufB[0:4])
+    _ = ct.isZero[u8](bufA[0:4])
+    ct.wipe[u8](dst[0:4])
+    ct.xorSlice[u8](dst[0:4], bufA[0:4], bufB[0:4])
+    ct.selectSlice[u8](cond, dst[0:4], bufA[0:4], bufB[0:4])
+    ct.declassifySlice[u8](pubDst[0:4], dst[0:4])
 
-    _, _ = ct.addCarry[ui64](a, b, cond)
-    _, _ = ct.subBorrow[ui64](a, b, cond)
-    _, _ = ct.wideningMul[ui64](a, b)
-    _ = ct.trunc[ui32, ui64](a)
+    _, _ = ct.addCarry[u64](a, b, cond)
+    _, _ = ct.subBorrow[u64](a, b, cond)
+    _, _ = ct.wideningMul[u64](a, b)
+    _ = ct.trunc[u32, u64](a)
 
-    _ = ct.maskToBitset[16, ui32](a32)
-    _ = ct.maskToBitset[48, ui64](a)
-    _ = ct.maskToBitset[64, ui64](a)
+    _ = ct.maskToBitset[16, u32](a32)
+    _ = ct.maskToBitset[48, u64](a)
+    _ = ct.maskToBitset[64, u64](a)
 
-    [8](secret ui8) leBuf = [8](secret ui8){}
-    [8](secret ui8) beBuf = [8](secret ui8){}
-    ct.toBytes[ct.Endian.LE, ui64](leBuf[0:8], a)
-    ct.toBytes[ct.Endian.BE, ui64](beBuf[0:8], a)
-    _ = ct.fromBytes[ui64, ct.Endian.LE](leBuf[0:8])
-    _ = ct.fromBytes[ui64, ct.Endian.BE](beBuf[0:8])
-    return secret(ui64(0))
+    [8](secret u8) leBuf = [8](secret u8){}
+    [8](secret u8) beBuf = [8](secret u8){}
+    ct.toBytes[ct.Endian.LE, u64](leBuf[0:8], a)
+    ct.toBytes[ct.Endian.BE, u64](beBuf[0:8], a)
+    _ = ct.fromBytes[u64, ct.Endian.LE](leBuf[0:8])
+    _ = ct.fromBytes[u64, ct.Endian.BE](beBuf[0:8])
+    return secret(u64(0))
 }
 
-int main() {
+fn main() i32 {
     _ = declassify(runCt())
     return 0
 }
@@ -194,48 +194,49 @@ int main() {
 
 func TestC17CovCallsSlice(t *testing.T) {
 	src := `package main
-import slice
+import std/slice
+import std/binary
 
-secret ui64 secretSliceOps() {
-    secret ui8 sx = secret(ui8(1))
-    secret ui8 sy = secret(ui8(2))
-    slice.swap[secret ui8](&sx, &sy)
+fn secretSliceOps() secret u64 {
+    secret u8 sx = secret(u8(1))
+    secret u8 sy = secret(u8(2))
+    slice.swap[secret u8](&sx, &sy)
 
-    [4](secret ui8) sbuf = [4](secret ui8){}
-    [4](secret ui8) ssrc = [4](secret ui8){}
-    slice.fill[secret ui8](sbuf[0:4], secret(ui8(9)))
-    slice.copy[secret ui8](sbuf[0:4], ssrc[0:4])
-    slice.shiftLeft[secret ui8](sbuf[0:4], 1)
-    return secret(ui64(0))
+    [4](secret u8) sbuf = [4](secret u8){}
+    [4](secret u8) ssrc = [4](secret u8){}
+    slice.fill[secret u8](sbuf[0:4], secret(u8(9)))
+    slice.copy[secret u8](sbuf[0:4], ssrc[0:4])
+    slice.shiftLeft[secret u8](sbuf[0:4], 1)
+    return secret(u64(0))
 }
 
-int main() {
+fn main() i32 {
     _ = slice.cstrLen("hello")
 
-    ui32 x = 1
-    ui32 y = 2
-    slice.swap[ui32](&x, &y)
+    u32 x = 1
+    u32 y = 2
+    slice.swap[u32](&x, &y)
 
-    [4]ui32 buf = [4]ui32{1, 2, 3, 4}
-    [4]ui32 src = [4]ui32{4, 3, 2, 1}
-    slice.fill[ui32](buf[0:4], 7)
-    slice.copy[ui32](buf[0:4], src[0:4])
-    _ = slice.eq[ui32](buf[0:4], src[0:4])
-    _ = slice.find[ui32](buf[0:4], 3)
+    [4]u32 buf = [4]u32{1, 2, 3, 4}
+    [4]u32 src = [4]u32{4, 3, 2, 1}
+    slice.fill[u32](buf[0:4], 7)
+    slice.copy[u32](buf[0:4], src[0:4])
+    _ = slice.eq[u32](buf[0:4], src[0:4])
+    _ = slice.find[u32](buf[0:4], 3)
 
     [2]bitset[128] bsArr = [2]bitset[128]{bitset[128](0), bitset[128](1)}
     _ = slice.find[bitset[128]](bsArr[0:2], bitset[128](1))
 
-    [8]ui8 leBytes = [8]ui8{}
-    [8]ui8 beBytes = [8]ui8{}
-    slice.toBytes[slice.Endian.LE, ui64](leBytes[0:8], ui64(42))
-    slice.toBytes[slice.Endian.BE, ui64](beBytes[0:8], ui64(42))
-    _ = slice.fromBytes[ui64, slice.Endian.LE](leBytes[0:8])
-    _ = slice.fromBytes[ui64, slice.Endian.BE](beBytes[0:8])
+    [8]u8 leBytes = [8]u8{}
+    [8]u8 beBytes = [8]u8{}
+    binary.toBytes[binary.Endian.LE, u64](leBytes[0:8], u64(42))
+    binary.toBytes[binary.Endian.BE, u64](beBytes[0:8], u64(42))
+    _ = binary.fromBytes[u64, binary.Endian.LE](leBytes[0:8])
+    _ = binary.fromBytes[u64, binary.Endian.BE](beBytes[0:8])
 
     _ = slice.startsWith[char]("hello", "he")
     _ = slice.endsWith[char]("hello", "lo")
-    slice.shiftLeft[ui32](buf[0:4], 1)
+    slice.shiftLeft[u32](buf[0:4], 1)
     _ = slice.findSub[char]("hello", "ell")
 
     _ = declassify(secretSliceOps())
@@ -264,33 +265,33 @@ int main() {
 
 func TestC17CovCallsCtorConvUserMethod(t *testing.T) {
 	src := `package main
-import atomic
+import std/atomic
 
 struct Box {
     i32 val
     Box(i32 v) {
         this.val = v
     }
-    i32 get() immut {
+    fn get() i32 immut {
         return this.val
     }
-    i32 doubleVal() immut {
+    fn doubleVal() i32 immut {
         return this.get()
     }
 }
 
-i32 sumVar(i32 base, i32... rest) {
+fn sumVar(i32 base, i32... rest) i32 {
     if rest.len > 0 {
         return rest[0]
     }
     return base
 }
 
-secret ui64 secretHelper(secret ui64 x) {
+fn secretHelper(secret u64 x) secret u64 {
     return x
 }
 
-int main() {
+fn main() i32 {
     Box b = Box(10)
     _ = b.get()
     _ = b.doubleVal()
@@ -300,7 +301,7 @@ int main() {
     _ = sumVar(1, 2, 3)
 
     i32? optN = 7
-    if optN != NIL {
+    if optN != nil {
         _ = i32(optN)
     }
     bitset[128] bsA = bitset[128](2)
@@ -310,7 +311,7 @@ int main() {
     ab.store(false)
     _ = ab.swap(true)
 
-    _ = declassify(secretHelper(secret(ui64(3))))
+    _ = declassify(secretHelper(secret(u64(3))))
     return 0
 }
 `
@@ -330,9 +331,9 @@ int main() {
 
 func TestC17CovCallsMetal(t *testing.T) {
 	src := `package main
-import metal
+import std/metal
 
-int main() {
+fn main() i32 {
     metal.irqDisable()
     bool prev = metal.irqSave()
     _ = metal.irqEnabled()
@@ -342,7 +343,7 @@ int main() {
     _ = metal.hwCpuId()
     metal.VirtAddr va = metal.VirtAddr(0x1000)
     metal.tlbFlushPage(va)
-    metal.tlbFlushAsid(ui16(1))
+    metal.tlbFlushAsid(u16(1))
     metal.tlbFlushAll()
     metal.PageFrame pf = metal.PageFrame(0x2000)
     metal.physZeroPage(pf)

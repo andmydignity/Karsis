@@ -10,7 +10,7 @@ import (
 func TestR2BitsetWideIndexAssign(t *testing.T) {
 	src := `package main
 
-int main() {
+fn main() i32 {
     bitset[128] bs = bitset[128](0)
     bs[70] = true
     bs[100] = true
@@ -36,8 +36,8 @@ int main() {
 func TestR2CompoundAssignFloatAndBitset(t *testing.T) {
 	src := `package main
 
-int main() {
-    float f = 1.5
+fn main() i32 {
+    f32 f = 1.5
     f += 2.25
     bitset[8] b = bitset[8](0xF0)
     b >>= 4
@@ -58,7 +58,7 @@ int main() {
 func TestR2ModuloDivByZeroChecks(t *testing.T) {
 	src := `package main
 
-int main() {
+fn main() i32 {
     i32 a = 17
     i32 b = 5
     i32 r = a % b
@@ -81,14 +81,14 @@ int main() {
 
 func TestR2FloatMathAndConstFround(t *testing.T) {
 	src := `package main
-import math
+import std/math
 
-const float PI_F = 3.14159265f
+const f32 PI_F = 3.14159265f
 
-int main() {
-    float x = PI_F
-    float s = math.sqrt[float](x)
-    float c = math.fclamp[float](s, 0.0f, 2.0f)
+fn main() i32 {
+    f32 x = PI_F
+    f32 s = math.sqrt[f32](x)
+    f32 c = math.clamp[f32](s, 0.0f, 2.0f)
     _ = c
     return 0
 }
@@ -104,7 +104,7 @@ int main() {
 func TestR2RuntimeCloneSlotAndModHelpers(t *testing.T) {
 	src := `package main
 
-int main() {
+fn main() i32 {
     return 0
 }
 `

@@ -351,11 +351,11 @@ func TestC17CovEdgeB_EmitStmtHelpers(t *testing.T) {
 
 		// Stream arg with non-Void return obtained from ir.Lower
 		prog := checkSnippetC17Cov(t, `package main
-int consume(int x) {
+fn consume(i32 x) i32 {
     return x + 1
 }
-int main() {
-    int y = 0
+fn main() i32 {
+    i32 y = 0
     y = consume(5)
     return y
 }
@@ -425,10 +425,10 @@ func TestC17CovEdgeB_BackendEmitSingleAndBuild(t *testing.T) {
 	}
 
 	prog := checkSnippetC17Cov(t, `package main
-public int add(int a, int b) {
+pub fn add(i32 a, i32 b) i32 {
     return a + b
 }
-int main() {
+fn main() i32 {
     return add(1, 2)
 }
 `, sema.Options{Mode: "single"})
@@ -481,12 +481,12 @@ int main() {
 
 	// EmitSingle with secret companion file
 	secProg := checkSnippetC17Cov(t, `package main
-ui32 mix(secret ui32 k) {
+fn mix(secret u32 k) u32 {
     return declassify(k)
 }
-int main() {
-    secret ui32 s = 7
-    return int(mix(s))
+fn main() i32 {
+    secret u32 s = 7
+    return i32(mix(s))
 }
 `, sema.Options{Mode: "single"})
 	asSec, err := b.EmitSingle(ir.Lower(secProg), target.EmitOptions{Mode: "single"})

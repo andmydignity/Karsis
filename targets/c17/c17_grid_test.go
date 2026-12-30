@@ -16,17 +16,17 @@ func TestContainerOperationGridC17(t *testing.T) {
 			src: `package main
 
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
 
-double sumElem(Elem e) {
+fn sumElem(Elem e) f64 {
     return e.x + e.alive + e.gen + e.tag
 }
 
-int main() {
+fn main() i32 {
     [4]Elem c = [4]Elem{}
     c[1] = Elem{10.0, 2.0, 3.0, 40.0}
     if c[1].x < 9.5 || c[1].x > 10.5 || c[1].alive < 1.5 || c[1].alive > 2.5 || c[1].gen < 2.5 || c[1].gen > 3.5 || c[1].tag < 39.5 || c[1].tag > 40.5 {
@@ -46,7 +46,7 @@ int main() {
     if c[1].x < 26.5 || c[1].x > 27.5 || c[1].alive < 5.5 || c[1].alive > 6.5 || c[1].gen < 7.5 || c[1].gen > 8.5 || c[1].tag < 59.5 || c[1].tag > 60.5 {
         return 3
     }
-    double total = sumElem(c[1])
+    f64 total = sumElem(c[1])
     if total < 100.5 || total > 101.5 {
         return 4
     }
@@ -59,17 +59,17 @@ int main() {
 			src: `package main
 
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
 
-double sumElem(Elem e) {
+fn sumElem(Elem e) f64 {
     return e.x + e.alive + e.gen + e.tag
 }
 
-int main() {
+fn main() i32 {
     vec[Elem] c = vec[Elem]{}
     _ = c.push(Elem{1.0, 1.0, 1.0, 1.0})
     _ = c.push(Elem{10.0, 2.0, 3.0, 40.0})
@@ -90,7 +90,7 @@ int main() {
     if c[1].x < 26.5 || c[1].x > 27.5 || c[1].alive < 5.5 || c[1].alive > 6.5 || c[1].gen < 7.5 || c[1].gen > 8.5 || c[1].tag < 59.5 || c[1].tag > 60.5 {
         return 3
     }
-    double total = sumElem(c[1])
+    f64 total = sumElem(c[1])
     if total < 100.5 || total > 101.5 {
         return 4
     }
@@ -103,17 +103,17 @@ int main() {
 			src: `package main
 
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
 
-double sumElem(Elem e) {
+fn sumElem(Elem e) f64 {
     return e.x + e.alive + e.gen + e.tag
 }
 
-int main() {
+fn main() i32 {
     slot[Elem] c = slot[Elem]{}
     slot.Handle h = c.insert(Elem{10.0, 2.0, 3.0, 40.0})
     if c[h].x < 9.5 || c[h].x > 10.5 || c[h].alive < 1.5 || c[h].alive > 2.5 || c[h].gen < 2.5 || c[h].gen > 3.5 || c[h].tag < 39.5 || c[h].tag > 40.5 {
@@ -133,7 +133,7 @@ int main() {
     if c[h].x < 26.5 || c[h].x > 27.5 || c[h].alive < 5.5 || c[h].alive > 6.5 || c[h].gen < 7.5 || c[h].gen > 8.5 || c[h].tag < 59.5 || c[h].tag > 60.5 {
         return 3
     }
-    double total = sumElem(c[h])
+    f64 total = sumElem(c[h])
     if total < 100.5 || total > 101.5 {
         return 4
     }
@@ -146,17 +146,17 @@ int main() {
 			src: `package main
 
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
 
-double sumElem(Elem e) {
+fn sumElem(Elem e) f64 {
     return e.x + e.alive + e.gen + e.tag
 }
 
-int main() {
+fn main() i32 {
     tiled [4]Elem c = tiled [4]Elem{}
     c[1] = Elem{10.0, 2.0, 3.0, 40.0}
     if c[1].x < 9.5 || c[1].x > 10.5 || c[1].alive < 1.5 || c[1].alive > 2.5 || c[1].gen < 2.5 || c[1].gen > 3.5 || c[1].tag < 39.5 || c[1].tag > 40.5 {
@@ -176,7 +176,7 @@ int main() {
     if c[1].x < 26.5 || c[1].x > 27.5 || c[1].alive < 5.5 || c[1].alive > 6.5 || c[1].gen < 7.5 || c[1].gen > 8.5 || c[1].tag < 59.5 || c[1].tag > 60.5 {
         return 3
     }
-    double total = sumElem(c[1])
+    f64 total = sumElem(c[1])
     if total < 100.5 || total > 101.5 {
         return 4
     }
@@ -189,17 +189,17 @@ int main() {
 			src: `package main
 
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
 
-double sumElem(Elem e) {
+fn sumElem(Elem e) f64 {
     return e.x + e.alive + e.gen + e.tag
 }
 
-int main() {
+fn main() i32 {
     tiled vec[Elem] c = tiled vec[Elem]{}
     _ = c.push(Elem{1.0, 1.0, 1.0, 1.0})
     _ = c.push(Elem{10.0, 2.0, 3.0, 40.0})
@@ -220,7 +220,7 @@ int main() {
     if c[1].x < 26.5 || c[1].x > 27.5 || c[1].alive < 5.5 || c[1].alive > 6.5 || c[1].gen < 7.5 || c[1].gen > 8.5 || c[1].tag < 59.5 || c[1].tag > 60.5 {
         return 3
     }
-    double total = sumElem(c[1])
+    f64 total = sumElem(c[1])
     if total < 100.5 || total > 101.5 {
         return 4
     }
@@ -233,17 +233,17 @@ int main() {
 			src: `package main
 
 struct Elem {
-    double x
-    double alive
-    double gen
-    cold double tag
+    f64 x
+    f64 alive
+    f64 gen
+    cold f64 tag
 }
 
-double sumElem(Elem e) {
+fn sumElem(Elem e) f64 {
     return e.x + e.alive + e.gen + e.tag
 }
 
-int main() {
+fn main() i32 {
     tiled slot[Elem] c = tiled slot[Elem]{}
     slot.Handle h = c.insert(Elem{10.0, 2.0, 3.0, 40.0})
     if c[h].x < 9.5 || c[h].x > 10.5 || c[h].alive < 1.5 || c[h].alive > 2.5 || c[h].gen < 2.5 || c[h].gen > 3.5 || c[h].tag < 39.5 || c[h].tag > 40.5 {
@@ -263,7 +263,7 @@ int main() {
     if c[h].x < 26.5 || c[h].x > 27.5 || c[h].alive < 5.5 || c[h].alive > 6.5 || c[h].gen < 7.5 || c[h].gen > 8.5 || c[h].tag < 59.5 || c[h].tag > 60.5 {
         return 3
     }
-    double total = sumElem(c[h])
+    f64 total = sumElem(c[h])
     if total < 100.5 || total > 101.5 {
         return 4
     }
@@ -312,7 +312,7 @@ func TestContainerFieldWriteFaultsC17(t *testing.T) {
 			name: "vec_oob_field_write",
 			src: `package main
 struct Elem { i32 x }
-int main() {
+fn main() i32 {
     vec[Elem] v = vec[Elem]{}
     _ = v.push(Elem{1})
     v[5].x = 2
@@ -323,7 +323,7 @@ int main() {
 			name: "slot_stale_handle_field_write",
 			src: `package main
 struct Elem { i32 x }
-int main() {
+fn main() i32 {
     slot[Elem] s = slot[Elem]{}
     slot.Handle h = s.insert(Elem{1})
     _ = s.remove(h)
@@ -335,7 +335,7 @@ int main() {
 			name: "tiled_slot_stale_handle_field_write",
 			src: `package main
 struct Elem { i32 x; i32 alive; i32 gen; cold i32 tag }
-int main() {
+fn main() i32 {
     tiled slot[Elem] s = tiled slot[Elem]{}
     slot.Handle h = s.insert(Elem{1, 2, 3, 4})
     _ = s.remove(h)
@@ -359,19 +359,19 @@ func TestNarrowedNullableValuePositionsC17(t *testing.T) {
 	src := `package main
 
 struct P {
-    int x
+    i32 x
 }
 
-int takeInt(int v) {
+fn takeInt(i32 v) i32 {
     return v
 }
 
-int useOpt(int? x) {
-    if x != NIL && x >= -100 && x <= 100 {
-        int y = x
-        int z = x + 1
-        int w = 1 + x
-        int neg = -x
+fn useOpt(i32? x) i32 {
+    if x != nil && x >= -100 && x <= 100 {
+        i32 y = x
+        i32 z = x + 1
+        i32 w = 1 + x
+        i32 neg = -x
         if y + z + w + neg != 2 * x + 2 {
             return -999
         }
@@ -380,22 +380,22 @@ int useOpt(int? x) {
     return 0
 }
 
-int main() {
-    int? a = 41
+fn main() i32 {
+    i32? a = 41
     if useOpt(a) != 41 {
         return 1
     }
-    if useOpt(NIL) != 0 {
+    if useOpt(nil) != 0 {
         return 2
     }
     P? p = P{17}
-    if p != NIL {
+    if p != nil {
         if p.x != 17 {
             return 3
         }
     }
     bool? b = false
-    if b != NIL {
+    if b != nil {
         if !b {
             return 0
         }

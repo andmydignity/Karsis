@@ -26,28 +26,28 @@ func expectR4OK(t *testing.T, name, src string, opts Options) {
 // midpointVars entries on redeclaration with a non-midpoint value.
 func TestSoundnessR4LoopBodyProgress(t *testing.T) {
 	expectR4Err(t, "inc_then_dec", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for i < n {
         i++
         i--
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "inc_then_reset_zero", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for i < n {
         i++
         i = 0
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "inc_then_if_reset_zero", `package main
-void f(int n, bool cond) {
-    int i = 0
+fn f(i32 n, bool cond) {
+    i32 i = 0
     for i < n {
         i++
         if cond {
@@ -55,34 +55,34 @@ void f(int n, bool cond) {
         }
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "shadowed_midpoint_var", `package main
-void f(ui32 n) {
-    ui32 i = 0
+fn f(u32 n) {
+    u32 i = 0
     for i < n {
-        ui32 mid = (i + n) / 2
+        u32 mid = (i + n) / 2
         {
-            ui32 mid = i
+            u32 mid = i
             i = mid + 1
             _ = mid
         }
         _ = mid
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR4OK(t, "inc_and_unrelated_assign_ok", `package main
-void f(int n) {
-    int i = 0
-    int j = 0
+fn f(i32 n) {
+    i32 i = 0
+    i32 j = 0
     for i < n {
         i++
         j = 0
     }
     _ = j
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }
 
 // Bug 2: hasDisjunctionInCond must recurse into UnaryExpr{!} with De Morgan
@@ -90,101 +90,101 @@ int main() { return 0 }`, Options{})
 // wrong-direction/zero-step updates inside !(...) are rejected.
 func TestSoundnessR4NegatedLoopCond(t *testing.T) {
 	expectR4Err(t, "negated_and_is_disjunction", `package main
-void f(int i, int n, bool flag) {
+fn f(i32 i, i32 n, bool flag) {
     for !(i < n && flag) {
         i++
     }
 }
-int main() { return 0 }`, Options{}, "disjunction")
+fn main() i32 { return 0 }`, Options{}, "disjunction")
 
 	expectR4Err(t, "double_negated_or_is_disjunction", `package main
-void f(int i, int n, bool flag) {
+fn f(i32 i, i32 n, bool flag) {
     for !(!(i < n || flag)) {
         i++
     }
 }
-int main() { return 0 }`, Options{}, "disjunction")
+fn main() i32 { return 0 }`, Options{}, "disjunction")
 
 	expectR4Err(t, "negated_ge_wrong_direction", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for !(i >= n) {
         i--
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "negated_ge_zero_step", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for !(i >= n) {
         i += 0
     }
 }
-int main() { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
 
 	expectR4OK(t, "negated_ge_progress_ok", `package main
-void f(int n) {
-    int i = 0
+fn f(i32 n) {
+    i32 i = 0
     for !(i >= n) {
         i++
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }
 
 // Bug 3: Borrow index intervals must be snapshotted at borrow time so mutating
 // the index variable after borrowing arr[i] cannot bypass borrow-freeze checks.
 func TestSoundnessR4BorrowIndexSnapshot(t *testing.T) {
 	expectR4Err(t, "mutate_index_after_borrow_same_elem", `package main
-void f() {
-    [4][4]int arr = [4][4]int{}
-    int i = 0
-    int j = 0
-    view[int] p = arr[i][0:4]
+fn f() {
+    [4][4]i32 arr = [4][4]i32{}
+    i32 i = 0
+    i32 j = 0
+    view[i32] p = arr[i][0:4]
     i = 2
     arr[j][0] = 99
     _ = p
 }
-int main() { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
 
 	expectR4Err(t, "mutate_index_after_borrow_overlapping_interval", `package main
-void f(int a, int b) {
+fn f(i32 a, i32 b) {
     if a < 0 || a > 2 || b < 0 || b > 2 {
         return
     }
-    [4][4]int arr = [4][4]int{}
-    view[int] p = arr[a][0:4]
+    [4][4]i32 arr = [4][4]i32{}
+    view[i32] p = arr[a][0:4]
     a = 3
     arr[b][0] = 99
     _ = p
 }
-int main() { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
 
 	expectR4Err(t, "mutate_index_after_borrow_diff_constraint", `package main
-void f(int a, int b) {
+fn f(i32 a, i32 b) {
     if a < 0 || a > 3 || b < 0 || b > 3 {
         return
     }
-    [4][4]int arr = [4][4]int{}
-    view[int] p = arr[a][0:4]
+    [4][4]i32 arr = [4][4]i32{}
+    view[i32] p = arr[a][0:4]
     if b < a {
         arr[b][0] = 99
     }
     _ = p
 }
-int main() { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
 
 	expectR4OK(t, "mutate_index_after_borrow_disjoint_elem", `package main
-void f() {
-    [4][4]int arr = [4][4]int{}
-    int i = 0
-    view[int] p = arr[i][0:4]
+fn f() {
+    [4][4]i32 arr = [4][4]i32{}
+    i32 i = 0
+    view[i32] p = arr[i][0:4]
     i = 2
     arr[i][0] = 99
     _ = p
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 
 	// Direct check that extractBorrowRef snapshots index intervals and
 	// indexSegsDisjointWith ignores current c.vraState when useCurrentVRA=false.
@@ -248,46 +248,46 @@ func TestSoundnessR4IterLockRoot(t *testing.T) {
 	})
 
 	expectR4Err(t, "for_range_pass_addr_elem", `package main
-void mutate(int* p) { _ = p }
-void f() {
-    [4]int arr = [4]int{1, 2, 3, 4}
+fn mutate(i32* p) { _ = p }
+fn f() {
+    [4]i32 arr = [4]i32{1, 2, 3, 4}
     for _, v := range arr {
         mutate(&arr[0])
         _ = v
     }
 }
-int main() { return 0 }`, Options{}, "cannot")
+fn main() i32 { return 0 }`, Options{}, "cannot")
 }
 
 // Bug 5: ContinueStmt must set c.vraState to Bot after appending the post-defer
 // clone to continueStates so unreachable code after continue cannot pollute joins.
 func TestSoundnessR4ContinueBotState(t *testing.T) {
 	expectR4OK(t, "unreachable_after_continue_does_not_pollute_join", `package main
-void f(int n) {
-    int x = 1
-    for int i = 0; i < n; i++ {
+fn f(i32 n) {
+    i32 x = 1
+    for i32 i = 0; i < n; i++ {
         if i == 0 {
             continue
             x = 0
         }
-        int y = 10 / x
+        i32 y = 10 / x
         _ = y
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 
 	expectR4OK(t, "unreachable_after_labeled_continue_does_not_pollute_join", `package main
-void f(int n) {
-    int x = 1
+fn f(i32 n) {
+    i32 x = 1
 outer:
-    for int i = 0; i < n; i++ {
+    for i32 i = 0; i < n; i++ {
         if i == 0 {
             continue outer
             x = 0
         }
-        int y = 10 / x
+        i32 y = 10 / x
         _ = y
     }
 }
-int main() { return 0 }`, Options{})
+fn main() i32 { return 0 }`, Options{})
 }

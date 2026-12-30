@@ -1,5 +1,5 @@
-import io
-import conv
+import std/io
+import std/conv
 import page
 import wal
 
@@ -9,7 +9,7 @@ import wal
 // bounded loops, checked arithmetic) AND constant-time SipHash-2-4 sealing!
 // ============================================================================
 
-void printI64(immut view[char] label, i64 v) {
+fn printI64(immut view[char] label, i64 v) {
     [48]char buf = [48]char{}
     _ = io.print(label)
     n, err := conv.fmt(v, buf[0:48])
@@ -20,7 +20,7 @@ void printI64(immut view[char] label, i64 v) {
     }
 }
 
-void printHex(immut view[char] label, ui64 v) {
+fn printHex(immut view[char] label, u64 v) {
     [48]char buf = [48]char{}
     _ = io.print(label)
     n, err := conv.fmtRadix(v, 16, buf[0:48])
@@ -32,7 +32,7 @@ void printHex(immut view[char] label, ui64 v) {
     }
 }
 
-void printCheck(immut view[char] label, bool ok) {
+fn printCheck(immut view[char] label, bool ok) {
     if ok {
         _ = io.print("  [PASS] ")
     } else {
@@ -41,13 +41,13 @@ void printCheck(immut view[char] label, bool ok) {
     _ = io.println(label)
 }
 
-bool bytesEq(immut view[ui8] a, immut view[ui8] b) {
+fn bytesEq(immut view[u8] a, immut view[u8] b) bool {
     if a.len != b.len {
         return false
     }
     for i := range 0..255 {
         if i >= 0 && i < 256 {
-            size_t idx = size_t(i)
+            usize idx = usize(i)
             if idx < a.len && idx < b.len {
                 if a[idx] != b[idx] {
                     return false
@@ -58,7 +58,7 @@ bool bytesEq(immut view[ui8] a, immut view[ui8] b) {
     return true
 }
 
-int main() {
+fn main() i32 {
     _ = io.println("====================================================================")
     _ = io.println("  KARSIS WAL-DB  |  Zero-Heap 4KB Slotted-Page Engine + Signed WAL")
     _ = io.println("  Packages: seal + page + wal + main  |  Heap: 0 bytes  |  Rec: 0")
@@ -66,25 +66,25 @@ int main() {
 
     bool allOk = true
 
-    [16]ui8 macKey = [16]ui8{
+    [16]u8 macKey = [16]u8{
         0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe,
         0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
     }
-    [4096]ui8 pg = [4096]ui8{}
-    [16384]ui8 walBuf = [16384]ui8{}
-    size_t walCur = 0
-    ui32 seq = 1
+    [4096]u8 pg = [4096]u8{}
+    [16384]u8 walBuf = [16384]u8{}
+    usize walCur = 0
+    u32 seq = 1
 
     page.initPage(pg[0:4096], 42)
 
     // ---- 1. Out-of-order inserts (tests sorted binary-search insertion!) ---
     _ = io.println("\n[1] Slotted-Page Sorted Inserts & Midpoint Binary Search")
-    immut view[ui8] v10 = view[ui8]("alpha-record")
-    immut view[ui8] v20 = view[ui8]("beta-record-long-payload-0123456789")
-    immut view[ui8] v30 = view[ui8]("gamma")
-    immut view[ui8] v40 = view[ui8]("delta-db-value")
-    immut view[ui8] v50 = view[ui8]("epsilon-updated-v2")
-    [1]ui8 empty = [1]ui8{}
+    immut view[u8] v10 = view[u8]("alpha-record")
+    immut view[u8] v20 = view[u8]("beta-record-long-payload-0123456789")
+    immut view[u8] v30 = view[u8]("gamma")
+    immut view[u8] v40 = view[u8]("delta-db-value")
+    immut view[u8] v50 = view[u8]("epsilon-updated-v2")
+    [1]u8 empty = [1]u8{}
 
     walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 300, v30, macKey[0:16])
     seq = seq + 1
@@ -129,8 +129,8 @@ int main() {
         return 1
     }
 
-    ui32 slotsBefore = page.getSlotCount(pg[0:4096])
-    ui32 freeBefore = page.getFreeBytes(pg[0:4096])
+    u32 slotsBefore = page.getSlotCount(pg[0:4096])
+    u32 freeBefore = page.getFreeBytes(pg[0:4096])
     printI64("  slots (expect 3)   = ", i64(slotsBefore))
     printI64("  free bytes before  = ", i64(freeBefore))
 
@@ -146,10 +146,10 @@ int main() {
     }
     seq = seq + 1
     page.PageErr cErr = page.compact(pg[0:4096])
-    ui32 freeAfter = page.getFreeBytes(pg[0:4096])
+    u32 freeAfter = page.getFreeBytes(pg[0:4096])
     printI64("  free bytes after   = ", i64(freeAfter))
 
-    [256]ui8 readBuf = [256]ui8{}
+    [256]u8 readBuf = [256]u8{}
     rn, rErr := page.get(pg[0:4096], 100, readBuf[0:256])
     bool ok2 = false
     if cErr == page.PageErr.OK && freeAfter > freeBefore && rErr == page.PageErr.OK && rn <= 256 {
@@ -160,12 +160,12 @@ int main() {
 
     // ---- 3. Constant-time page integrity seal & 1-bit tamper test ----------
     _ = io.println("\n[3] Constant-Time SipHash-2-4 Page Seal")
-    ui64 pageTag = page.sealPage(pg[0:4096], macKey[0:16])
+    u64 pageTag = page.sealPage(pg[0:4096], macKey[0:16])
     printHex("  page MAC tag       = ", pageTag)
     bool sealGood = (page.verifyPage(pg[0:4096], macKey[0:16]) == page.PageErr.OK)
 
     // Flip 1 byte in payload and verify rejection
-    [4096]ui8 badPg = pg
+    [4096]u8 badPg = pg
     badPg[4090] = 0x55
     bool sealBad = (page.verifyPage(badPg[0:4096], macKey[0:16]) == page.PageErr.BAD_MAC)
     printCheck("Page seal accepts valid & rejects 1-byte tamper", sealGood && sealBad)
@@ -174,20 +174,20 @@ int main() {
     // ---- 4. Simulated Power Loss + Corrupted Tail Frame + WAL Replay -------
     _ = io.println("\n[4] Simulated Crash Recovery (Corrupt Tail Frame + WAL Replay)")
     // Append a valid record, then corrupt its MAC byte to simulate torn write
-    size_t goodWalLen = walCur
+    usize goodWalLen = walCur
     walCur, _ = wal.appendFrame(walBuf[0:16384], walCur, seq, wal.OP_PUT, 999, v10, macKey[0:16])
     if walCur > 16384 {
         return 1
     }
     if walCur > 0 {
-        size_t corruptIdx = walCur - 1
+        usize corruptIdx = walCur - 1
         if corruptIdx < 16384 {
             walBuf[corruptIdx] = 0x55 // torn write!
         }
     }
 
     // Wipe the in-memory page completely (power loss!)
-    [4096]ui8 recovered = [4096]ui8{}
+    [4096]u8 recovered = [4096]u8{}
     page.initPage(recovered[0:4096], 42)
     applied, lastSeq, replayErr := wal.replayIntoPage(walBuf[0:16384], walCur, recovered[0:4096], macKey[0:16])
     printI64("  frames applied     = ", i64(applied))

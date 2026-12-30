@@ -1,6 +1,6 @@
 package repo
 
-import conv
+import std/conv
 
 // ============================================================================
 // Safe Stack-Allocated SQL Query Builder (Pure .krs, Zero Heap)
@@ -8,12 +8,12 @@ import conv
 // and stays strictly within VRA-proved buffer bounds.
 // ============================================================================
 
-public size_t sqlAppend(view[ui8] buf, size_t cur, immut view[ui8] s) {
-    require: cur <= 1024
-    size_t pos = cur
+pub fn sqlAppend(view[u8] buf, usize cur, immut view[u8] s) usize {
+    require cur <= 1024
+    usize pos = cur
     for i := range 0..511 {
         if i >= 0 && i < 512 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii < s.len && pos < buf.len && pos < 1023 {
                 buf[pos] = s[ii]
                 pos = pos + 1
@@ -23,24 +23,24 @@ public size_t sqlAppend(view[ui8] buf, size_t cur, immut view[ui8] s) {
     return pos
 }
 
-public size_t sqlAppendRaw(view[ui8] buf, size_t cur, immut view[char] s) {
-    require: cur <= 1024
-    return sqlAppend(buf, cur, view[ui8](s))
+pub fn sqlAppendRaw(view[u8] buf, usize cur, immut view[char] s) usize {
+    require cur <= 1024
+    return sqlAppend(buf, cur, view[u8](s))
 }
 
 // Appends a single-quoted SQL string literal, escaping any `'` as `''`.
-public size_t sqlAppendQuoted(view[ui8] buf, size_t cur, immut view[char] s) {
-    require: cur <= 1024
-    size_t pos = cur
+pub fn sqlAppendQuoted(view[u8] buf, usize cur, immut view[char] s) usize {
+    require cur <= 1024
+    usize pos = cur
     if pos < buf.len && pos < 1023 {
         buf[pos] = 39 // '\''
         pos = pos + 1
     }
     for i := range 0..127 {
         if i >= 0 && i < 128 {
-            size_t ii = size_t(i)
+            usize ii = usize(i)
             if ii < s.len && pos + 1 < buf.len && pos < 1021 {
-                ui8 ch = ui8(s[ii])
+                u8 ch = u8(s[ii])
                 if ch == 39 { // escape ' -> ''
                     buf[pos] = 39
                     buf[pos + 1] = 39
@@ -60,8 +60,8 @@ public size_t sqlAppendQuoted(view[ui8] buf, size_t cur, immut view[char] s) {
 }
 
 // Appends a signed integer decimal literal.
-public size_t sqlAppendInt(view[ui8] buf, size_t cur, int v) {
-    require: cur <= 1024
+pub fn sqlAppendInt(view[u8] buf, usize cur, i32 v) usize {
+    require cur <= 1024
     [32]char tmp = [32]char{}
     n, err := conv.fmt(v, tmp[0:32])
     if err == conv.Err.OK && n <= 32 {

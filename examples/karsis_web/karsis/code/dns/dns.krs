@@ -1,17 +1,17 @@
 package dns
 
-import net
-import io
-import os
+import std/net
+import std/io
+import std/os
 
 // ============================================================================
 // RFC 1035 Zero-Heap UDP DNS Client (Pure Karsis)
 // ============================================================================
 
-public const ui16 TYPE_A   = 1
-public const ui16 CLASS_IN = 1
+pub const u16 TYPE_A   = 1
+pub const u16 CLASS_IN = 1
 
-public enum DnsErr {
+pub enum DnsErr {
     OK,
     TOO_SHORT,
     BAD_NAME,
@@ -22,22 +22,22 @@ public enum DnsErr {
     NET_ERR,
 }
 
-ui16 readBe16(immut view[ui8] buf, size_t off) {
+fn readBe16(immut view[u8] buf, usize off) u16 {
     if off >= 65536 || off + 1 >= buf.len {
         return 0
     }
-    return ui16(buf[off]) * 256 + ui16(buf[off + 1])
+    return u16(buf[off]) * 256 + u16(buf[off + 1])
 }
 
-void writeBe16(view[ui8] buf, size_t off, ui16 val) {
+fn writeBe16(view[u8] buf, usize off, u16 val) {
     if off >= 65536 || off + 1 >= buf.len {
         return
     }
-    buf[off] = ui8(val / 256)
-    buf[off + 1] = ui8(val % 256)
+    buf[off] = u8(val / 256)
+    buf[off + 1] = u8(val % 256)
 }
 
-(size_t written, DnsErr err) encodeQuery(view[ui8] dst, ui16 txId, immut view[char] hostname, ui16 qtype) {
+fn encodeQuery(view[u8] dst, u16 txId, immut view[char] hostname, u16 qtype) (usize written, DnsErr err) {
     if dst.len < 20 || hostname.len == 0 || hostname.len > 253 {
         return {0, DnsErr.BUF_TOO_SMALL}
     }
@@ -48,10 +48,10 @@ void writeBe16(view[ui8] buf, size_t off, ui16 val) {
     writeBe16(dst, 8, 0)
     writeBe16(dst, 10, 0)
 
-    size_t outPos = 12
-    size_t labelStart = 0
+    usize outPos = 12
+    usize labelStart = 0
     for i := range 0..255 {
-        size_t idx = size_t(i)
+        usize idx = usize(i)
         if idx > hostname.len {
             break
         }
@@ -64,23 +64,23 @@ void writeBe16(view[ui8] buf, size_t off, ui16 val) {
             if idx < labelStart {
                 return {0, DnsErr.BAD_NAME}
             }
-            size_t labelLen = idx - labelStart
+            usize labelLen = idx - labelStart
             if labelLen == 0 || labelLen > 63 {
                 return {0, DnsErr.BAD_NAME}
             }
             if outPos >= dst.len {
                 return {0, DnsErr.BUF_TOO_SMALL}
             }
-            dst[outPos] = ui8(labelLen)
+            dst[outPos] = u8(labelLen)
             outPos = outPos + 1
             for j := range 0..62 {
-                size_t jj = size_t(j)
+                usize jj = usize(j)
                 if jj >= labelLen {
                     break
                 }
-                size_t srcIdx = labelStart + jj
+                usize srcIdx = labelStart + jj
                 if srcIdx < hostname.len && outPos < dst.len {
-                    dst[outPos] = ui8(hostname[srcIdx])
+                    dst[outPos] = u8(hostname[srcIdx])
                     outPos = outPos + 1
                 } else {
                     return {0, DnsErr.BUF_TOO_SMALL}
@@ -105,16 +105,16 @@ void writeBe16(view[ui8] buf, size_t off, ui16 val) {
     return {outPos + 4, DnsErr.OK}
 }
 
-(size_t afterOff, DnsErr err) skipName(immut view[ui8] pkt, size_t startOff) {
-    size_t cur = startOff
-    size_t retOff = startOff
+fn skipName(immut view[u8] pkt, usize startOff) (usize afterOff, DnsErr err) {
+    usize cur = startOff
+    usize retOff = startOff
     bool jumped = false
     for step := range 0..63 {
         _ = step
         if cur >= pkt.len {
             return {0, DnsErr.TOO_SHORT}
         }
-        ui8 b = pkt[cur]
+        u8 b = pkt[cur]
         if b == 0 {
             if !jumped {
                 retOff = cur + 1
@@ -125,8 +125,8 @@ void writeBe16(view[ui8] buf, size_t off, ui16 val) {
             if cur >= 65536 || cur + 1 >= pkt.len {
                 return {0, DnsErr.BAD_POINTER}
             }
-            ui16 ptr = ui16(b - 192) * 256 + ui16(pkt[cur + 1])
-            size_t target = size_t(ptr)
+            u16 ptr = u16(b - 192) * 256 + u16(pkt[cur + 1])
+            usize target = usize(ptr)
             if target >= pkt.len {
                 return {0, DnsErr.BAD_POINTER}
             }
@@ -140,7 +140,7 @@ void writeBe16(view[ui8] buf, size_t off, ui16 val) {
         if b > 63 {
             return {0, DnsErr.BAD_NAME}
         }
-        size_t lLen = size_t(b)
+        usize lLen = usize(b)
         if cur >= 65536 || cur >= pkt.len || lLen >= pkt.len - cur {
             return {0, DnsErr.TOO_SHORT}
         }
@@ -150,12 +150,12 @@ void writeBe16(view[ui8] buf, size_t off, ui16 val) {
 }
 
 // Resolve a hostname to its first IPv4 A record using pure UDP DNS
-public (net.IpAddr ip, DnsErr err) resolveA(immut view[char] hostname, net.IpAddr dnsServer) {
-    [2]ui8 idBytes = [2]ui8{}
+pub fn resolveA(immut view[char] hostname, net.IpAddr dnsServer) (net.IpAddr ip, DnsErr err) {
+    [2]u8 idBytes = [2]u8{}
     _ = os.randomBytes(idBytes[0:2])
-    ui16 txId = ui16(idBytes[0]) * 256 + ui16(idBytes[1])
+    u16 txId = u16(idBytes[0]) * 256 + u16(idBytes[1])
 
-    [512]ui8 qBuf = [512]ui8{}
+    [512]u8 qBuf = [512]u8{}
     qLen, qErr := encodeQuery(qBuf[0:512], txId, hostname, TYPE_A)
     if qErr != DnsErr.OK || qLen == 0 || qLen > 512 {
         return {net.IpAddr{}, qErr}
@@ -163,7 +163,7 @@ public (net.IpAddr ip, DnsErr err) resolveA(immut view[char] hostname, net.IpAdd
 
     net.IpAddr anyLocal = net.ipv4(0, 0, 0, 0)
     sockOpt, bErr := net.udpBind(net.SocketAddr{anyLocal, 0})
-    if bErr != io.Err.OK || sockOpt == NIL {
+    if bErr != io.Err.OK || sockOpt == nil {
         return {net.IpAddr{}, DnsErr.NET_ERR}
     }
     net.UdpSocket sock = net.UdpSocket(sockOpt)
@@ -174,22 +174,22 @@ public (net.IpAddr ip, DnsErr err) resolveA(immut view[char] hostname, net.IpAdd
         return {net.IpAddr{}, DnsErr.NET_ERR}
     }
 
-    [512]ui8 rxBuf = [512]ui8{}
+    [512]u8 rxBuf = [512]u8{}
     rn, _, rErr := sock.recvFrom(rxBuf[0:512])
     if rErr != io.Err.OK || rn < 12 || rn > 512 {
         return {net.IpAddr{}, DnsErr.NET_ERR}
     }
-    immut view[ui8] pkt = rxBuf[0:rn]
-    ui16 rxId = readBe16(pkt, 0)
+    immut view[u8] pkt = rxBuf[0:rn]
+    u16 rxId = readBe16(pkt, 0)
     if rxId != txId {
         return {net.IpAddr{}, DnsErr.BAD_HEADER}
     }
-    ui16 qdCount = readBe16(pkt, 4)
-    ui16 anCount = readBe16(pkt, 6)
+    u16 qdCount = readBe16(pkt, 4)
+    u16 anCount = readBe16(pkt, 6)
 
-    size_t off = 12
+    usize off = 12
     for q := range 0..7 {
-        if ui16(q) >= qdCount {
+        if u16(q) >= qdCount {
             break
         }
         nextOff, nErr := skipName(pkt, off)
@@ -202,7 +202,7 @@ public (net.IpAddr ip, DnsErr err) resolveA(immut view[char] hostname, net.IpAdd
         off = nextOff + 4
     }
     for a := range 0..15 {
-        if ui16(a) >= anCount {
+        if u16(a) >= anCount {
             break
         }
         nextOff, nErr := skipName(pkt, off)
@@ -212,10 +212,10 @@ public (net.IpAddr ip, DnsErr err) resolveA(immut view[char] hostname, net.IpAdd
         if nextOff >= 65536 || pkt.len < 10 || nextOff > pkt.len - 10 {
             return {net.IpAddr{}, DnsErr.TOO_SHORT}
         }
-        ui16 rtype = readBe16(pkt, nextOff)
-        ui16 rdLen = readBe16(pkt, nextOff + 8)
-        size_t rdataOff = nextOff + 10
-        size_t rdSz = size_t(rdLen)
+        u16 rtype = readBe16(pkt, nextOff)
+        u16 rdLen = readBe16(pkt, nextOff + 8)
+        usize rdataOff = nextOff + 10
+        usize rdSz = usize(rdLen)
         if rdataOff >= pkt.len || rdSz > pkt.len - rdataOff {
             return {net.IpAddr{}, DnsErr.TOO_SHORT}
         }

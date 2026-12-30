@@ -15,7 +15,7 @@ struct Item {
     cold i32 tag
 }
 
-int main() {
+fn main() i32 {
     tiled slot[Item] s = tiled slot[Item]{}
     h1 := s.insert(Item{10, 100})
     h2 := s.insert(Item{20, 200})
@@ -56,7 +56,7 @@ struct Pair {
     cold i32 b
 }
 
-int main() {
+fn main() i32 {
     tiled [4]Pair arr = tiled [4]Pair{Pair{1, 2}, Pair{3, 4}, Pair{5, 6}, Pair{7, 8}}
     tiled [4]Pair arr2 = tiled [4]Pair{Pair{1, 2}, Pair{3, 4}, Pair{5, 6}, Pair{7, 8}}
     _ = arr2
@@ -110,16 +110,16 @@ int main() {
 
 func TestR2SecretTempWipesC17(t *testing.T) {
 	src := `package main
-import ct
+import std/ct
 
-secret ui32 useSecret(secret ui32 x) {
-    secret ui32 r = ct.rotl[ui32](x, ui8(3))
-    secret ui32 r2 = ct.rotr[ui32](r, ui8(3))
+fn useSecret(secret u32 x) secret u32 {
+    secret u32 r = ct.rotl[u32](x, u8(3))
+    secret u32 r2 = ct.rotr[u32](r, u8(3))
     return r2
 }
 
-int main() {
-    secret ui32 res = useSecret(secret ui32(0x12345678))
+fn main() i32 {
+    secret u32 res = useSecret(secret u32(0x12345678))
     _ = res
     return 0
 }

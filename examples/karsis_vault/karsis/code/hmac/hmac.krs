@@ -1,6 +1,6 @@
 package hmac
 
-import ct
+import std/ct
 import sha256
 
 // ============================================================================
@@ -13,50 +13,50 @@ import sha256
 // depends on it, and every stack buffer below is zeroized before returning.
 // ============================================================================
 
-public const size_t TAG_LEN = 32
-public const size_t MAX_KEY = 4096
-public const size_t MAX_MSG = 4096
+pub const usize TAG_LEN = 32
+pub const usize MAX_KEY = 4096
+pub const usize MAX_MSG = 4096
 
-private void xorPad(view[secret ui8] pad, immut view[secret ui8] key, ui8 v) {
-    require: pad.len >= 64, key.len >= 64
+fn xorPad(view[secret u8] pad, immut view[secret u8] key, u8 v) {
+    require pad.len >= 64, key.len >= 64
     for i := range 0..63 {
-        size_t k = size_t(i)
+        usize k = usize(i)
         pad[k] = ct.xor(key[k], secret(v))
     }
 }
 
-public void mac(immut view[secret ui8] key, immut view[secret ui8] msg, view[secret ui8] out) {
-    require: key.len <= 4096, msg.len <= 4096, out.len >= 32
+pub fn mac(immut view[secret u8] key, immut view[secret u8] msg, view[secret u8] out) {
+    require key.len <= 4096, msg.len <= 4096, out.len >= 32
 
     // K' : the key zero-padded (or hashed, then zero-padded) to the block size.
-    [64](secret ui8) kb = [64](secret ui8){}
+    [64](secret u8) kb = [64](secret u8){}
     if key.len > 64 {
-        [32](secret ui8) kh = [32](secret ui8){}
+        [32](secret u8) kh = [32](secret u8){}
         sha256.digest(key, kh[0:32])
         for i := range 0..31 {
-            size_t k = size_t(i)
+            usize k = usize(i)
             kb[k] = kh[k]
         }
         ct.wipe(kh[0:32])
     } else {
         for i := range 0..63 {
-            size_t k = size_t(i)
+            usize k = usize(i)
             if k < key.len {
                 kb[k] = key[k]
             }
         }
     }
 
-    [64](secret ui8) pad = [64](secret ui8){}
-    [8](secret ui32) h = [8](secret ui32){}
-    [32](secret ui8) inner = [32](secret ui8){}
+    [64](secret u8) pad = [64](secret u8){}
+    [8](secret u32) h = [8](secret u32){}
+    [32](secret u8) inner = [32](secret u8){}
 
     // Inner hash: H((K' ^ ipad) || msg)
     xorPad(pad[0:64], kb[0:64], 0x36)
     sha256.init(h[0:8])
     _ = sha256.absorb(h[0:8], pad[0:64])
     used := sha256.absorb(h[0:8], msg)
-    sha256.finish(h[0:8], msg, used, ui64(msg.len) + 64, inner[0:32])
+    sha256.finish(h[0:8], msg, used, u64(msg.len) + 64, inner[0:32])
 
     // Outer hash: H((K' ^ opad) || inner)
     xorPad(pad[0:64], kb[0:64], 0x5c)

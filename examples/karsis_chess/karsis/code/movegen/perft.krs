@@ -8,15 +8,15 @@ import board
 
 struct PerftFrame {
     board.MoveList moves
-    size_t idx
-    ui8 depthLeft
+    usize idx
+    u8 depthLeft
     board.Move playedMove
     board.UndoState undo
     bool hasPlayed
 }
 
-public ui64 perft(board.Board* startBoard, ui8 maxDepth) {
-    require: {
+pub fn perft(board.Board* startBoard, u8 maxDepth) u64 {
+    require {
         maxDepth <= 6
     }
     if maxDepth == 0 {
@@ -24,8 +24,8 @@ public ui64 perft(board.Board* startBoard, ui8 maxDepth) {
     }
     board.Board b = startBoard
     [8]PerftFrame stack = [8]PerftFrame{}
-    size_t sp = 0
-    ui64 nodes = 0
+    usize sp = 0
+    u64 nodes = 0
 
     generateLegal(&b, &stack[0].moves, false)
     stack[0].idx = 0
@@ -39,20 +39,20 @@ public ui64 perft(board.Board* startBoard, ui8 maxDepth) {
             break
         }
         if stack[sp].idx < stack[sp].moves.count {
-            size_t mi = stack[sp].idx
+            usize mi = stack[sp].idx
             if mi >= 256 {
                 break
             }
             stack[sp].idx = mi + 1
             board.Move m = stack[sp].moves.moves[mi]
-            ui8 d = stack[sp].depthLeft
+            u8 d = stack[sp].depthLeft
             if d <= 1 {
                 if nodes < 1000000000000 {
                     nodes = nodes + 1
                 }
             } else {
                 board.UndoState u = board.makeMove(&b, m)
-                size_t nextSp = sp + 1
+                usize nextSp = sp + 1
                 if nextSp < 8 {
                     stack[nextSp].playedMove = m
                     stack[nextSp].undo = u
@@ -63,9 +63,9 @@ public ui64 perft(board.Board* startBoard, ui8 maxDepth) {
                         // Bulk counting! Count legal moves directly at depth 1
                         board.MoveList leaf = board.MoveList{}
                         generateLegal(&b, &leaf, false)
-                        size_t lc = leaf.count
+                        usize lc = leaf.count
                         if nodes < 1000000000000 && lc <= 256 {
-                            nodes = nodes + ui64(lc)
+                            nodes = nodes + u64(lc)
                         }
                         board.unmakeMove(&b, m, u)
                         stack[nextSp].hasPlayed = false

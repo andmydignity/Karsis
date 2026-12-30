@@ -9,8 +9,8 @@ func TestFeaturesLabeledLoops(t *testing.T) {
 		{
 			name: "labeled_for_break_continue_ok",
 			src: `package main
-int main() {
-    int sum = 0
+fn main() i32 {
+    i32 sum = 0
 outer:
     for i := 0; i < 4; i++ {
         for j := 0; j < 4; j++ {
@@ -30,8 +30,8 @@ outer:
 		{
 			name: "labeled_loop_break_ok",
 			src: `package main
-int main() {
-    int n = 0
+fn main() i32 {
+    i32 n = 0
 outer:
     loop {
         for i := 0; i < 3; i++ {
@@ -50,7 +50,7 @@ outer:
 		{
 			name: "labeled_unknown_label_err",
 			src: `package main
-int main() {
+fn main() i32 {
     for i := 0; i < 3; i++ {
         break missing
     }
@@ -61,7 +61,7 @@ int main() {
 		{
 			name: "labeled_duplicate_active_label_err",
 			src: `package main
-int main() {
+fn main() i32 {
 dup:
     for i := 0; i < 2; i++ {
     dup:
@@ -76,8 +76,8 @@ dup:
 		{
 			name: "labeled_continue_exit_defer_err",
 			src: `package main
-void nop() {}
-int main() {
+fn nop() {}
+fn main() i32 {
 outer:
     for i := 0; i < 2; i++ {
         defer nop()
@@ -100,14 +100,14 @@ func TestFeaturesTryPropagation(t *testing.T) {
 			name: "try_single_and_multi_ok",
 			src: `package main
 enum Err { OK, BAD }
-Err step() { return Err.OK }
-(int, Err) getVal(int x) { return {x, Err.OK} }
-(int, Err) run(int x) {
+fn step() Err { return Err.OK }
+fn getVal(i32 x) (i32, Err) { return {x, Err.OK} }
+fn run(i32 x) (i32, Err) {
     try step()
     v := try getVal(x)
     return {v, Err.OK}
 }
-int main() {
+fn main() i32 {
     _, _ = run(5)
     return 0
 }`,
@@ -117,12 +117,12 @@ int main() {
 			src: `package main
 enum ErrA { OK, A }
 enum ErrB { OK, B }
-(int, ErrA) fa() { return {1, ErrA.OK} }
-ErrB fb() {
+fn fa() (i32, ErrA) { return {1, ErrA.OK} }
+fn fb() ErrB {
     _ = try fa()
     return ErrB.OK
 }
-int main() {
+fn main() i32 {
     _ = fb()
     return 0
 }`,
@@ -132,12 +132,12 @@ int main() {
 			name: "try_enum_without_ok_err",
 			src: `package main
 enum Color { RED, BLUE }
-Color fc() { return Color.RED }
-Color g() {
+fn fc() Color { return Color.RED }
+fn g() Color {
     try fc()
     return Color.BLUE
 }
-int main() {
+fn main() i32 {
     _ = g()
     return 0
 }`,
@@ -147,14 +147,14 @@ int main() {
 			name: "try_inside_defer_err",
 			src: `package main
 enum Err { OK, FAIL }
-Err step() { return Err.OK }
-Err f() {
+fn step() Err { return Err.OK }
+fn f() Err {
     defer {
         try step()
     }
     return Err.OK
 }
-int main() {
+fn main() i32 {
     _ = f()
     return 0
 }`,
@@ -164,13 +164,13 @@ int main() {
 			name: "try_inside_contract_err",
 			src: `package main
 enum Err { OK, FAIL }
-(bool, Err) check() { return {true, Err.OK} }
-Err f(int x) {
-    require: try check()
+fn check() (bool, Err) { return {true, Err.OK} }
+fn f(i32 x) Err {
+    require try check()
     _ = x
     return Err.OK
 }
-int main() {
+fn main() i32 {
     _ = f(1)
     return 0
 }`,
@@ -180,14 +180,14 @@ int main() {
 			name: "try_inside_short_circuit_and_err",
 			src: `package main
 enum Err { OK, FAIL }
-(bool, Err) check() { return {true, Err.OK} }
-Err f(bool cond) {
+fn check() (bool, Err) { return {true, Err.OK} }
+fn f(bool cond) Err {
     if cond && try check() {
         return Err.OK
     }
     return Err.OK
 }
-int main() {
+fn main() i32 {
     _ = f(false)
     return 0
 }`,
@@ -197,14 +197,14 @@ int main() {
 			name: "try_inside_short_circuit_or_err",
 			src: `package main
 enum Err { OK, FAIL }
-(bool, Err) check() { return {true, Err.OK} }
-Err f(bool cond) {
+fn check() (bool, Err) { return {true, Err.OK} }
+fn f(bool cond) Err {
     if cond || try check() {
         return Err.OK
     }
     return Err.OK
 }
-int main() {
+fn main() i32 {
     _ = f(true)
     return 0
 }`,
@@ -214,8 +214,8 @@ int main() {
 			name: "try_inside_else_if_cond_err",
 			src: `package main
 enum Err { OK, FAIL }
-(bool, Err) check() { return {true, Err.OK} }
-Err f(bool cond) {
+fn check() (bool, Err) { return {true, Err.OK} }
+fn f(bool cond) Err {
     if cond {
         return Err.OK
     } else if try check() {
@@ -223,7 +223,7 @@ Err f(bool cond) {
     }
     return Err.OK
 }
-int main() {
+fn main() i32 {
     _ = f(true)
     return 0
 }`,
@@ -233,14 +233,14 @@ int main() {
 			name: "try_inside_for_cond_err",
 			src: `package main
 enum Err { OK, FAIL }
-(bool, Err) check() { return {false, Err.OK} }
-Err f() {
+fn check() (bool, Err) { return {false, Err.OK} }
+fn f() Err {
     for try check() {
         break
     }
     return Err.OK
 }
-int main() {
+fn main() i32 {
     _ = f()
     return 0
 }`,
@@ -254,8 +254,8 @@ func TestFeaturesTimeDeadlineAndAtomicBool(t *testing.T) {
 		{
 			name: "time_deadline_ok",
 			src: `package main
-import "time"
-int main() {
+import std/time
+fn main() i32 {
     d0 := time.noDeadline()
     _ = d0.expired()
     _, _ = d0.remaining()
@@ -270,8 +270,8 @@ int main() {
 		{
 			name: "atomic_bool_ok",
 			src: `package main
-import "atomic"
-int main() {
+import std/atomic
+fn main() i32 {
     atomic.Bool flag = atomic.Bool(false)
     flag.store(true)
     old := flag.swap(false)
@@ -284,11 +284,11 @@ int main() {
 		{
 			name: "atomic_bool_immut_store_err",
 			src: `package main
-import "atomic"
-void bad(immut atomic.Bool b) {
+import std/atomic
+fn bad(immut atomic.Bool b) {
     b.store(true)
 }
-int main() {
+fn main() i32 {
     atomic.Bool b = atomic.Bool(false)
     bad(b)
     return 0

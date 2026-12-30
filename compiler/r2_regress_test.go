@@ -17,7 +17,7 @@ func TestR2StaleStageAndBakDirsSkippedByVerifyLockfile(t *testing.T) {
 	if err := os.MkdirAll(depDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(depDir, "b.krs"), []byte("package b\npublic int f() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(depDir, "b.krs"), []byte("package b\npub fn f() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Stale stage and backup directories containing .krs files.
@@ -67,7 +67,7 @@ func TestR2TidyRejectsSymlinkComponentInDeps(t *testing.T) {
 	if err := os.MkdirAll(outsidePkg, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(outsidePkg, "b.krs"), []byte("package b\npublic int f() { return 1 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(outsidePkg, "b.krs"), []byte("package b\npub fn f() i32 { return 1 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	depsDir := filepath.Join(projDir, "deps")
@@ -119,10 +119,10 @@ func TestR2RootImpKeyNoFalseCircularImport(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "util.krs"), []byte("package util\npublic int helper() { return 42 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "util.krs"), []byte("package util\npub fn helper() i32 { return 42 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("import util\nvoid main() { int x = util.helper()\n if x == 42 { return } }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("import util\nfn main() { i32 x = util.helper()\n if x == 42 { return } }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err := Run(Options{
@@ -156,7 +156,7 @@ func TestR2RunOnSubdirFindsProjectRootAndVerifiesLockfile(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\nrequire github.com/a/b v0.1.0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "main.krs"), []byte("void main() {}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "main.krs"), []byte("fn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Missing lockfile at project root should be caught even when running on subpkg.
@@ -183,7 +183,7 @@ func TestR2GetPackageRestoresBackupOnLockfileFailure(t *testing.T) {
 		t.Skip("git not available")
 	}
 	repoDir, _ := initTestGitRepo(t, map[string]string{
-		"hello.krs": "package hello\npublic int x() { return 2 }\n",
+		"hello.krs": "package hello\npub fn x() i32 { return 2 }\n",
 	}, "v0.2.0")
 
 	projDir := t.TempDir()
@@ -200,7 +200,7 @@ func TestR2GetPackageRestoresBackupOnLockfileFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	sentinel := filepath.Join(existingDir, "sentinel.krs")
-	if err := os.WriteFile(sentinel, []byte("package hello\npublic int old() { return 7 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(sentinel, []byte("package hello\npub fn old() i32 { return 7 }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -223,7 +223,7 @@ func TestR2VerifyLockfileRejectsStraySourceInDepsRoot(t *testing.T) {
 		if err := os.MkdirAll(depsDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(depsDir, "stray"+ext), []byte("void main() {}\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(depsDir, "stray"+ext), []byte("fn main() {}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if err := VerifyLockfile(projDir, nil); err == nil {

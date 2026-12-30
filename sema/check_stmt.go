@@ -2398,7 +2398,9 @@ func (c *Checker) checkIfStmt(s *syntax.IfStmt, isElseIf bool, sc *scope, rets [
 	baseRet := snapshotRetAssigned(sc, rets)
 	base := c.vraState.Clone()
 	thenSt := base.Clone()
+	elseSt := base.Clone()
 	c.vraRefineCond(thenSt, s.Cond, false)
+	c.vraRefineCond(elseSt, s.Cond, true)
 	c.vraState = thenSt
 	c.checkStmt(s.Then, sc, rets, typeEnv)
 	thenRet := snapshotRetAssigned(sc, rets)
@@ -2409,8 +2411,6 @@ func (c *Checker) checkIfStmt(s *syntax.IfStmt, isElseIf bool, sc *scope, rets [
 		afterThen.Bot = true
 	}
 
-	elseSt := base.Clone()
-	c.vraRefineCond(elseSt, s.Cond, true)
 	if s.Else != nil {
 		restoreRetAssigned(sc, baseRet)
 		c.vraState = elseSt

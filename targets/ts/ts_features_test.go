@@ -19,12 +19,12 @@ func TestTSLabeledLoopsAndTry(t *testing.T) {
 
 enum Err { OK, FAIL }
 
-(int, Err) getVal(int x) {
+fn getVal(i32 x) (i32, Err) {
     return {x, Err.OK}
 }
 
-(int, Err) run(int n) {
-    int sum = 0
+fn run(i32 n) (i32, Err) {
+    i32 sum = 0
 outer:
     for i := 0; i < n; i++ {
         for j := 0; j < n; j++ {
@@ -43,7 +43,7 @@ outer:
     return {sum, Err.OK}
 }
 
-int main() {
+fn main() i32 {
     _, _ = run(5)
     return 0
 }
@@ -59,10 +59,10 @@ int main() {
 
 func TestTSTimeDeadlineAndAtomicBool(t *testing.T) {
 	src := `package main
-import "time"
-import "atomic"
+import "std/time"
+import "std/atomic"
 
-int main() {
+fn main() i32 {
     d0 := time.noDeadline()
     _ = d0.expired()
     _, _ = d0.remaining()
