@@ -19,7 +19,9 @@ pub fn tickFrame(
     f64 lookDY,
     f64 dt,
 ) {
-    require w > 0 && w <= 2048 && h > 0 && h <= 2048
+    if w <= 0 || w > 2048 || h <= 0 || h > 2048 {
+        return
+    }
     f64 clampedDt = clampF64(dt, 0.0, 0.05)
     stepSimulation(eng, inputMask, lookDX, lookDY, clampedDt)
     renderScene(eng, colorBuf, depthBuf, w, h)

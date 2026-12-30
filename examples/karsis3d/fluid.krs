@@ -1,0 +1,208 @@
+import std/math
+
+// ============================================================================
+// Karsis3D — Shallow-Water Heightfield Wave Pool (24x24 high-detail grid)
+// Pure Karsis (.krs), zero heap allocation.
+// ============================================================================
+
+const i32 FLUID_N = 24
+const i32 FLUID_CELLS = 576 // 24 * 24
+const f64 FLUID_HALF = 22.6
+const f64 FLUID_STEP = 1.9652174 // (45.2 / 23)
+const f64 FLUID_BASE_Y = 0.26
+
+struct FluidGrid {
+    [576]f64 h
+    [576]f64 vel
+    f64 ambientTimer
+}
+
+fn fluidIdx(i32 gx, i32 gz) i32 {
+    i32 cx = gx
+    if cx < 0 { cx = 0 }
+    if cx >= FLUID_N { cx = FLUID_N - 1 }
+    i32 cz = gz
+    if cz < 0 { cz = 0 }
+    if cz >= FLUID_N { cz = FLUID_N - 1 }
+    return cz * 24 + cx
+}
+
+fn fluidInit(FluidGrid* fg) {
+    fg.ambientTimer = 0.0
+    for i := 0; i < FLUID_CELLS; i++ {
+        fg.h[i] = 0.0
+        fg.vel[i] = 0.0
+    }
+    fluidAddRipple(fg, 0.0, 0.0, 0.38, 4.4)
+    fluidAddRipple(fg, -10.0, -10.0, 0.24, 3.2)
+    fluidAddRipple(fg, 10.0, 10.0, 0.24, 3.2)
+}
+
+fn fluidWorldToGrid(f64 wx) i32 {
+    f64 norm = (wx + FLUID_HALF) / (FLUID_HALF * 2.0)
+    return math.clampToI32(norm * f64(FLUID_N - 1) + 0.5, 0, FLUID_N - 1)
+}
+
+fn fluidSampleHeight(immut FluidGrid* fg, f64 wx, f64 wz) f64 {
+    i32 gx = fluidWorldToGrid(wx)
+    i32 gz = fluidWorldToGrid(wz)
+    i32 idx = fluidIdx(gx, gz)
+    if idx >= 0 && idx < FLUID_CELLS {
+        return FLUID_BASE_Y + fg.h[idx]
+    }
+    return FLUID_BASE_Y
+}
+
+fn fluidAddRipple(FluidGrid* fg, f64 wx, f64 wz, f64 strength, f64 radius) {
+    i32 cgx = fluidWorldToGrid(wx)
+    i32 cgz = fluidWorldToGrid(wz)
+    i32 radCells = math.clampToI32(radius / FLUID_STEP, 1, 4)
+    f64 rSq = radius * radius
+    if rSq < 0.01 { rSq = 0.01 }
+
+    for dz := -radCells; dz <= radCells; dz++ {
+        i32 gz = cgz + dz
+        if gz >= 1 && gz < FLUID_N - 1 {
+            f64 wzCell = -FLUID_HALF + f64(gz) * FLUID_STEP
+            for dx := -radCells; dx <= radCells; dx++ {
+                i32 gx = cgx + dx
+                if gx >= 1 && gx < FLUID_N - 1 {
+                    f64 wxCell = -FLUID_HALF + f64(gx) * FLUID_STEP
+                    f64 dSq = (wxCell - wx) * (wxCell - wx) + (wzCell - wz) * (wzCell - wz)
+                    if dSq < rSq {
+                        f64 fall = 1.0 - (dSq / rSq)
+                        i32 idx = gz * 24 + gx
+                        if idx >= 0 && idx < FLUID_CELLS {
+                            fg.vel[idx] = clampF64(fg.vel[idx] - strength * fall * 16.0, -5.5, 5.5)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn fluidStep(FluidGrid* fg, f64 dt, f64 time) {
+    f64 stepDt = clampF64(dt, 0.001, 0.028)
+
+    fg.ambientTimer = fg.ambientTimer + stepDt
+    if fg.ambientTimer > 0.85 {
+        fg.ambientTimer = 0.0
+        f64 rx = math.cos(time * 0.95) * 6.5
+        f64 rz = math.sin(time * 0.95) * 6.5
+        fluidAddRipple(fg, rx, rz, 0.16, 4.0)
+        fluidAddRipple(fg, -rx * 1.4, -rz * 1.4, 0.12, 3.6)
+    }
+
+    f64 cSq = 68.0
+    f64 damp = 0.972
+    for gz := 1; gz < FLUID_N - 1; gz++ {
+        i32 row = gz * 24
+        for gx := 1; gx < FLUID_N - 1; gx++ {
+            i32 idx = row + gx
+            if idx >= 25 && idx < FLUID_CELLS - 25 {
+                f64 center = fg.h[idx]
+                f64 avg = (fg.h[idx - 1] + fg.h[idx + 1] + fg.h[idx - 24] + fg.h[idx + 24]) * 0.25
+                f64 accel = (avg - center) * cSq - center * 2.4
+                fg.vel[idx] = clampF64((fg.vel[idx] + accel * stepDt) * damp, -5.5, 5.5)
+            }
+        }
+    }
+
+    for gz := 1; gz < FLUID_N - 1; gz++ {
+        i32 row = gz * 24
+        for gx := 1; gx < FLUID_N - 1; gx++ {
+            i32 idx = row + gx
+            if idx >= 25 && idx < FLUID_CELLS - 25 {
+                fg.h[idx] = clampF64(fg.h[idx] + fg.vel[idx] * stepDt, -0.36, 0.36)
+            }
+        }
+    }
+
+    for i := 0; i < FLUID_N; i++ {
+        i32 a = 24 + i
+        i32 b = 552 + i
+        i32 c = 528 + i
+        i32 d = i * 24
+        fg.h[i] = fg.h[a] * 0.85
+        fg.h[b] = fg.h[c] * 0.85
+        fg.h[d] = fg.h[d + 1] * 0.85
+        fg.h[d + 23] = fg.h[d + 22] * 0.85
+    }
+}
+
+fn fluidVertexNormal(immut FluidGrid* fg, i32 gx, i32 gz) Vec3 {
+    i32 xm = gx
+    if xm > 0 { xm = xm - 1 }
+    i32 xp = gx
+    if xp < FLUID_N - 1 { xp = xp + 1 }
+    i32 zm = gz
+    if zm > 0 { zm = zm - 1 }
+    i32 zp = gz
+    if zp < FLUID_N - 1 { zp = zp + 1 }
+    f64 hL = fg.h[fluidIdx(xm, gz)]
+    f64 hR = fg.h[fluidIdx(xp, gz)]
+    f64 hD = fg.h[fluidIdx(gx, zm)]
+    f64 hU = fg.h[fluidIdx(gx, zp)]
+    return v3Norm(Vec3{(hL - hR) * 3.1, 1.35, (hD - hU) * 3.1})
+}
+
+fn fluidRender(
+    immut FluidGrid* fg,
+    RenderCtx* ctx,
+    view[u32] colorBuf,
+    view[f64] depthBuf,
+    i32 level,
+) {
+    u32 baseCol = rgba(42, 138, 212, 255)
+    f64 emissive = 0.16
+    f64 spec = 0.95
+    i32 texId = TEX_CIRCUIT
+    if level == 2 {
+        baseCol = rgba(232, 86, 36, 255)
+        emissive = 0.58
+        spec = 0.55
+        texId = TEX_STONE
+    } else if level == 3 {
+        baseCol = rgba(36, 204, 168, 255)
+        emissive = 0.42
+        spec = 0.92
+        texId = TEX_CIRCUIT
+    } else if level == 4 {
+        baseCol = rgba(120, 198, 245, 255)
+        emissive = 0.28
+        spec = 1.0
+        texId = TEX_STONE
+    } else if level == 5 {
+        baseCol = rgba(168, 66, 224, 255)
+        emissive = 0.48
+        spec = 1.0
+        texId = TEX_CIRCUIT
+    }
+
+    f64 uvDrift = ctx.time * 0.08
+    // Keep software fallback fast by sampling every 2nd cell (12x12 mesh).
+    for gz := 0; gz < FLUID_N - 2; gz += 2 {
+        f64 wz0 = -FLUID_HALF + f64(gz) * FLUID_STEP
+        f64 wz1 = -FLUID_HALF + f64(gz + 2) * FLUID_STEP
+        f64 v0 = f64(gz) * 0.22 + uvDrift
+        f64 v1 = f64(gz + 2) * 0.22 + uvDrift
+        for gx := 0; gx < FLUID_N - 2; gx += 2 {
+            f64 wx0 = -FLUID_HALF + f64(gx) * FLUID_STEP
+            f64 wx1 = -FLUID_HALF + f64(gx + 2) * FLUID_STEP
+            i32 i00 = fluidIdx(gx, gz)
+            i32 i10 = fluidIdx(gx + 2, gz)
+            i32 i01 = fluidIdx(gx, gz + 2)
+            i32 i11 = fluidIdx(gx + 2, gz + 2)
+            Vec3 p00 = Vec3{wx0, FLUID_BASE_Y + fg.h[i00], wz0}
+            Vec3 p10 = Vec3{wx1, FLUID_BASE_Y + fg.h[i10], wz0}
+            Vec3 p01 = Vec3{wx0, FLUID_BASE_Y + fg.h[i01], wz1}
+            Vec3 p11 = Vec3{wx1, FLUID_BASE_Y + fg.h[i11], wz1}
+            Vec3 nUp = Vec3{0.0, 1.0, 0.0}
+            f64 u0 = f64(gx) * 0.22 + uvDrift * 0.6
+            f64 u1 = f64(gx + 2) * 0.22 + uvDrift * 0.6
+            drawTriGouraud(ctx, colorBuf, depthBuf, p00, nUp, u0, v0, p10, nUp, u1, v0, p11, nUp, u1, v1, nUp, baseCol, texId, emissive, spec, false)
+            drawTriGouraud(ctx, colorBuf, depthBuf, p00, nUp, u0, v0, p11, nUp, u1, v1, p01, nUp, u0, v1, nUp, baseCol, texId, emissive, spec, false)
+        }
+    }
+}

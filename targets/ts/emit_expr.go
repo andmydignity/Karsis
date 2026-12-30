@@ -618,6 +618,9 @@ func (e *emitter) emitExprAs(ex ir.Expr, dst *sema.Type) string {
 	}
 	if dst.Kind == sema.Array && src.Kind == sema.Array {
 		if _, isLit := ex.(*ir.CompositeLitExpr); !isLit {
+			if dst.Elem != nil && dst.Elem.Kind == sema.Struct && e.typedCloneForType(dst.Elem) {
+				return fmt.Sprintf("(%s).map((x) => x.karsisClone())", val)
+			}
 			if tsArrayElemNeedsDeepClone(dst.Elem) {
 				return fmt.Sprintf("rt.karsisCloneArray(%s)", val)
 			}
@@ -630,6 +633,9 @@ func (e *emitter) emitExprAs(ex ir.Expr, dst *sema.Type) string {
 		_, isLit := ex.(*ir.CompositeLitExpr)
 		_, isCall := ex.(*ir.CallExpr)
 		if !isLit && !isCall {
+			if dst.Kind == sema.Struct && e.typedCloneForType(dst) {
+				return fmt.Sprintf("(%s).karsisClone()", val)
+			}
 			return fmt.Sprintf("rt.karsisCloneValue(%s)", val)
 		}
 	}

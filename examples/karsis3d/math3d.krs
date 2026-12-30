@@ -101,22 +101,19 @@ fn toI32Clamped(f64 v, i32 lo, i32 hi) (i32 res) {
 }
 
 fn clampU32(f64 v, u32 lo, u32 hi) (u32 res) {
-    require lo <= hi
+    require lo <= hi && hi <= 255
     ensure lo <= res && res <= hi
-    n, ok := math.tryToI64(math.floor(v))
-    if !ok {
+    i32 n = math.clampToI32(v, 0, 255)
+    u32 u = u32(n)
+    if u < lo {
         res = lo
         return
     }
-    if n < i64(lo) {
-        res = lo
-        return
-    }
-    if n > i64(hi) {
+    if u > hi {
         res = hi
         return
     }
-    res = u32(n)
+    res = u
     return
 }
 

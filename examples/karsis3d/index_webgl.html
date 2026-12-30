@@ -1,0 +1,707 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Karsis Citadel 3D — WebGL2 Hardware-Accelerated (WASM)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: radial-gradient(circle at 50% 20%, #111b33 0%, #070b14 70%);
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+    .hud {
+      width: 1120px;
+      max-width: 96vw;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+      color: #cbd5e1;
+      padding: 6px 12px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+    }
+    .hud-group { display: flex; align-items: center; gap: 13px; }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.16);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #38bdf8;
+      font-weight: 700;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+    }
+    .badge.gpu {
+      background: rgba(74, 222, 128, 0.14);
+      border-color: rgba(74, 222, 128, 0.45);
+      color: #4ade80;
+    }
+    .pill {
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: #1e293b;
+      color: #93c5fd;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill.oc { background: rgba(245, 158, 11, 0.22); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.45); }
+    .stage {
+      position: relative;
+      width: 1120px;
+      max-width: 96vw;
+      aspect-ratio: 16 / 9;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+      background: #0a101d;
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #gl { cursor: crosshair; }
+    #hud2d { pointer-events: none; }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      background: rgba(7, 11, 20, 0.68);
+      text-align: center;
+      pointer-events: none;
+    }
+    .overlay.show { display: flex; }
+    .overlay-title { font-size: 38px; font-weight: 800; letter-spacing: 0.04em; }
+    .overlay-sub { font-size: 14px; color: #cbd5e1; }
+    .banner {
+      position: absolute;
+      top: 16%;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 8px 24px;
+      border-radius: 999px;
+      background: rgba(10, 16, 32, 0.72);
+      border: 1px solid rgba(125, 211, 252, 0.55);
+      color: #f8fafc;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+    .banner.show { opacity: 1; }
+    .help { font-size: 12px; color: #94a3b8; text-align: center; }
+    kbd {
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      font-size: 11px;
+    }
+    .stat-label { color: #64748b; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+    strong { color: #f8fafc; }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="hud-group">
+      <span class="badge">KARSIS CITADEL 3D</span>
+      <span class="badge gpu">WEBGL2 · WASM</span>
+      <span class="pill" id="level-name">TWILIGHT CITADEL</span>
+      <span><span class="stat-label">Wave</span> <strong id="wave">1</strong>/5</span>
+      <span><span class="stat-label">Score</span> <strong id="score">0</strong></span>
+      <span class="pill">x<span id="combo">1</span></span>
+      <span id="oc-pill" class="pill oc" style="display:none">OVERCHARGE</span>
+    </div>
+    <div class="hud-group">
+      <span><span class="stat-label">HP</span> <strong id="hp">100</strong></span>
+      <span><span class="stat-label">Relics</span> <strong id="relics">4</strong></span>
+      <span><span class="stat-label">Hostiles</span> <strong id="enemies">5</strong></span>
+      <span class="pill" id="cam">1P</span>
+      <span class="pill" id="audio-pill">SFX ON</span>
+      <span><span class="stat-label">Tris</span> <strong id="tris">0</strong></span>
+      <span><span class="stat-label">FPS</span> <strong id="fps">0</strong></span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <canvas id="gl" width="1280" height="720"></canvas>
+    <canvas id="hud2d" width="1280" height="720"></canvas>
+    <div id="banner" class="banner">LEVEL 1 · TWILIGHT CITADEL</div>
+    <div id="overlay" class="overlay">
+      <div id="overlay-title" class="overlay-title"></div>
+      <div id="overlay-sub" class="overlay-sub">Press <kbd>R</kbd> to play again</div>
+    </div>
+  </div>
+
+  <div class="help">
+    Move <kbd>WASD</kbd> &nbsp;·&nbsp;
+    Look <kbd>Mouse</kbd> (click canvas to lock) or <kbd>←↑↓→</kbd> &nbsp;·&nbsp;
+    Fire <kbd>Click</kbd> / <kbd>F</kbd> &nbsp;·&nbsp;
+    Jump <kbd>Space</kbd> &nbsp;·&nbsp;
+    Dash <kbd>Shift</kbd> &nbsp;·&nbsp;
+    Camera 1P/3P <kbd>V</kbd> &nbsp;·&nbsp;
+    Mute <kbd>M</kbd> &nbsp;·&nbsp;
+    Restart <kbd>R</kbd>
+  </div>
+
+  <script type="module">
+    const LEVEL_NAMES = ["", "TWILIGHT CITADEL", "SOLAR SPIRE", "OBSIDIAN CORE", "FROST SANCTUM", "ASTRAL NEXUS"];
+
+    // ---- Load Karsis freestanding WASM module ----
+    const wasmBytes = await (await fetch("./build/karsis3d.wasm")).arrayBuffer();
+    const { instance } = await WebAssembly.instantiate(wasmBytes, {
+      env: { sin: Math.sin, cos: Math.cos, tan: Math.tan, atan2: Math.atan2 },
+    });
+    const ex = instance.exports;
+    ex.init();
+
+    // ---- WebGL2 setup ----
+    const glCanvas = document.getElementById("gl");
+    const gl = glCanvas.getContext("webgl2", { antialias: true });
+    if (!gl) throw new Error("WebGL2 not available");
+    const hudCanvas = document.getElementById("hud2d");
+    const hctx = hudCanvas.getContext("2d");
+
+    function compile(type, src) {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    function link(vsSrc, fsSrc) {
+      const p = gl.createProgram();
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+      return p;
+    }
+
+    // 1. Sky gradient shader
+    const skyProg = link(`#version 300 es
+      out vec2 vUv;
+      void main() {
+        vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+        vUv = p;
+        gl_Position = vec4(p * 2.0 - 1.0, 0.9999, 1.0);
+      }`,
+      `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      uniform vec3 uTop, uMid, uHor, uAbyss, uSunDir;
+      uniform float uPitch, uFocal, uH;
+      uniform vec3 uCamFwd, uCamRight, uCamUp;
+      out vec4 frag;
+      void main() {
+        float y = vUv.y * uH;
+        float horizonY = uH * 0.5 - tan(uPitch) * uFocal;
+        float dy = y - horizonY;
+        vec3 col;
+        if (dy >= 0.0) {
+          float n = clamp(dy / (uH * 0.72), 0.0, 1.0);
+          col = n < 0.45 ? mix(uHor, uMid, n / 0.45) : mix(uMid, uTop, (n - 0.45) / 0.55);
+        } else {
+          float n = clamp((-dy) / (uH * 0.65), 0.0, 1.0);
+          col = mix(uHor, uAbyss, n);
+        }
+        vec2 ndc = vUv * 2.0 - 1.0;
+        vec3 ray = normalize(uCamFwd + uCamRight * (ndc.x * (uH * 1.7778 * 0.5) / uFocal) + uCamUp * (ndc.y * (uH * 0.5) / uFocal));
+        float sd = max(0.0, dot(ray, uSunDir));
+        col += vec3(1.0, 0.78, 0.45) * pow(sd, 24.0) * 0.75;
+        col += vec3(1.0, 0.96, 0.85) * pow(sd, 96.0) * 0.9;
+        col += vec3(1.0, 0.99, 0.94) * smoothstep(0.9958, 0.9978, sd) * 1.4;
+        // Procedural starfield + subtle aurora ribbon above horizon
+        if (ray.y > 0.03) {
+          float az = atan(ray.x, ray.z);
+          float aurora = sin(az * 4.0 + ray.y * 8.0) * sin(az * 7.0 - ray.y * 5.0);
+          col += mix(uMid, vec3(0.45, 0.92, 0.88), 0.5) * max(0.0, aurora) * smoothstep(0.03, 0.25, ray.y) * smoothstep(0.85, 0.2, ray.y) * 0.14;
+          vec2 sc = floor(vec2(az * 58.0, ray.y * 92.0));
+          float h = fract(sin(dot(sc, vec2(127.1, 311.7))) * 43758.5453);
+          if (h > 0.993) col += vec3(0.82, 0.88, 1.0) * smoothstep(0.05, 0.22, ray.y) * 0.9;
+        }
+        frag = vec4(col, 1.0);
+      }`);
+
+    // 2. Main 3D Lit + Textured + Fogged Triangle shader
+    const triProg = link(`#version 300 es
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec3 aNorm;
+      layout(location = 2) in vec2 aUv;
+      layout(location = 3) in vec3 aCol;
+      layout(location = 4) in float aTexId;
+      layout(location = 5) in float aEmissive;
+      layout(location = 6) in float aSpec;
+      uniform mat4 uViewProj;
+      out vec3 vPos, vNorm, vCol;
+      out vec2 vUv;
+      flat out float vTexId;
+      out float vEm, vSpec;
+      void main() {
+        vPos = aPos;
+        vNorm = normalize(aNorm);
+        vUv = aUv;
+        vCol = aCol;
+        vTexId = aTexId;
+        vEm = aEmissive;
+        vSpec = aSpec;
+        gl_Position = uViewProj * vec4(aPos, 1.0);
+      }`,
+      `#version 300 es
+      precision highp float;
+      in vec3 vPos, vNorm, vCol;
+      in vec2 vUv;
+      flat in float vTexId;
+      in float vEm, vSpec;
+      uniform sampler2D uAtlas;
+      uniform vec3 uCamPos, uSunDir, uSunCol, uFogCol;
+      uniform float uFogStart, uFogEnd;
+      uniform vec4 uLightPos[6]; // xyz, radius
+      uniform vec4 uLightCol[6]; // rgb, intensity
+      out vec4 frag;
+      void main() {
+        vec3 n = normalize(vNorm);
+        vec3 base = vCol;
+        if (vTexId >= 0.0 && vTexId < 3.5) {
+          float id = floor(vTexId + 0.5);
+          vec2 fuv = fract(vUv);
+          vec2 atlasUv = vec2(fuv.x, (id + fuv.y) * 0.25);
+          base *= texture(uAtlas, atlasUv).rgb;
+        }
+        float hemi = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 light = mix(vec3(0.22, 0.24, 0.34), vec3(0.36, 0.40, 0.54), hemi) + vec3(vEm);
+        float ndotl = max(0.0, dot(n, uSunDir));
+        light += uSunCol * ndotl * 0.85;
+        vec3 viewDir = normalize(uCamPos - vPos);
+        if (vSpec > 0.0 && ndotl > 0.0) {
+          vec3 halfV = normalize(uSunDir + viewDir);
+          float spec = pow(max(0.0, dot(n, halfV)), 24.0) * vSpec;
+          light += uSunCol * spec;
+        }
+        for (int i = 0; i < 6; i++) {
+          float inten = uLightCol[i].w;
+          if (inten > 0.001) {
+            vec3 tl = uLightPos[i].xyz - vPos;
+            float d = length(tl);
+            float rad = uLightPos[i].w;
+            if (d < rad && d > 0.001) {
+              float fall = 1.0 - (d / rad);
+              float att = fall * fall * inten;
+              float pd = max(0.20, dot(n, tl / d));
+              light += uLightCol[i].rgb * att * pd;
+            }
+          }
+        }
+        vec3 col = max(base * light, vec3(0.0));
+        float dist = length(uCamPos - vPos);
+        float fogT = clamp((dist - uFogStart) / max(0.01, uFogEnd - uFogStart), 0.0, 1.0);
+        float emScale = clamp(1.0 - vEm * 0.65, 0.15, 1.0);
+        col = mix(col, uFogCol, fogT * fogT * emScale);
+        // ACES-inspired filmic tone mapping for crisp highlights
+        col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+        frag = vec4(clamp(col, 0.0, 1.0), 1.0);
+      }`);
+
+    // 3. 3D Line shader (gyro rings)
+    const lineProg = link(`#version 300 es
+      layout(location = 0) in vec3 aPos;
+      layout(location = 1) in vec3 aCol;
+      uniform mat4 uViewProj;
+      out vec3 vCol;
+      void main() {
+        vCol = aCol;
+        gl_Position = uViewProj * vec4(aPos, 1.0);
+      }`,
+      `#version 300 es
+      precision highp float;
+      in vec3 vCol;
+      out vec4 frag;
+      void main() { frag = vec4(vCol, 1.0); }`);
+
+    // 4. Instanced Additive Billboard Orb shader
+    const orbProg = link(`#version 300 es
+      layout(location = 0) in vec2 aCorner;
+      layout(location = 1) in vec4 aPosRad;
+      layout(location = 2) in vec3 aCore;
+      layout(location = 3) in vec3 aGlow;
+      uniform mat4 uViewProj;
+      uniform vec3 uCamRight, uCamUp;
+      out vec2 vUv;
+      out vec3 vCore, vGlow;
+      void main() {
+        vUv = aCorner;
+        vCore = aCore;
+        vGlow = aGlow;
+        vec3 wp = aPosRad.xyz + (uCamRight * aCorner.x + uCamUp * aCorner.y) * aPosRad.w;
+        gl_Position = uViewProj * vec4(wp, 1.0);
+      }`,
+      `#version 300 es
+      precision highp float;
+      in vec2 vUv;
+      in vec3 vCore, vGlow;
+      out vec4 frag;
+      void main() {
+        float d = length(vUv);
+        if (d > 1.0) discard;
+        float core = smoothstep(0.46, 0.10, d);
+        float glow = pow(1.0 - d, 1.9);
+        vec3 col = vGlow * glow + vCore * core;
+        frag = vec4(col, glow * 0.92);
+      }`);
+
+    // Upload Karsis's baked 16x16x4 texture atlas directly from WASM memory
+    const atlasTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    const atlasBytes = new Uint8Array(ex.memory.buffer, ex.getAtlasPtr(), 1024 * 4);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 16, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlasBytes);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    // VAOs & VBOs
+    const triVao = gl.createVertexArray();
+    const triVbo = gl.createBuffer();
+    gl.bindVertexArray(triVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, triVbo);
+    const TS = 14 * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, TS, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, TS, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, TS, 24);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, TS, 32);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, TS, 44);
+    gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5, 1, gl.FLOAT, false, TS, 48);
+    gl.enableVertexAttribArray(6); gl.vertexAttribPointer(6, 1, gl.FLOAT, false, TS, 52);
+
+    const lineVao = gl.createVertexArray();
+    const lineVbo = gl.createBuffer();
+    gl.bindVertexArray(lineVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+
+    const orbVao = gl.createVertexArray();
+    const orbCornerVbo = gl.createBuffer();
+    const orbInstVbo = gl.createBuffer();
+    gl.bindVertexArray(orbVao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, orbCornerVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, 1,1, -1,-1, 1,1, -1,1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, orbInstVbo);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 40, 0);  gl.vertexAttribDivisor(1, 1);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 40, 16); gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 40, 28); gl.vertexAttribDivisor(3, 1);
+
+    const skyVao = gl.createVertexArray();
+
+    // Helper: unpack packed 0xAABBGGRR uint32 to [r, g, b] floats
+    const u32rgb = (c) => [(c & 255) / 255, ((c >>> 8) & 255) / 255, ((c >>> 16) & 255) / 255];
+
+    // Build Left-Handed View-Projection matrix matching Karsis's camera convention
+    function buildViewProj(w, h) {
+      const px = ex.getCamPosX(), py = ex.getCamPosY(), pz = ex.getCamPosZ();
+      const rx = ex.getCamRightX(), ry = ex.getCamRightY(), rz = ex.getCamRightZ();
+      const ux = ex.getCamUpX(), uy = ex.getCamUpY(), uz = ex.getCamUpZ();
+      const fx = ex.getCamFwdX(), fy = ex.getCamFwdY(), fz = ex.getCamFwdZ();
+      const fov = ex.getCamFov();
+      const f = 1.0 / Math.tan(fov * 0.5);
+      const aspect = w / h;
+      const near = 0.35, far = 150.0;
+      const nf = far / (far - near);
+
+      // Column-major view matrix (right, up, +forward)
+      const v0 = rx, v4 = ry, v8  = rz, v12 = -(rx*px + ry*py + rz*pz);
+      const v1 = ux, v5 = uy, v9  = uz, v13 = -(ux*px + uy*py + uz*pz);
+      const v2 = fx, v6 = fy, v10 = fz, v14 = -(fx*px + fy*py + fz*pz);
+      // Perspective projection (LH to NDC [-1, 1])
+      const p0 = f / aspect, p5 = f, p10 = (far + near) / (far - near), p14 = (-2 * far * near) / (far - near);
+      return new Float32Array([
+        p0*v0,  p5*v1,  p10*v2,       v2,
+        p0*v4,  p5*v5,  p10*v6,       v6,
+        p0*v8,  p5*v9,  p10*v10,      v10,
+        p0*v12, p5*v13, p10*v14 + p14, v14,
+      ]);
+    }
+
+    // ---- Web Audio procedural SFX ----
+    let audioCtx = null, muted = false;
+    function ensureAudio() {
+      if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+    function tone(type, f0, f1, dur, vol, delay = 0) {
+      if (muted || !audioCtx || audioCtx.state !== "running") return;
+      const t = audioCtx.currentTime + delay, osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+      osc.type = type; osc.frequency.setValueAtTime(f0, t);
+      if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g); g.connect(audioCtx.destination); osc.start(t); osc.stop(t + dur + 0.02);
+    }
+    function playSoundMask(m) {
+      if (!m) return;
+      if (m & 1)    tone("sawtooth", 680, 190, 0.09, 0.07);
+      if (m & 2)    tone("sawtooth", 960, 240, 0.08, 0.09);
+      if (m & 4)    tone("triangle", 1100, 740, 0.05, 0.08);
+      if (m & 8)    { tone("sawtooth", 180, 42, 0.28, 0.14); tone("square", 110, 35, 0.24, 0.08); }
+      if (m & 16)   { tone("sine", 523, 523, 0.14, 0.10, 0); tone("sine", 659, 659, 0.16, 0.10, 0.06); tone("sine", 1046, 1046, 0.24, 0.10, 0.12); }
+      if (m & 32)   tone("triangle", 440, 880, 0.18, 0.10);
+      if (m & 64)   tone("triangle", 260, 90, 0.16, 0.10);
+      if (m & 128)  tone("sine", 160, 310, 0.11, 0.08);
+      if (m & 256)  tone("sawtooth", 145, 58, 0.19, 0.13);
+      if (m & 512)  { tone("triangle", 392, 392, 0.18, 0.10, 0); tone("triangle", 523, 523, 0.20, 0.10, 0.10); tone("triangle", 784, 784, 0.32, 0.11, 0.20); }
+      if (m & 1024) { tone("triangle", 523, 523, 0.25, 0.12, 0); tone("triangle", 659, 659, 0.25, 0.12, 0.12); tone("triangle", 784, 784, 0.25, 0.12, 0.24); tone("sine", 1046, 1046, 0.45, 0.12, 0.36); }
+      if (m & 2048) { tone("sawtooth", 220, 140, 0.28, 0.11, 0); tone("sawtooth", 140, 62, 0.45, 0.12, 0.22); }
+    }
+
+    // ---- Input ----
+    const keys = new Set();
+    let mouseDown = false, dragging = false, pendingDX = 0, pendingDY = 0;
+    const audioEl = document.getElementById("audio-pill");
+    window.addEventListener("keydown", (e) => {
+      ensureAudio();
+      const k = e.key.toLowerCase();
+      if (k === "m" && !e.repeat) { muted = !muted; audioEl.textContent = muted ? "SFX OFF" : "SFX ON"; }
+      if (["arrowleft", "arrowright", "arrowup", "arrowdown", " ", "space"].includes(k)) e.preventDefault();
+      keys.add(k);
+    });
+    window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+    window.addEventListener("blur", () => { keys.clear(); mouseDown = false; dragging = false; });
+    glCanvas.addEventListener("mousedown", (e) => {
+      ensureAudio();
+      if (e.button === 0) {
+        mouseDown = true; dragging = true;
+        if (document.pointerLockElement !== glCanvas && glCanvas.requestPointerLock) try { glCanvas.requestPointerLock(); } catch (_) {}
+      }
+    });
+    window.addEventListener("mouseup", () => { mouseDown = false; dragging = false; });
+    window.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement === glCanvas || dragging) { pendingDX += e.movementX * 0.0032; pendingDY -= e.movementY * 0.0032; }
+    });
+    function readInput() {
+      let m = 0;
+      if (keys.has("w")) m |= 1;  if (keys.has("s")) m |= 2;  if (keys.has("a")) m |= 4;  if (keys.has("d")) m |= 8;
+      if (keys.has(" ")) m |= 16; if (mouseDown || keys.has("f") || keys.has("e")) m |= 32;
+      if (keys.has("shift")) m |= 64; if (keys.has("v")) m |= 128; if (keys.has("r")) m |= 256;
+      if (keys.has("arrowleft")) m |= 512; if (keys.has("arrowright")) m |= 1024;
+      if (keys.has("arrowup")) m |= 2048; if (keys.has("arrowdown")) m |= 4096;
+      return m;
+    }
+
+    // ---- Crisp 2D HUD overlay ----
+    function drawHud(w, h) {
+      hctx.clearRect(0, 0, w, h);
+      const dmg = ex.getDamageFlash(), pkp = ex.getPickupFlash();
+      if (dmg > 0.01) {
+        hctx.strokeStyle = `rgba(255,45,70,${Math.min(0.55, dmg * 0.55)})`;
+        hctx.lineWidth = 34;
+        hctx.strokeRect(0, 0, w, h);
+      }
+      if (pkp > 0.01) {
+        hctx.fillStyle = `rgba(80,255,195,${Math.min(0.18, pkp * 0.16)})`;
+        hctx.fillRect(0, 0, w, h);
+      }
+      if (ex.getState() !== 1) return;
+      const cx = w * 0.5, cy = h * 0.5;
+      hctx.strokeStyle = ex.getHitMarker() > 0 ? "#fbbf24" : "#7dd3fc";
+      hctx.lineWidth = 2;
+      hctx.beginPath();
+      hctx.moveTo(cx - 14, cy); hctx.lineTo(cx - 5, cy);
+      hctx.moveTo(cx + 5, cy);  hctx.lineTo(cx + 14, cy);
+      hctx.moveTo(cx, cy - 14); hctx.lineTo(cx, cy - 5);
+      hctx.moveTo(cx, cy + 5);  hctx.lineTo(cx, cy + 14);
+      hctx.stroke();
+
+      // HP & Dash bars
+      const bx = 24, by = h - 54, bw = 200;
+      hctx.fillStyle = "rgba(10,16,30,0.68)"; hctx.fillRect(bx - 6, by - 6, bw + 12, 42);
+      const hpPct = Math.max(0, Math.min(1, ex.getHp() / Math.max(1, ex.getMaxHp())));
+      hctx.fillStyle = hpPct < 0.35 ? "#f87171" : hpPct < 0.65 ? "#fbbf24" : "#4ade80";
+      hctx.fillRect(bx, by, bw * hpPct, 14);
+      hctx.strokeStyle = "#94a3b8"; hctx.lineWidth = 1.5; hctx.strokeRect(bx, by, bw, 14);
+      const dashPct = Math.max(0, Math.min(1, ex.getDashCharge() / 100));
+      hctx.fillStyle = "#38bdf8"; hctx.fillRect(bx, by + 20, bw * dashPct, 9);
+      hctx.strokeRect(bx, by + 20, bw, 9);
+
+      // Radar Minimap
+      const ms = 136, mx = w - ms - 24, my = h - ms - 24;
+      hctx.fillStyle = "rgba(10,16,32,0.72)"; hctx.fillRect(mx, my, ms, ms);
+      hctx.strokeStyle = "#38bdf8"; hctx.lineWidth = 1.5; hctx.strokeRect(mx, my, ms, ms);
+      const sc = (ms - 14) / 48, mcx = mx + ms * 0.5, mcy = my + ms * 0.5;
+      hctx.fillStyle = "#67e8f9"; hctx.fillRect(mcx - 3, mcy - 3, 6, 6);
+      const rc = ex.getRadarCount();
+      const rd = new Float32Array(ex.memory.buffer, ex.getRadarPtr(), rc * 4);
+      for (let i = 0; i < rc; i++) {
+        const rx = mcx + rd[i*4] * sc, rz = mcy - rd[i*4+1] * sc, k = rd[i*4+2];
+        hctx.fillStyle = k === 0 ? "#fde047" : k === 5 ? "#5eead4" : k === 4 ? "#fb923c" : "#fb7185";
+        const sz = k >= 4 ? 8 : 5;
+        hctx.fillRect(rx - sz/2, rz - sz/2, sz, sz);
+      }
+      const ppx = mcx + ex.getPlayerX() * sc, ppz = mcy - ex.getPlayerZ() * sc, pyaw = ex.getPlayerYaw();
+      hctx.strokeStyle = "#86efac"; hctx.lineWidth = 2;
+      hctx.beginPath(); hctx.moveTo(ppx, ppz); hctx.lineTo(ppx + Math.sin(pyaw) * 12, ppz - Math.cos(pyaw) * 12); hctx.stroke();
+      hctx.fillStyle = "#fff"; hctx.fillRect(ppx - 2.5, ppz - 2.5, 5, 5);
+    }
+
+    // ---- Main loop ----
+    const scoreEl = document.getElementById("score"), waveEl = document.getElementById("wave");
+    const levelEl = document.getElementById("level-name"), hpEl = document.getElementById("hp");
+    const relicsEl = document.getElementById("relics"), enemiesEl = document.getElementById("enemies");
+    const comboEl = document.getElementById("combo"), ocPill = document.getElementById("oc-pill");
+    const camEl = document.getElementById("cam"), trisEl = document.getElementById("tris");
+    const fpsEl = document.getElementById("fps"), overlay = document.getElementById("overlay");
+    const ovTitle = document.getElementById("overlay-title"), ovSub = document.getElementById("overlay-sub");
+    const bannerEl = document.getElementById("banner");
+    let prevWave = 0, bannerTimer = 0;
+
+    let last = performance.now(), fpsAccum = 0, fpsFrames = 0;
+    function loop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) * 0.001));
+      last = now;
+      const dx = pendingDX, dy = pendingDY; pendingDX = 0; pendingDY = 0;
+
+      ex.tickGpu(readInput(), dx, dy, dt);
+      playSoundMask(ex.getSoundEvents());
+
+      const w = glCanvas.width, h = glCanvas.height;
+      const vp = buildViewProj(w, h);
+      const focal = (h * 0.5) / Math.tan(ex.getCamFov() * 0.5);
+
+      gl.viewport(0, 0, w, h);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      // 1. Sky dome
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(skyProg);
+      gl.uniform3fv(gl.getUniformLocation(skyProg, "uTop"), u32rgb(ex.getSkyTop()));
+      gl.uniform3fv(gl.getUniformLocation(skyProg, "uMid"), u32rgb(ex.getSkyMid()));
+      gl.uniform3fv(gl.getUniformLocation(skyProg, "uHor"), u32rgb(ex.getSkyHor()));
+      gl.uniform3fv(gl.getUniformLocation(skyProg, "uAbyss"), u32rgb(ex.getAbyss()));
+      gl.uniform3f(gl.getUniformLocation(skyProg, "uSunDir"), ex.getSunDirX(), ex.getSunDirY(), ex.getSunDirZ());
+      gl.uniform3f(gl.getUniformLocation(skyProg, "uCamFwd"), ex.getCamFwdX(), ex.getCamFwdY(), ex.getCamFwdZ());
+      gl.uniform3f(gl.getUniformLocation(skyProg, "uCamRight"), ex.getCamRightX(), ex.getCamRightY(), ex.getCamRightZ());
+      gl.uniform3f(gl.getUniformLocation(skyProg, "uCamUp"), ex.getCamUpX(), ex.getCamUpY(), ex.getCamUpZ());
+      gl.uniform1f(gl.getUniformLocation(skyProg, "uPitch"), ex.getCamPitch());
+      gl.uniform1f(gl.getUniformLocation(skyProg, "uFocal"), focal);
+      gl.uniform1f(gl.getUniformLocation(skyProg, "uH"), h);
+      gl.bindVertexArray(skyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+      // 2. Textured per-pixel-lit 3D triangles
+      const triVerts = ex.getTriVerts();
+      gl.enable(gl.DEPTH_TEST);
+      gl.useProgram(triProg);
+      gl.uniformMatrix4fv(gl.getUniformLocation(triProg, "uViewProj"), false, vp);
+      gl.uniform3f(gl.getUniformLocation(triProg, "uCamPos"), ex.getCamPosX(), ex.getCamPosY(), ex.getCamPosZ());
+      gl.uniform3f(gl.getUniformLocation(triProg, "uSunDir"), ex.getSunDirX(), ex.getSunDirY(), ex.getSunDirZ());
+      gl.uniform3f(gl.getUniformLocation(triProg, "uSunCol"), ex.getSunR(), ex.getSunG(), ex.getSunB());
+      gl.uniform3fv(gl.getUniformLocation(triProg, "uFogCol"), u32rgb(ex.getSkyHor()));
+      gl.uniform1f(gl.getUniformLocation(triProg, "uFogStart"), ex.getFogStart());
+      gl.uniform1f(gl.getUniformLocation(triProg, "uFogEnd"), ex.getFogEnd());
+      const lData = new Float32Array(ex.memory.buffer, ex.getLightBufPtr(), 48);
+      for (let i = 0; i < 6; i++) {
+        gl.uniform4f(gl.getUniformLocation(triProg, `uLightPos[${i}]`), lData[i*8], lData[i*8+1], lData[i*8+2], lData[i*8+3]);
+        gl.uniform4f(gl.getUniformLocation(triProg, `uLightCol[${i}]`), lData[i*8+4], lData[i*8+5], lData[i*8+6], lData[i*8+7]);
+      }
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+      gl.uniform1i(gl.getUniformLocation(triProg, "uAtlas"), 0);
+      const triView = new Float32Array(ex.memory.buffer, ex.getTriBufPtr(), triVerts * 14);
+      gl.bindVertexArray(triVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, triVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, triView, gl.STREAM_DRAW);
+      gl.drawArrays(gl.TRIANGLES, 0, triVerts);
+
+      // 3. Glowing gyro rings
+      const lineVerts = ex.getLineVerts();
+      if (lineVerts > 0) {
+        gl.useProgram(lineProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(lineProg, "uViewProj"), false, vp);
+        const lineView = new Float32Array(ex.memory.buffer, ex.getLineBufPtr(), lineVerts * 6);
+        gl.bindVertexArray(lineVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, lineVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, lineView, gl.STREAM_DRAW);
+        gl.drawArrays(gl.LINES, 0, lineVerts);
+      }
+
+      // 4. Additive billboard orbs
+      const orbCount = ex.getOrbCount();
+      if (orbCount > 0) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+        gl.depthMask(false);
+        gl.useProgram(orbProg);
+        gl.uniformMatrix4fv(gl.getUniformLocation(orbProg, "uViewProj"), false, vp);
+        gl.uniform3f(gl.getUniformLocation(orbProg, "uCamRight"), ex.getCamRightX(), ex.getCamRightY(), ex.getCamRightZ());
+        gl.uniform3f(gl.getUniformLocation(orbProg, "uCamUp"), ex.getCamUpX(), ex.getCamUpY(), ex.getCamUpZ());
+        const orbView = new Float32Array(ex.memory.buffer, ex.getOrbBufPtr(), orbCount * 10);
+        gl.bindVertexArray(orbVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, orbInstVbo);
+        gl.bufferData(gl.ARRAY_BUFFER, orbView, gl.STREAM_DRAW);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, orbCount);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+      }
+
+      drawHud(w, h);
+
+      fpsAccum += dt; fpsFrames += 1;
+      if (fpsAccum >= 0.4) { fpsEl.textContent = String(Math.round(fpsFrames / fpsAccum)); fpsAccum = 0; fpsFrames = 0; }
+      const wv = ex.getWave();
+      if (wv !== prevWave) {
+        prevWave = wv;
+        bannerEl.textContent = `LEVEL ${wv} · ${LEVEL_NAMES[wv] || "CITADEL"}`;
+        bannerEl.classList.add("show");
+        bannerTimer = 2.6;
+      }
+      if (bannerTimer > 0) {
+        bannerTimer -= dt;
+        if (bannerTimer <= 0) bannerEl.classList.remove("show");
+      }
+      scoreEl.textContent = String(ex.getScore()); waveEl.textContent = String(wv);
+      levelEl.textContent = LEVEL_NAMES[wv] || "CITADEL";
+      hpEl.textContent = String(ex.getHp()); relicsEl.textContent = String(ex.getRelicsLeft());
+      enemiesEl.textContent = String(ex.getEnemiesLeft()); comboEl.textContent = String(ex.getCombo());
+      camEl.textContent = ex.getCamMode() === 0 ? "1P" : "3P";
+      trisEl.textContent = String(Math.round(triVerts / 3));
+      ocPill.style.display = ex.getOvercharge() > 0 ? "inline-block" : "none";
+
+      const st = ex.getState();
+      if (st === 2) {
+        ovTitle.textContent = "CITADEL SECURED!"; ovTitle.style.color = "#4ade80";
+        ovSub.innerHTML = `Final Score: <strong>${ex.getScore()}</strong> &nbsp;·&nbsp; Press <kbd>R</kbd> to play again`;
+        overlay.classList.add("show");
+      } else if (st === 3) {
+        ovTitle.textContent = "SIGNAL LOST"; ovTitle.style.color = "#f87171";
+        ovSub.innerHTML = `Reached Wave ${ex.getWave()} &nbsp;·&nbsp; Score: <strong>${ex.getScore()}</strong> &nbsp;·&nbsp; Press <kbd>R</kbd> to restart`;
+        overlay.classList.add("show");
+      } else {
+        overlay.classList.remove("show");
+      }
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

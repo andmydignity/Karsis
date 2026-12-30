@@ -162,3 +162,42 @@ fn main() {
 	assertContainsAll(t, mainTS, "rt.karsisMathClampToI32(")
 	assertContainsAll(t, rtTS, "export function karsisMathClampToI32(")
 }
+
+func TestTSTypedCloneForValueStructs(t *testing.T) {
+	src := `package main
+
+struct Vec3 {
+    pub f32 x
+    pub f32 y
+    pub f32 z
+}
+
+struct Vertex {
+    pub Vec3 pos
+    pub f32 u
+}
+
+fn copyVert(immut Vertex* v) Vertex {
+    Vertex tmp = v
+    return tmp
+}
+
+fn main() {
+    Vec3 p = Vec3{1.0f, 2.0f, 3.0f}
+    Vertex a = Vertex{p, 0.5f}
+    Vertex b = copyVert(&a)
+    _ = b
+}
+`
+	mainTS, _, _ := testkit.EmitTS(t, src)
+	if strings.Contains(mainTS, "rt.karsisCloneValue(") {
+		t.Fatalf("expected typed karsisClone() instead of generic karsisCloneValue, got:\n%s", mainTS)
+	}
+	assertContainsAll(t, mainTS,
+		"karsisClone(): Vec3 {",
+		"return new Vec3(this.x, this.y, this.z);",
+		"karsisClone(): Vertex {",
+		"return new Vertex(this.pos.karsisClone(), this.u);",
+		"(p).karsisClone()",
+	)
+}

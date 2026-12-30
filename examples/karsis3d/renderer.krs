@@ -180,8 +180,8 @@ fn sampleTex(immut RenderCtx* ctx, i32 texId, f64 u, f64 v) u32 {
     }
     f64 fu = u - math.floor(u)
     f64 fv = v - math.floor(v)
-    i32 tx = toI32Clamped(fu * 16.0, 0, 15)
-    i32 ty = toI32Clamped(fv * 16.0, 0, 15)
+    i32 tx = math.clampToI32(fu * 16.0, 0, 15)
+    i32 ty = math.clampToI32(fv * 16.0, 0, 15)
     i32 idx = texId * 256 + ty * 16 + tx
     if idx >= 0 && idx < TEX_PIXELS {
         return ctx.atlas[idx]
@@ -602,10 +602,10 @@ fn rasterizeScreenTriGouraud(
                                     cb = cb * invF + fogB * ft
                                 }
 
-                                u32 outR = clampU32(cr, 0, 255)
-                                u32 outG = clampU32(cg, 0, 255)
-                                u32 outB = clampU32(cb, 0, 255)
-                                if idx < colorBuf.len && outR <= 255 && outG <= 255 && outB <= 255 {
+                                u32 outR = u32(math.clampToI32(cr, 0, 255))
+                                u32 outG = u32(math.clampToI32(cg, 0, 255))
+                                u32 outB = u32(math.clampToI32(cb, 0, 255))
+                                if idx < colorBuf.len {
                                     colorBuf[idx] = rgba(outR, outG, outB, 255)
                                 }
                             }
@@ -640,9 +640,7 @@ fn clipAndRasterTriAttr(
         return
     }
 
-    i32 cw = ctx.w
-    i32 ch = ctx.h
-    if cw <= 0 || cw > 2048 || ch <= 0 || ch > 2048 {
+    if ctx.w <= 0 || ctx.w > 2048 || ctx.h <= 0 || ctx.h > 2048 {
         return
     }
 
@@ -650,9 +648,8 @@ fn clipAndRasterTriAttr(
         ScreenVert sa = projectVertAttr(ctx, a)
         ScreenVert sb = projectVertAttr(ctx, b)
         ScreenVert sc = projectVertAttr(ctx, c)
-        rasterizeScreenTriGouraud(ctx, colorBuf, depthBuf, cw, ch, sa, sb, sc, tintColor, texId)
-        i32 td = ctx.trisDrawn
-        if td >= 0 && td < 1000000 { ctx.trisDrawn = td + 1 }
+        rasterizeScreenTriGouraud(ctx, colorBuf, depthBuf, ctx.w, ctx.h, sa, sb, sc, tintColor, texId)
+        if ctx.trisDrawn >= 0 && ctx.trisDrawn < 1000000 { ctx.trisDrawn = ctx.trisDrawn + 1 }
         return
     }
 
@@ -675,14 +672,13 @@ fn clipAndRasterTriAttr(
         VertAttr i1 = lerpVertAttr(p0, p1, t1)
         VertAttr i2 = lerpVertAttr(p0, p2, t2)
         rasterizeScreenTriGouraud(
-            ctx, colorBuf, depthBuf, cw, ch,
+            ctx, colorBuf, depthBuf, ctx.w, ctx.h,
             projectVertAttr(ctx, p0),
             projectVertAttr(ctx, i1),
             projectVertAttr(ctx, i2),
             tintColor, texId,
         )
-        i32 td = ctx.trisDrawn
-        if td >= 0 && td < 1000000 { ctx.trisDrawn = td + 1 }
+        if ctx.trisDrawn >= 0 && ctx.trisDrawn < 1000000 { ctx.trisDrawn = ctx.trisDrawn + 1 }
         return
     }
 
@@ -707,10 +703,9 @@ fn clipAndRasterTriAttr(
     ScreenVert si1 = projectVertAttr(ctx, i1)
     ScreenVert sq0 = projectVertAttr(ctx, q0)
     ScreenVert sq1 = projectVertAttr(ctx, q1)
-    rasterizeScreenTriGouraud(ctx, colorBuf, depthBuf, cw, ch, si0, si1, sq1, tintColor, texId)
-    rasterizeScreenTriGouraud(ctx, colorBuf, depthBuf, cw, ch, si0, sq1, sq0, tintColor, texId)
-    i32 td = ctx.trisDrawn
-    if td >= 0 && td < 1000000 { ctx.trisDrawn = td + 2 }
+    rasterizeScreenTriGouraud(ctx, colorBuf, depthBuf, ctx.w, ctx.h, si0, si1, sq1, tintColor, texId)
+    rasterizeScreenTriGouraud(ctx, colorBuf, depthBuf, ctx.w, ctx.h, si0, sq1, sq0, tintColor, texId)
+    if ctx.trisDrawn >= 0 && ctx.trisDrawn < 1000000 { ctx.trisDrawn = ctx.trisDrawn + 2 }
 }
 
 fn drawTriGouraud(
@@ -790,9 +785,7 @@ fn drawLine3D(
     Vec3 b,
     u32 color,
 ) {
-    i32 cw = ctx.w
-    i32 ch = ctx.h
-    if cw <= 0 || cw > 2048 || ch <= 0 || ch > 2048 {
+    if ctx.w <= 0 || ctx.w > 2048 || ctx.h <= 0 || ctx.h > 2048 {
         return
     }
     Vec3 va = mat4TransformPoint(&ctx.cam.viewMat, a)
@@ -825,16 +818,16 @@ fn drawLine3D(
     f64 sby = ctx.cy - vb.y * invZB * ctx.focal
 
     f64 maxD = maxF64(absF64(sbx - sax), absF64(sby - say))
-    i32 steps = toI32Clamped(maxD, 1, 256)
+    i32 steps = math.clampToI32(maxD, 1, 256)
     for i := 0; i <= steps; i++ {
         f64 t = f64(i) / f64(steps)
-        i32 px = toI32Clamped(lerpF64(sax, sbx, t), -1024, 4096)
-        i32 py = toI32Clamped(lerpF64(say, sby, t), -1024, 4096)
-        if px >= 0 && px < cw && py >= 0 && py < ch {
+        i32 px = math.clampToI32(lerpF64(sax, sbx, t), -1024, 4096)
+        i32 py = math.clampToI32(lerpF64(say, sby, t), -1024, 4096)
+        if px >= 0 && px < ctx.w && py >= 0 && py < ctx.h {
             f64 invZ = lerpF64(invZA, invZB, t)
             if invZ > 0.0001 {
                 f64 z = 1.0 / invZ
-                usize idx = usize(py) * usize(cw) + usize(px)
+                usize idx = usize(py) * usize(ctx.w) + usize(px)
                 if idx < depthBuf.len && z < depthBuf[idx] && idx < colorBuf.len {
                     colorBuf[idx] = color
                 }
@@ -852,9 +845,7 @@ fn drawOrb3D(
     u32 coreCol,
     u32 glowCol,
 ) {
-    i32 cw = ctx.w
-    i32 ch = ctx.h
-    if cw <= 0 || cw > 2048 || ch <= 0 || ch > 2048 {
+    if ctx.w <= 0 || ctx.w > 2048 || ctx.h <= 0 || ctx.h > 2048 {
         return
     }
     Vec3 vp = mat4TransformPoint(&ctx.cam.viewMat, worldPos)
@@ -864,20 +855,20 @@ fn drawOrb3D(
     f64 invZ = 1.0 / vp.z
     f64 sx = ctx.cx + vp.x * invZ * ctx.focal
     f64 sy = ctx.cy - vp.y * invZ * ctx.focal
-    i32 r = toI32Clamped(worldRadius * invZ * ctx.focal, 1, 28)
-    i32 cx = toI32Clamped(sx, -1024, 4096)
-    i32 cy = toI32Clamped(sy, -1024, 4096)
-    if cx + r < 0 || cx - r >= cw || cy + r < 0 || cy - r >= ch {
+    i32 r = math.clampToI32(worldRadius * invZ * ctx.focal, 1, 28)
+    i32 cx = math.clampToI32(sx, -1024, 4096)
+    i32 cy = math.clampToI32(sy, -1024, 4096)
+    if cx + r < 0 || cx - r >= ctx.w || cy + r < 0 || cy - r >= ctx.h {
         return
     }
     f64 rSq = f64(r * r)
     for dy := -r; dy <= r; dy++ {
         i32 py = cy + dy
-        if py >= 0 && py < ch {
-            usize rowBase = usize(py) * usize(cw)
+        if py >= 0 && py < ctx.h {
+            usize rowBase = usize(py) * usize(ctx.w)
             for dx := -r; dx <= r; dx++ {
                 i32 px = cx + dx
-                if px >= 0 && px < cw {
+                if px >= 0 && px < ctx.w {
                     f64 dSq = f64(dx * dx + dy * dy)
                     if dSq <= rSq {
                         usize idx = rowBase + usize(px)
