@@ -2,6 +2,7 @@ import std/io
 import std/net
 import std/time
 import std/conv
+import std/os
 import pgwire
 import repo
 
@@ -300,13 +301,13 @@ fn menuSimple(net.TcpConn* conn, i32 kind, view[u8] txBuf, view[u8] rxBuf, view[
     }
 }
 
-fn main() i32 {
+fn main() {
     net.IpAddr ip = net.ipv4(127, 0, 0, 1)
     net.SocketAddr addr = net.SocketAddr{ip, 5432}
     connOpt, cErr := net.tcpConnect(addr, time.from[time.MS](5000))
     if cErr != io.Err.OK || connOpt == nil {
         _ = io.println("Baglanti hatasi: 127.0.0.1:5432 (PostgreSQL calisiyor mu?)")
-        return 1
+        os.exit(1)
     }
     net.TcpConn conn = net.TcpConn(connOpt)
 
@@ -321,7 +322,7 @@ fn main() i32 {
     dn, dok := promptStr("Veritabani: ", dbBuf[0:64])
     if !uok || !dok || un > 64 || dn > 64 {
         _ = conn.close()
-        return 1
+        os.exit(1)
     }
 
     immut view[u8] uv = view[u8](userBuf[0:un])
@@ -342,7 +343,7 @@ fn main() i32 {
         if rErr != io.Err.OK || rn == 0 || rn > 4096 {
             _ = io.println("Kimlik dogrulama/baslangic yaniti alinamadi.")
             _ = conn.close()
-            return 1
+            os.exit(1)
         }
         usize off = 0
         for mstep := range 0..31 {
@@ -364,14 +365,14 @@ fn main() i32 {
             if mt == pgwire.MSG_ERR {
                 pgwire.printErrorMessage(rxBuf[bstart:bend])
                 _ = conn.close()
-                return 1
+                os.exit(1)
             } else if mt == pgwire.MSG_AUTH && blen >= 4 && bstart <= 4092 {
                 u32 authCode = pgwire.readU32BE(rxBuf[0:4096], bstart)
                 if authCode == 3 {
                     pn, pok := promptStr("Sifre: ", pwBuf[0:64])
                     if !pok || pn > 64 {
                         _ = conn.close()
-                        return 1
+                        os.exit(1)
                     }
                     immut view[u8] pv = view[u8](pwBuf[0:pn])
                     usize pwLen = pgwire.encodePassword(txBuf[0:1024], pv)
@@ -385,7 +386,7 @@ fn main() i32 {
                     _ = io.print(acBuf[0:acn])
                     _ = io.println("). Bu istemci trust (0) ve cleartext (3) destekliyor.")
                     _ = conn.close()
-                    return 1
+                    os.exit(1)
                 }
             } else if mt == pgwire.MSG_READY {
                 ready = true
@@ -397,7 +398,7 @@ fn main() i32 {
     if !ready {
         _ = io.println("Sunucu ReadyForQuery gondermedi.")
         _ = conn.close()
-        return 1
+        os.exit(1)
     }
 
     loop {
@@ -428,5 +429,4 @@ fn main() i32 {
         _, _ = conn.write(txBuf[0:termLen])
     }
     _ = conn.close()
-    return 0
 }

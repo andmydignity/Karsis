@@ -34,7 +34,7 @@ fn bad(bool flag) {
         _ = y
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR6Err(t, "or_rhs_mut_borrow_widens", `package main
 fn clobber(i32* p) bool {
@@ -48,7 +48,7 @@ fn bad(bool flag) {
     i32 y = 10 / x
     _ = y
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR6OK(t, "and_rhs_no_borrow_keeps_precision", `package main
 fn ok(bool flag) {
@@ -58,7 +58,7 @@ fn ok(bool flag) {
         _ = y
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 2: (*p)++ and (*p)-- must be rejected on immut T*.
@@ -89,22 +89,22 @@ func TestSoundnessR6IncDecImmutPtr(t *testing.T) {
 fn bad(immut i32* p) {
     p++
 }
-fn main() i32 { return 0 }`, Options{}, "cannot modify")
+fn main() { return}`, Options{}, "cannot modify")
 
 	expectR6Err(t, "dec_immut_ptr", `package main
 fn bad(immut i32* p) {
     p--
 }
-fn main() i32 { return 0 }`, Options{}, "cannot modify")
+fn main() { return}`, Options{}, "cannot modify")
 
 	expectR6OK(t, "inc_mut_ptr", `package main
 fn ok(i32* p) {
     p++
 }
-fn main() i32 {
+fn main() {
     i32 x = 1
     ok(&x)
-    return 0
+    return
 }`, Options{})
 }
 
@@ -117,7 +117,7 @@ fn bad(i32 n) {
         i *= 0
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "non-additive operator")
+fn main() { return}`, Options{VRACheck: true}, "non-additive operator")
 
 	expectR6Err(t, "div_eq_two", `package main
 fn bad(i32 n) {
@@ -125,7 +125,7 @@ fn bad(i32 n) {
         i /= 2
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "non-additive operator")
+fn main() { return}`, Options{VRACheck: true}, "non-additive operator")
 
 	expectR6Err(t, "mod_eq_ten", `package main
 fn bad(i32 n) {
@@ -133,7 +133,7 @@ fn bad(i32 n) {
         i %= 10
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "non-additive operator")
+fn main() { return}`, Options{VRACheck: true}, "non-additive operator")
 }
 
 // Bug 4: checkForTermination must strip leading '!' and negate the relational
@@ -144,7 +144,7 @@ fn bad() {
     for i32 i = 0; !(i >= 10); i-- {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR6Err(t, "negated_ge_with_body_reset", `package main
 fn bad() {
@@ -152,21 +152,21 @@ fn bad() {
         i = 0
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "loop body resets loop variable")
+fn main() { return}`, Options{VRACheck: true}, "loop body resets loop variable")
 
 	expectR6Err(t, "negated_conj_is_disj", `package main
 fn bad(i32 n) {
     for i32 i = 0; !(i >= 10 && i >= n); i++ {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "disjunction")
+fn main() { return}`, Options{VRACheck: true}, "disjunction")
 
 	expectR6OK(t, "negated_ge_with_inc", `package main
 fn ok() {
     for i32 i = 0; !(i >= 10); i++ {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 5: switch arms in bodyHasValidProgressWithMid must all be evaluated
@@ -185,7 +185,7 @@ fn bad(i32 k, i32 n) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR6Err(t, "bad_update_in_case_without_default", `package main
 fn bad(i32 k, i32 n) {
@@ -200,7 +200,7 @@ fn bad(i32 k, i32 n) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR6OK(t, "all_switch_arms_progress", `package main
 fn ok(i32 k) {
@@ -215,7 +215,7 @@ fn ok(i32 k) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 6: resolveIfaceType must preserve IsImmut on PointerType.
@@ -240,11 +240,11 @@ struct BadImpl {
 fn use(iface.Reader r, immut i32* p) {
     r.read(p)
 }
-fn main() i32 {
+fn main() {
     BadImpl b = BadImpl{}
     i32 x = 1
     use(b, &x)
-    return 0
+    return
 }`, opts, "interface Reader.read expects immut i32*")
 
 	// Matching immut pointer method MUST satisfy interface expecting immut i32*.
@@ -258,10 +258,10 @@ struct GoodImpl {
 fn use(iface.Reader r, immut i32* p) {
     r.read(p)
 }
-fn main() i32 {
+fn main() {
     GoodImpl g = GoodImpl{}
     i32 x = 1
     use(g, &x)
-    return 0
+    return
 }`, opts)
 }

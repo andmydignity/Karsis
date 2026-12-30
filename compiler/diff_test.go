@@ -162,7 +162,7 @@ fn emitSigned(i32 x) {
     _ = io.print(",")
 }
 
-fn main() i32 {
+fn main() {
     i32 a = -7
     i32 b = 3
     emitSigned(a / b)
@@ -173,7 +173,7 @@ fn main() i32 {
     emitSigned(math.clamp(12, -5, 5))
     emitSigned(math.min(4, 9))
     emitSigned(math.max(-2, 6))
-    return 0
+    return
 }
 `,
 		},
@@ -186,7 +186,7 @@ fn emitBit(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-fn main() i32 {
+fn main() {
     bitset[16] b16 = bitset[16](0x1234)
     b16 = b16 << u32(4)
     b16 = b16 >> u32(2)
@@ -210,7 +210,7 @@ fn main() i32 {
     emitBit(x[0])
     emitBit(x[31])
     emitBit(x[63])
-    return 0
+    return
 }
 `,
 		},
@@ -227,7 +227,7 @@ fn mark(i32 x) {
     }
 }
 
-fn main() i32 {
+fn main() {
     i32 acc = 0
 outer:
     for i := 0; i < 3; i++ {
@@ -246,7 +246,7 @@ outer:
         }
     }
     if acc == 2 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -279,12 +279,12 @@ fn run(i32 x) (i32, Err) {
     return {v, Err.OK}
 }
 
-fn main() i32 {
+fn main() {
     v1, e1 := run(5)
     if e1 == Err.OK && v1 == 11 { _ = io.print("1") } else { _ = io.print("0") }
     _, e2 := run(-1)
     if e2 == Err.FAIL { _ = io.print("F") } else { _ = io.print("X") }
-    return 0
+    return
 }
 `,
 		},
@@ -316,11 +316,11 @@ fn sumSlice(immut view[i32] xs) i32 {
     return a.get()
 }
 
-fn main() i32 {
+fn main() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     i32 s = sumSlice(arr[0:4])
     if s == 10 { _ = io.print("S10") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -330,13 +330,13 @@ fn main() i32 {
 import "std/atomic"
 import "std/io"
 
-fn main() i32 {
+fn main() {
     atomic.Bool flag = atomic.Bool(false)
     flag.store(true)
     bool prev = flag.swap(false)
     bool cur = flag.load()
     if prev && !cur { _ = io.print("ATOK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -375,7 +375,7 @@ fn emitBool(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-fn main() i32 {
+fn main() {
     // Narrowing / truncation via ct.trunc (unsigned) + sign/zero extension
     secret u32 umax = secret(u32(0xFFFFFFFF))
     emitU64(u64(declassify(ct.trunc[u8, u32](umax))))
@@ -434,7 +434,7 @@ fn main() i32 {
     v8, o8 := math.checkedMul(i64(1000000000), i64(1000000000))
     emitBool(o8)
     emitI64(v8)
-    return 0
+    return
 }
 `,
 		},
@@ -459,7 +459,7 @@ fn emitU64Hex(u64 v) {
     _ = io.print(",")
 }
 
-fn main() i32 {
+fn main() {
     // bitset[8]
     bitset[8] b8 = bitset[8](0xA5)
     bitset[8] nb8 = ~b8
@@ -513,7 +513,7 @@ fn main() i32 {
     bitset[40] b40 = bitset[40](0x123456789A)
     bitset[40] nb40 = ~b40
     emitU64Hex(u64(nb40))
-    return 0
+    return
 }
 `,
 		},
@@ -574,7 +574,7 @@ fn deferOrder(i32 mode) Err {
     return Err.OK
 }
 
-fn main() i32 {
+fn main() {
     switchTest(0)
     switchTest(1)
     switchTest(3)
@@ -628,7 +628,7 @@ outer:
     _ = deferOrder(0)
     _ = io.print("|")
     _ = deferOrder(1)
-    return 0
+    return
 }
 `,
 		},
@@ -683,7 +683,7 @@ fn mutateLocal([3]i32 a) {
     if a[0] == 99 { _ = io.print("M") }
 }
 
-fn main() i32 {
+fn main() {
     emitCode(Code.ZERO)
     emitCode(Code.TEN)
     emitCode(Code.NEG)
@@ -745,7 +745,7 @@ fn main() i32 {
     binary.toBytes[binary.Endian.BE, u64](b[0:8], u64(0xFEDCBA9876543210))
     emitHex(binary.fromBytes[u64, binary.Endian.BE](b[0:8]))
     emitHex(binary.fromBytes[u64, binary.Endian.LE](b[0:8]))
-    return 0
+    return
 }
 `,
 		},
@@ -793,7 +793,7 @@ fn emitInt(i32 v) {
     _ = io.print(",")
 }
 
-fn main() i32 {
+fn main() {
     emitInt(step1(10))
     a, b, _ := triple(5)
     emitInt(a)
@@ -803,7 +803,7 @@ fn main() i32 {
     c.bump(7)
     c.bump(-2)
     emitInt(c.val())
-    return 0
+    return
 }
 `,
 		},
@@ -825,7 +825,7 @@ fn emitBool(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-fn main() i32 {
+fn main() {
     secret u32 a = secret(u32(0x12345678))
     secret u32 b = secret(u32(0xF0F00F0F))
     emitHex(u64(declassify(ct.xor(a, b))))
@@ -858,7 +858,7 @@ fn main() i32 {
     ct.toBytes[ct.Endian.BE, u64](buf64[0:8], s64)
     emitHex(declassify(ct.fromBytes[u64, ct.Endian.BE](buf64[0:8])))
     emitHex(declassify(ct.fromBytes[u64, ct.Endian.LE](buf64[0:8])))
-    return 0
+    return
 }
 `,
 		},
@@ -906,7 +906,7 @@ fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-fn main() i32 {
+fn main() {
     // Integer parse: valid, bounds, errors
     vi1, ei1 := conv.parse[i8]("-128")
     emitErr(ei1)
@@ -988,7 +988,7 @@ fn main() i32 {
     sb.fmtFloat(1.5, u8(1))
     emitErr(sb.err())
     _ = io.print(sb.raw()[0:sb.len()])
-    return 0
+    return
 }
 `,
 		},
@@ -1024,7 +1024,7 @@ fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-fn main() i32 {
+fn main() {
     // non-aliasing slice.copy
     [6]u8 a = [6]u8{1, 2, 3, 4, 5, 6}
     [4]u8 dstA = [4]u8{}
@@ -1064,7 +1064,7 @@ fn main() i32 {
     u8 y = u8(99)
     slice.swap(&x, &y)
     if x == u8(99) && y == u8(11) { _ = io.print("SW") } else { _ = io.print("XS") }
-    return 0
+    return
 }
 `,
 		},
@@ -1086,7 +1086,7 @@ fn emitBool(bool b) {
     if b { _ = io.print("1,") } else { _ = io.print("0,") }
 }
 
-fn main() i32 {
+fn main() {
     // not / wrapAdd / wrapSub / wrapMul
     emitHex(u64(declassify(ct.not(secret(u8(0x0F))))))
     emitHex(u64(declassify(ct.wrapAdd(secret(u8(250)), secret(u8(10))))))
@@ -1153,7 +1153,7 @@ fn main() i32 {
     ct.cswap(secret(true), &s1, &s2)
     emitHex(u64(declassify(s1)))
     emitHex(u64(declassify(s2)))
-    return 0
+    return
 }
 `,
 		},
@@ -1190,7 +1190,7 @@ fn emitF1(f64 v) {
     _ = io.print(",")
 }
 
-fn main() i32 {
+fn main() {
     f64 z = 0.0
     f64 nan = z / z
     f64 posInf = 1.0 / z
@@ -1229,7 +1229,7 @@ fn main() i32 {
     emitI64(math.max(i64(9007199254740992), i64(9007199254740993)))
     emitI64(math.clamp(i64(9007199254740995), i64(-10), i64(9007199254740993)))
     emitI64(math.abs(i64(-9007199254740993)))
-    return 0
+    return
 }
 `,
 		},
@@ -1257,7 +1257,7 @@ fn emitInt(i32 v) {
     _ = io.print(",")
 }
 
-fn main() i32 {
+fn main() {
     Point a = Point{1, 2}
     Point b = a
     b.x = 99
@@ -1273,7 +1273,7 @@ fn main() i32 {
     m2[0][1] = 55
     emitInt(m1[0][1])
     emitInt(m2[0][1])
-    return 0
+    return
 }
 `,
 		},
@@ -1310,7 +1310,7 @@ fn emitOpt(i32? o) {
     }
 }
 
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     emitBool(v.isEmpty())
     _ = v.push(10)
@@ -1353,7 +1353,7 @@ fn main() i32 {
     emitInt(sum)
     s.clear()
     emitBool(s.isEmpty())
-    return 0
+    return
 }
 `,
 		},
@@ -1411,7 +1411,7 @@ fn emitBit(bool b) {
     if b { _ = io.print("1") } else { _ = io.print("0") }
 }
 
-fn main() i32 {
+fn main() {
     classify(-5)
     classify(0)
     _ = io.print(",")
@@ -1446,7 +1446,7 @@ fn main() i32 {
     bs[0] = f
     emitBit(bs[0])
     emitBit(bs[63])
-    return 0
+    return
 }
 `,
 		},

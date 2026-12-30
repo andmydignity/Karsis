@@ -27,7 +27,7 @@ func TestC17CovCallsMath(t *testing.T) {
 	src := `package main
 import std/math
 
-fn main() i32 {
+fn main() {
     f32 xf = 1.5
     f32 yf = 2.5
     f64 xd = 1.5
@@ -83,7 +83,7 @@ fn main() i32 {
     _ = math.min[i32](a32, 10)
     _ = math.max[i32](a32, 10)
     _ = math.clamp[i32](a32, -5, 5)
-    return 0
+    return
 }
 `
 	c := emitAllC(t, src)
@@ -165,9 +165,9 @@ fn runCt() secret u64 {
     return secret(u64(0))
 }
 
-fn main() i32 {
+fn main() {
     _ = declassify(runCt())
-    return 0
+    return
 }
 `
 	c := emitAllC(t, src)
@@ -210,7 +210,7 @@ fn secretSliceOps() secret u64 {
     return secret(u64(0))
 }
 
-fn main() i32 {
+fn main() {
     _ = slice.cstrLen("hello")
 
     u32 x = 1
@@ -240,7 +240,7 @@ fn main() i32 {
     _ = slice.findSub[char]("hello", "ell")
 
     _ = declassify(secretSliceOps())
-    return 0
+    return
 }
 `
 	c := emitAllC(t, src)
@@ -291,7 +291,7 @@ fn secretHelper(secret u64 x) secret u64 {
     return x
 }
 
-fn main() i32 {
+fn main() {
     Box b = Box(10)
     _ = b.get()
     _ = b.doubleVal()
@@ -312,7 +312,7 @@ fn main() i32 {
     _ = ab.swap(true)
 
     _ = declassify(secretHelper(secret(u64(3))))
-    return 0
+    return
 }
 `
 	c := emitAllC(t, src, testkit.Hardened())
@@ -333,7 +333,7 @@ func TestC17CovCallsMetal(t *testing.T) {
 	src := `package main
 import std/metal
 
-fn main() i32 {
+fn main() {
     metal.irqDisable()
     bool prev = metal.irqSave()
     _ = metal.irqEnabled()
@@ -351,7 +351,7 @@ fn main() i32 {
     metal.irqEnable()
     metal.waitForInterrupt()
     metal.halt()
-    return 0
+    return
 }
 `
 	c := emitAllC(t, src, testkit.Metal())

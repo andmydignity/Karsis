@@ -43,9 +43,9 @@ outer:
     return {sum, Err.OK}
 }
 
-fn main() i32 {
+fn main() {
     _, _ = run(5)
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -62,7 +62,7 @@ func TestTSTimeDeadlineAndAtomicBool(t *testing.T) {
 import "std/time"
 import "std/atomic"
 
-fn main() i32 {
+fn main() {
     d0 := time.noDeadline()
     _ = d0.expired()
     _, _ = d0.remaining()
@@ -75,7 +75,7 @@ fn main() i32 {
     cur := b.load()
     _ = old
     _ = cur
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)

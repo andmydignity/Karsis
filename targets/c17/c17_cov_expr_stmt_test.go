@@ -20,6 +20,7 @@ func emitMainC(t *testing.T, src string, opts ...testkit.Opt) string {
 func TestC17CovExprStmtArrayCmpAndLetExpr(t *testing.T) {
 	t.Run("public_array_cmp", func(t *testing.T) {
 		src := `package main
+import std/os
 
 fn check([4]i32 arr) bool {
     bool a = 0 < arr < 100
@@ -29,12 +30,12 @@ fn check([4]i32 arr) bool {
     return a && b && c && d
 }
 
-fn main() i32 {
+fn main() {
     [4]i32 x = [4]i32{1, 2, 3, 4}
     if check(x) {
-        return 0
+        return
     }
-    return 1
+    os.exit(1)
 }
 `
 		mainC := emitMainC(t, src)
@@ -47,8 +48,9 @@ fn main() i32 {
 
 	t.Run("secret_array_cmp_and_widen", func(t *testing.T) {
 		src := `package main
+import std/os
 
-fn main() i32 {
+fn main() {
     [4](secret u32) sa = [4](secret u32){1, 2, 3, 4}
     [4](secret u64) su = [4](secret u64){1, 2, 3, 4}
     bool r1 = 0 < sa < 100
@@ -57,9 +59,9 @@ fn main() i32 {
     secret bool r4 = sa >= 0
     secret bool r5 = su < 500
     if r1 && declassify(r2) && declassify(r3) && declassify(r4) && declassify(r5) {
-        return 0
+        return
     }
-    return 1
+    os.exit(1)
 }
 `
 		mainC := emitMainC(t, src)
@@ -70,6 +72,7 @@ fn main() i32 {
 
 	t.Run("chained_cmp_let_expr", func(t *testing.T) {
 		src := `package main
+import std/os
 
 fn bump(i32 x) i32 {
     require x >= 0 && x <= 1000
@@ -83,11 +86,11 @@ fn chain(i32 a, i32 b, i32 c, i32 d) bool {
     return r1 && r2
 }
 
-fn main() i32 {
+fn main() {
     if chain(1, 2, 3, 4) {
-        return 0
+        return
     }
-    return 1
+    os.exit(1)
 }
 `
 		mainC := emitMainC(t, src)
@@ -126,14 +129,14 @@ fn unaryAll(i32 x, bool flag, bitset[8] b8, bitset[48] b48, bitset[80] b80,
     return 0
 }
 
-fn main() i32 {
+fn main() {
     bitset[8] b8 = bitset[8](0)
     bitset[48] b48 = bitset[48](0)
     bitset[80] b80 = bitset[80](0)
     secret bitset[16] sb16 = secret(bitset[16](0))
     secret bitset[48] sb48 = secret(bitset[48](0))
     secret bool sflag = secret(false)
-    return unaryAll(5, true, b8, b48, b80, sb16, sb48, sflag)
+    _ = unaryAll(5, true, b8, b48, b80, sb16, sb48, sflag)
 }
 `
 		mainC := emitMainC(t, src)
@@ -152,10 +155,10 @@ fn negVal(i32 x) i32 {
     return -x
 }
 
-fn main() i32 {
+fn main() {
     i64 minv = -9223372036854775808
     _ = minv
-    return negVal(1) + 1
+    _ = negVal(1) + 1
 }
 `
 		mainC := emitMainC(t, src, testkit.Hardened())
@@ -169,6 +172,7 @@ fn main() i32 {
 
 	t.Run("ct_cmp_all_ops", func(t *testing.T) {
 		src := `package main
+import std/os
 
 fn cmpUnsigned(secret u64 a, secret u64 b) secret bool {
     secret bool l = a < b
@@ -186,15 +190,15 @@ fn cmpU32(secret u32 a, secret u32 b) secret bool {
     return l | g | le | ge
 }
 
-fn main() i32 {
+fn main() {
     secret u64 u = 7
     secret u64 v = 9
     secret u32 x = 3
     secret u32 y = 5
     if declassify(cmpUnsigned(u, v) & cmpU32(x, y)) {
-        return 0
+        return
     }
-    return 1
+    os.exit(1)
 }
 `
 		mainC := emitMainC(t, src)
@@ -235,7 +239,7 @@ fn userMulti(i32 x) (i32 a, secret u64 b) {
     return {x, secret(u64(x))}
 }
 
-fn main() i32 {
+fn main() {
     // User func discarding both scalar and secret slots
     _, _ = userMulti(7)
     a, _ := userMulti(8)
@@ -277,7 +281,7 @@ fn main() i32 {
     _, _ = ct.subBorrow[u64](y, x, cin)
     _, _ = ct.wideningMul[u64](x, y)
 
-    return 0
+    return
 }
 `
 	mainC := emitMainC(t, src)
@@ -334,7 +338,7 @@ fn readLengths([4]i32 arr, view[i32] vw) usize {
     return arr.len
 }
 
-fn main() i32 {
+fn main() {
     Point pt = Point{1, 2}
     i32 r1 = readPtr(&pt)
     Point? opt = pt
@@ -359,7 +363,7 @@ fn main() i32 {
     _ = m
     _ = dx
     _ = darr
-    return 0
+    return
 }
 `
 	mainC := emitMainC(t, src, testkit.Hardened())
@@ -378,7 +382,7 @@ struct Entry {
     pub i32 count
 }
 
-fn main() i32 {
+fn main() {
     v := vec[i32]{}
     _ = v.push(1)
     _ = v.push(2)
@@ -400,7 +404,7 @@ fn main() i32 {
     s[h] = 99
     _ = s.remove(h)
 
-    return 0
+    return
 }
 `
 	mainC := emitMainC(t, src, testkit.Karex(), testkit.Hardened())
@@ -486,7 +490,7 @@ fn forTests() i32 {
     return 0
 }
 
-fn main() i32 {
+fn main() {
     voidFn()
     _ = singleWithDefer(0)
     _ = singleWithDefer(3)
@@ -508,7 +512,7 @@ fn main() i32 {
     loop {
         break
     }
-    return 0
+    return
 }
 `
 	mainC := emitMainC(t, src, testkit.Hardened())

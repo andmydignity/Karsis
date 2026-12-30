@@ -1,5 +1,6 @@
 import std/conv
 import std/io
+import std/os
 
 struct Woman{
   u64 tc: tc % 2 == 0, 10000000000<=tc<=99999999999
@@ -37,18 +38,17 @@ fn askUser[usize N](immut view[char]msg) ([N]char answer, io.Err err) {
   return
 }
 
-fn main() i32 {
+fn main() {
  name,err:=askUser[20]("Name:") 
  if err!=io.Err.OK{
-  return 1
+  os.exit(1)
  }
  surname,errA:=askUser[20]("Name:") 
  if errA!=io.Err.OK{
-  return 1
+  os.exit(1)
  }
  woman:=Woman(20,name,surname,1)
  woman.printAbouts()
- return 0
 
 }
 

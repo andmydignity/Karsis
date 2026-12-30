@@ -18,7 +18,7 @@ fn leak(*secret u32 p, u32 pub) bool {
     }
     return false
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "secret",
 		},
 		{
@@ -28,7 +28,7 @@ fn leak([4]secret u32 a, u32 pub) bool {
     b := a < pub
     return b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "secret",
 		},
 		{
@@ -38,7 +38,7 @@ fn leak(*secret u32 p, u32 pub) bool {
     bool b = p <= pub
     return b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "secret",
 		},
 	})
@@ -55,7 +55,7 @@ fn use(tiled [4]Pair arr) {
     p := &arr[0].data[1]
     _ = p
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot take address",
 		},
 		{
@@ -66,7 +66,7 @@ fn use(tiled [4]Pair arr) {
     view[i32] v = arr[0].data[0:2]
     _ = v
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot slice",
 		},
 		{
@@ -77,7 +77,7 @@ fn use(vec[Pair] v) {
     p := &v[0].data[1]
     _ = p
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot take address",
 		},
 	})
@@ -95,7 +95,7 @@ fn f(i32 n, i32 d) {
         i += d
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot prove loop termination",
 		},
 		{
@@ -114,7 +114,7 @@ fn f(i32 n, i32 x) {
         }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot prove loop termination",
 		},
 		{
@@ -126,7 +126,7 @@ fn f(i32 n, i32 m) {
         n = m
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot prove loop termination",
 		},
 	})
@@ -139,7 +139,7 @@ fn f() {
     for i32 i = 0; i != 5; i += 2 {
     }
 }
-fn main() i32 { return 0 }`, "may overshoot")
+fn main() { return}`, "may overshoot")
 }
 
 // Bug 6: checkForTermination accepts || in loop condition.
@@ -153,7 +153,7 @@ fn f() {
     for i32 i = 0; i < 10 || j < 10; i++ {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "disjunction",
 		},
 		{
@@ -166,7 +166,7 @@ fn f() {
         i++
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "disjunction",
 		},
 	})
@@ -180,7 +180,7 @@ fn f(u32 x, i32 k) u32 {
     require k < 32
     return ct.shl(x, k)
 }
-fn main() i32 { return 0 }`, "0 <= shift count k < 32")
+fn main() { return}`, "0 <= shift count k < 32")
 }
 
 // Bug 9: collectCalledNamesWithSelf misses this.method() in generic struct recursion.
@@ -192,7 +192,7 @@ struct Boxed[type T] {
         this.selfRec()
     }
 }
-fn main() i32 { return 0 }`, "recursion")
+fn main() { return}`, "recursion")
 }
 
 // Bug 10: checkForBodyContradiction misses i += 0 / i -= 0 and &i in other stmt kinds.
@@ -206,7 +206,7 @@ fn f() {
         i += 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "reverses loop variable",
 		},
 		{
@@ -217,7 +217,7 @@ fn f() {
         i -= 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "reverses loop variable",
 		},
 		{
@@ -230,7 +230,7 @@ fn f() bool {
     }
     return false
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "takes address of loop variable",
 		},
 		{
@@ -243,7 +243,7 @@ fn f() {
         }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "takes address of loop variable",
 		},
 	})

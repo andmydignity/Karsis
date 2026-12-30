@@ -93,31 +93,31 @@ import std/io
 import std/fs
 import std/os
 
-fn main() i32 {
-    if os.argc() < 1 { return 1 }
+fn main() {
+    if os.argc() < 1 { os.exit(1) }
 
     err := fs.mkdir("` + filepath.ToSlash(subDir) + `")
-    if err != io.Err.OK { return 2 }
+    if err != io.Err.OK { os.exit(2) }
 
     [5]u8 data = [5]u8{104, 101, 108, 108, 111}
     err = fs.writeFile("` + filepath.ToSlash(filePath) + `", data[0:5])
-    if err != io.Err.OK { return 3 }
+    if err != io.Err.OK { os.exit(3) }
 
     err = fs.rename("` + filepath.ToSlash(filePath) + `", "` + filepath.ToSlash(renamedPath) + `")
-    if err != io.Err.OK { return 4 }
+    if err != io.Err.OK { os.exit(4) }
 
     fopt, oerr := fs.open("` + filepath.ToSlash(renamedPath) + `", fs.OpenMode.READ)
-    if oerr != io.Err.OK || fopt == nil { return 5 }
+    if oerr != io.Err.OK || fopt == nil { os.exit(5) }
     f := fs.File(fopt)
     _, serr := f.stat()
     if serr != io.Err.OK {
         _ = f.close()
-        return 6
+        os.exit(6)
     }
     pos, skerr := f.seek(0, fs.SeekOrigin.START)
     if skerr != io.Err.OK || pos != 0 {
         _ = f.close()
-        return 7
+        os.exit(7)
     }
     _ = f.flush()
 
@@ -131,12 +131,12 @@ fn main() i32 {
         }
     }
     if chunks < 1 {
-        return 9
+        os.exit(9)
     }
 
     // openDir + next + close
     dopt, derr := fs.openDir("` + filepath.ToSlash(workDir) + `")
-    if derr != io.Err.OK || dopt == nil { return 10 }
+    if derr != io.Err.OK || dopt == nil { os.exit(10) }
     d := fs.Dir(dopt)
     [64]char nameBuf = [64]char{'\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0','\0'}
     i32 entries = 0
@@ -147,27 +147,27 @@ fn main() i32 {
         }
         if nerr != io.Err.OK {
             _ = d.close()
-            return 11
+            os.exit(11)
         }
         if nlen > 0 && entries < 100 {
             entries++
         }
     }
     _ = d.close()
-    if entries < 2 { return 12 }
+    if entries < 2 { os.exit(12) }
 
     // os.randomBytes + os.chdir
     [8]u8 rbuf = [8]u8{0,0,0,0,0,0,0,0}
     err = os.randomBytes(rbuf[0:8])
-    if err != io.Err.OK { return 13 }
+    if err != io.Err.OK { os.exit(13) }
     err = os.chdir("` + filepath.ToSlash(subDir) + `")
-    if err != io.Err.OK { return 14 }
+    if err != io.Err.OK { os.exit(14) }
 
     _ = fs.remove("` + filepath.ToSlash(renamedPath) + `")
     _ = io.eprint("")
     _ = io.eprintln("")
     _ = io.flush()
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -180,13 +180,13 @@ fn main() i32 {
 		src := `package main
 import std/io
 
-fn main() i32 {
+fn main() {
     rs := io.readStream[8]()
     for pkt := range rs {
         _ = pkt
         break
     }
-    return 0
+    return
 }
 `
 		res := testkit.CheckOK(t, src)
@@ -206,20 +206,21 @@ func TestR2NetLoopbackTCPUDP(t *testing.T) {
 		src := `package main
 import std/io
 import std/net
+import std/os
 
-fn main() i32 {
+fn main() {
     net.IpAddr lo = net.ipv4(127, 0, 0, 1)
     net.SocketAddr bindAddr = net.SocketAddr{lo, 0}
 
     s1Opt, e1 := net.udpBind(bindAddr)
-    if e1 != io.Err.OK || s1Opt == nil { return 1 }
+    if e1 != io.Err.OK || s1Opt == nil { os.exit(1) }
     s1 := net.UdpSocket(s1Opt)
 
     [16]u8 v6bytes = [16]u8{0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1}
     _ = net.ipv6(v6bytes)
 
     _ = s1.close()
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -233,25 +234,26 @@ fn main() i32 {
 import std/io
 import std/net
 import std/time
+import std/os
 
-fn main() i32 {
+fn main() {
     net.IpAddr lo = net.ipv4(127, 0, 0, 1)
     net.SocketAddr bindAddr = net.SocketAddr{lo, 0}
 
     lnOpt, lerr := net.tcpListen(bindAddr)
-    if lerr != io.Err.OK || lnOpt == nil { return 1 }
+    if lerr != io.Err.OK || lnOpt == nil { os.exit(1) }
     ln := net.TcpListener(lnOpt)
 
     addr, aerr := ln.localAddr()
     if aerr != io.Err.OK {
         _ = ln.close()
-        return 2
+        os.exit(2)
     }
 
     cOpt, cerr := net.tcpConnect(addr, time.from[time.SEC](5))
     if cerr != io.Err.OK || cOpt == nil {
         _ = ln.close()
-        return 3
+        os.exit(3)
     }
     client := net.TcpConn(cOpt)
 
@@ -259,7 +261,7 @@ fn main() i32 {
     if acerr != io.Err.OK || sOpt == nil {
         _ = client.close()
         _ = ln.close()
-        return 4
+        os.exit(4)
     }
     server := net.TcpConn(sOpt)
 
@@ -268,7 +270,7 @@ fn main() i32 {
         _ = server.close()
         _ = client.close()
         _ = ln.close()
-        return 5
+        os.exit(5)
     }
 
     [4]u8 msg = [4]u8{112, 105, 110, 103}
@@ -277,7 +279,7 @@ fn main() i32 {
         _ = server.close()
         _ = client.close()
         _ = ln.close()
-        return 6
+        os.exit(6)
     }
     _ = client.shutdownWrite()
 
@@ -287,7 +289,7 @@ fn main() i32 {
         _ = server.close()
         _ = client.close()
         _ = ln.close()
-        return 7
+        os.exit(7)
     }
 
     // Exercise net.readStream EOF after shutdownWrite
@@ -299,7 +301,7 @@ fn main() i32 {
     _ = server.close()
     _ = client.close()
     _ = ln.close()
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -313,7 +315,7 @@ func TestR2MetalEmit(t *testing.T) {
 	src := `package main
 import std/metal
 
-fn main() i32 {
+fn main() {
     metal.fence(metal.BarrierKind.FULL)
     bool saved = metal.irqSave()
     _ = metal.irqEnabled()
@@ -326,7 +328,7 @@ fn main() i32 {
     metal.tlbFlushAll()
     metal.tlbFlushAsid(1)
     metal.waitForInterrupt()
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src, testkit.Metal())
@@ -365,7 +367,7 @@ func TestR2MetalFreestandingCompile(t *testing.T) {
 	src := `package main
 import std/metal
 
-fn main() i32 {
+fn main() {
     metal.fence(metal.BarrierKind.FULL)
     bool saved = metal.irqSave()
     metal.irqDisable()
@@ -375,7 +377,7 @@ fn main() i32 {
     metal.tlbFlushAll()
     metal.tlbFlushAsid(u16(1))
     metal.irqRestore(saved)
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src, testkit.Metal())
@@ -408,6 +410,7 @@ fn main() i32 {
 func TestR2SecretAndCTBranches(t *testing.T) {
 	src := `package main
 import std/ct
+import std/os
 
 fn secPair(secret u64 x) (secret u64 a, i32 b) {
     return {x, 7}
@@ -421,7 +424,7 @@ fn secReturn(secret u64 x, bool early) secret u64 {
     return tmp
 }
 
-fn main() i32 {
+fn main() {
     secret u64 u = 10
     secret u64 u2 = 20
     secret bool c3 = u < u2
@@ -435,7 +438,7 @@ fn main() i32 {
 
     // multi-return discard of secret slot
     _, tag := secPair(u)
-    if tag != 7 { return 1 }
+    if tag != 7 { os.exit(1) }
 
     // secret out-param + early return wipe
     res := secReturn(u, true)
@@ -445,7 +448,7 @@ fn main() i32 {
     secret u32 sel = ct.select(c3, secret(u32(1)), secret(u32(2)))
     _ = sel
 
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -468,6 +471,7 @@ fn main() i32 {
 
 func TestR2RangeSlotVecAndConstExpr(t *testing.T) {
 	src := `package main
+import std/os
 
 enum NegEnum {
     LO = -2147483648,
@@ -514,7 +518,7 @@ const NegEnum CENUM = NegEnum.LO
 const bool CBOOL = true
 const f64 CFLOAT = 3.5
 
-fn main() i32 {
+fn main() {
     // Ascending constant range
     i32 sum = 0
     for i := range 1..5 {
@@ -522,7 +526,7 @@ fn main() i32 {
             sum += i
         }
     }
-    if sum != 15 { return 1 }
+    if sum != 15 { os.exit(1) }
 
     // Descending constant range
     i32 dsum = 0
@@ -531,7 +535,7 @@ fn main() i32 {
             dsum += i
         }
     }
-    if dsum != 15 { return 2 }
+    if dsum != 15 { os.exit(2) }
 
     // Dynamic range
     i32 lo = 2
@@ -542,13 +546,13 @@ fn main() i32 {
             rsum += i
         }
     }
-    if rsum != 9 { return 3 }
+    if rsum != 9 { os.exit(3) }
 
     // Constant array/enum/bool/double usage
-    if CARRAY[0] + CARRAY[2] != 4 { return 4 }
-    if CENUM != NegEnum.LO { return 5 }
-    if !CBOOL { return 6 }
-    if CFLOAT < 3.0 { return 7 }
+    if CARRAY[0] + CARRAY[2] != 4 { os.exit(4) }
+    if CENUM != NegEnum.LO { os.exit(5) }
+    if !CBOOL { os.exit(6) }
+    if CFLOAT < 3.0 { os.exit(7) }
 
     // Slot iteration
     s := slot[i32]{}
@@ -561,7 +565,7 @@ fn main() i32 {
             ssum += tmp
         }
     }
-    if ssum != 30 { return 8 }
+    if ssum != 30 { os.exit(8) }
 
     // Vec iteration
     v := vec[i32]{}
@@ -574,16 +578,16 @@ fn main() i32 {
             vsum += tmp
         }
     }
-    if vsum != 10 { return 9 }
+    if vsum != 10 { os.exit(9) }
 
     // Generic struct ctor instantiation
     i32 dummy = 5
     [2]i32 arr2 = [2]i32{1, 2}
     bitset[8] bs = bitset[8]{}
     Pair[i32, 2] p = Pair[i32, 2](arr2, dummy, bs, 1, 2, 3, 4, 5, 6, 7, 1.5, 2.5, true, 'a')
-    if p.arr[0] != 1 || p.v64 != 7 || !p.flag { return 10 }
+    if p.arr[0] != 1 || p.v64 != 7 || !p.flag { os.exit(10) }
 
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Karex())

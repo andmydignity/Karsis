@@ -2,6 +2,7 @@ import std/io
 import std/conv
 import std/math
 import std/time
+import std/os
 import shader
 import vault
 import render
@@ -34,14 +35,14 @@ fn printHex(immut view[char] label, u64 v) {
     }
 }
 
-fn main() i32 {
+fn main() {
     // 1. Compile 3D CSG sculpture into flat stack-allocated bytecode
     [64]i32 ops = [64]i32{}
     [64]f64 imm = [64]f64{}
     i32 progLen = shader.buildSculptureProgram(ops[0:64], imm[0:64])
     if progLen < 0 || progLen > 64 {
         _ = io.println("ERROR: invalid program length")
-        return 1
+        os.exit(1)
     }
 
     // 2. Cryptographically seal bytecode in constant time (<ct>, secret ui64)
@@ -54,11 +55,11 @@ fn main() i32 {
     badOps[6] = shader.OP_SPHERE
     if vault.verifyBytecode(badOps[0:64], progLen, keyLo, keyHi, seal) != vault.SealStatus.TAMPERED {
         _ = io.println("ERROR: tamper check failed")
-        return 1
+        os.exit(1)
     }
     if vault.verifyBytecode(ops[0:64], progLen, keyLo, keyHi, seal) != vault.SealStatus.AUTHENTIC {
         _ = io.println("ERROR: bytecode verification failed")
-        return 1
+        os.exit(1)
     }
 
     // Clear screen once (ANSI ESC[2J ESC[H), then home cursor each frame for flicker-free spin
@@ -102,5 +103,4 @@ fn main() i32 {
         }
         time.sleep(time.from[time.MS](35))
     }
-    return 0
 }

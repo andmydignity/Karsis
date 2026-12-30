@@ -115,13 +115,13 @@ fn secWipeLocal(secret u64 k) secret u64 {
     return out
 }
 
-fn main() i32 {
+fn main() {
     secret u64 a = secret(u64(0x1234))
     secret u64 b = secret(u64(0x5678))
     secret u64 r = secCmpSelect(a, b, a, b)
     r = ct.xor(r, secWipeLocal(r))
     _ = declassify(r)
-    return 0
+    return
 }
 `
 	res := testkit.CheckMultiOK(t, map[string]string{"main.krs": src})

@@ -1030,6 +1030,7 @@ func (c *Checker) widenExprRoot(root syntax.Expr, sc *scope) {
 			c.vraState.SetVar(id.Name, NewVarState(b.Type))
 			ClearGuardPredsReferencing(c.vraState, id.Name)
 		}
+		c.havocFieldsPrefix(id.Name + ".")
 	} else if _, isThis := root.(*syntax.ThisExpr); isThis {
 		c.havocThisFields()
 	}

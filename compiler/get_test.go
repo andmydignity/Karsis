@@ -69,12 +69,13 @@ pub fn answer() i32 {
 	appSrc := `package main
 
 import "github.com/test/hello"
+import "std/os"
 
-fn main() i32 {
+fn main() {
     if hello.answer() != 42 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte(appSrc), 0o644); err != nil {

@@ -28,20 +28,20 @@ fn f() (i32 r) {
     r = 1
     defer { r = 0 }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "ensure")
+fn main() { return}`, Options{VRACheck: true}, "ensure")
 
 	expectR2Err(t, "block_defer_sets_zero_div", `package main
-fn main() i32 {
+fn main() {
     i32 d = 1
     {
         defer { d = 0 }
     }
     i32 x = 10 / d
-    return x
+    _ = x
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "switch_arm_defer_sets_zero_div", `package main
-fn main() i32 {
+fn main() {
     i32 d = 1
     i32 tag = 1
     switch tag {
@@ -53,29 +53,29 @@ fn main() i32 {
     }
     }
     i32 x = 10 / d
-    return x
+    _ = x
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "break_defer_sets_zero_div", `package main
-fn main() i32 {
+fn main() {
     i32 d = 1
     for i32 i = 0; i < 3; i += 1 {
         defer { d = 0 }
         break
     }
     i32 x = 10 / d
-    return x
+    _ = x
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "defer_lifo_continue_div_zero", `package main
-fn main() i32 {
+fn main() {
     i32 d = 1
     for i32 i = 0; i < 3; i += 1 {
         defer { _ = 10 / d }
         defer { d = 0 }
         continue
     }
-    return 0
+    return
 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR2Err(t, "try_early_return_defer_violates_ensure", `package main
@@ -88,7 +88,7 @@ fn f() (i32 r, Err e) {
     _ = try helper()
     return {r, Err.Fail}
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "ensure")
+fn main() { return}`, Options{VRACheck: true}, "ensure")
 }
 
 // Bug 2: substType preserves Tiled on Array, Vec, Slot.
@@ -170,7 +170,7 @@ struct Counter {
 fn f(tiled [4]Counter arr) {
     arr[0].inc()
 }
-fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
+fn main() { return}`, Options{}, "cannot call mutating method")
 
 	expectR2OK(t, "tiled_immut_method_ok", `package main
 struct Counter {
@@ -180,7 +180,7 @@ struct Counter {
 fn f(tiled [4]Counter arr) i32 {
     return arr[0].n
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 5: checkWithLike must validate that slot handle argument has type slotHandle.
@@ -192,7 +192,7 @@ fn f(slot[Node] s, i32 bad) {
         _ = p.v
     }
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "slotHandle")
+fn main() { return}`, Options{IsKarex: true}, "slotHandle")
 
 	expectR2OK(t, "with_valid_handle_ok", `package main
 struct Node { i32 v }
@@ -201,7 +201,7 @@ fn f(slot[Node] s, slot.Handle h) {
         _ = p.v
     }
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true})
+fn main() { return}`, Options{IsKarex: true})
 }
 
 // Bug 6: checkForTermination must detect || nested under && when s.Post == nil.
@@ -215,7 +215,7 @@ fn f() i32 {
     }
     return i
 }
-fn main() i32 { return f() }`, Options{VRACheck: true}, "disjunction")
+fn main() { _ = f()}`, Options{VRACheck: true}, "disjunction")
 
 	expectR2Err(t, "cond_disjunction_left_of_conjunction_err", `package main
 fn f() i32 {
@@ -226,7 +226,7 @@ fn f() i32 {
     }
     return i
 }
-fn main() i32 { return f() }`, Options{VRACheck: true}, "disjunction")
+fn main() { _ = f()}`, Options{VRACheck: true}, "disjunction")
 }
 
 // Bug 7: collectStmtModifiedVars must record this and this.<field> for IncDecStmt.
@@ -256,7 +256,7 @@ fn f(slot[Node] s, slot.Handle h) {
     }
     _ = saved
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	expectR2Err(t, "with_ptr_alias_escape_err", `package main
 struct Node { i32 v }
@@ -269,7 +269,7 @@ fn f(slot[Node] s, slot.Handle h) {
     }
     _ = saved
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	expectR2Err(t, "with_field_addr_escape_err", `package main
 struct Node { i32 v }
@@ -281,7 +281,7 @@ fn f(slot[Node] s, slot.Handle h) {
     }
     _ = saved
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	expectR2OK(t, "with_copy_value_out_ok", `package main
 struct Node { i32 v }
@@ -292,5 +292,5 @@ fn f(slot[Node] s, slot.Handle h) i32 {
     }
     return out
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true})
+fn main() { return}`, Options{IsKarex: true})
 }

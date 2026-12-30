@@ -518,7 +518,7 @@ Both call graphs and both uninstantiated and instantiated `struct`/`box` contain
 
 ### 10.4 Entry point and service functions
 
-* `main` is the executable entry point with signature `fn main() i32` or `fn main() void` (the latter returns exit code `0`; arguments are accessed via `os.argc()` and `os.argv()`). Before `main` exits normally, all active streams are closed and spawned producers are joined.
+* `main` is the executable entry point with signature `fn main()` (returns nothing; arguments are accessed via `os.argc()` and `os.argv()`, and non-zero exit codes use `os.exit(code)`). Before `main` exits normally, all active streams are closed and spawned producers are joined.
 
 * `service` marks a long-running top-level free function permitted to use `loop` and `for pkt := range str`. `service` is ill-formed on methods, stream producers, and in `--metal` builds. Calling a `service` is permitted exclusively from `main`. Inbound `stream[T, N]` arguments remain owned by `main` and close+join at `main`'s scope exit.
 
@@ -1587,12 +1587,11 @@ fn sumAndDiff[usize N](immut Arbitrary[N]* arb) (f32 sum, f32 difference) {
     return
 }
 
-fn main() i32 {
+fn main() {
     a := Arbitrary[10](12, 20.0f, [10]i32{1..10}, "Lol")
     x, y := sumAndDiff(&a)
     _ = x
     _ = y
-    return 0
 }
 
 ```

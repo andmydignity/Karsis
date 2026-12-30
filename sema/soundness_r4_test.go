@@ -33,7 +33,7 @@ fn f(i32 n) {
         i--
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "inc_then_reset_zero", `package main
 fn f(i32 n) {
@@ -43,7 +43,7 @@ fn f(i32 n) {
         i = 0
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "inc_then_if_reset_zero", `package main
 fn f(i32 n, bool cond) {
@@ -55,7 +55,7 @@ fn f(i32 n, bool cond) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "shadowed_midpoint_var", `package main
 fn f(u32 n) {
@@ -70,7 +70,7 @@ fn f(u32 n) {
         _ = mid
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR4OK(t, "inc_and_unrelated_assign_ok", `package main
 fn f(i32 n) {
@@ -82,7 +82,7 @@ fn f(i32 n) {
     }
     _ = j
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 2: hasDisjunctionInCond must recurse into UnaryExpr{!} with De Morgan
@@ -95,7 +95,7 @@ fn f(i32 i, i32 n, bool flag) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{}, "disjunction")
+fn main() { return}`, Options{}, "disjunction")
 
 	expectR4Err(t, "double_negated_or_is_disjunction", `package main
 fn f(i32 i, i32 n, bool flag) {
@@ -103,7 +103,7 @@ fn f(i32 i, i32 n, bool flag) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{}, "disjunction")
+fn main() { return}`, Options{}, "disjunction")
 
 	expectR4Err(t, "negated_ge_wrong_direction", `package main
 fn f(i32 n) {
@@ -112,7 +112,7 @@ fn f(i32 n) {
         i--
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR4Err(t, "negated_ge_zero_step", `package main
 fn f(i32 n) {
@@ -121,7 +121,7 @@ fn f(i32 n) {
         i += 0
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR4OK(t, "negated_ge_progress_ok", `package main
 fn f(i32 n) {
@@ -130,7 +130,7 @@ fn f(i32 n) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 3: Borrow index intervals must be snapshotted at borrow time so mutating
@@ -146,7 +146,7 @@ fn f() {
     arr[j][0] = 99
     _ = p
 }
-fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() { return}`, Options{}, "borrow-freeze violation")
 
 	expectR4Err(t, "mutate_index_after_borrow_overlapping_interval", `package main
 fn f(i32 a, i32 b) {
@@ -159,7 +159,7 @@ fn f(i32 a, i32 b) {
     arr[b][0] = 99
     _ = p
 }
-fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() { return}`, Options{}, "borrow-freeze violation")
 
 	expectR4Err(t, "mutate_index_after_borrow_diff_constraint", `package main
 fn f(i32 a, i32 b) {
@@ -173,7 +173,7 @@ fn f(i32 a, i32 b) {
     }
     _ = p
 }
-fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() { return}`, Options{}, "borrow-freeze violation")
 
 	// Karsis 0.6 uses whole-root + immut/mutable borrow-freeze (Clause 8.1):
 	// borrowing arr[i][0:4] mutably freezes all of arr until p exits scope.
@@ -186,7 +186,7 @@ fn f() {
     arr[i][0] = 99
     _ = p
 }
-fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() { return}`, Options{}, "borrow-freeze violation")
 
 	// Direct check that extractBorrowRef snapshots index intervals and
 	// indexSegsDisjointWith ignores current c.vraState when useCurrentVRA=false.
@@ -258,7 +258,7 @@ fn f() {
         _ = v
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot")
+fn main() { return}`, Options{}, "cannot")
 }
 
 // Bug 5: ContinueStmt must set c.vraState to Bot after appending the post-defer
@@ -276,7 +276,7 @@ fn f(i32 n) {
         _ = y
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 
 	expectR4OK(t, "unreachable_after_labeled_continue_does_not_pollute_join", `package main
 fn f(i32 n) {
@@ -291,5 +291,5 @@ outer:
         _ = y
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }

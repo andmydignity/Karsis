@@ -20,7 +20,7 @@ fn use(view[secret u8] buf, secret u32 v) {
     secret u32 out = ct.fromBytes[u32, ct.Endian.LE](buf)
     _ = out
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ct_to_bytes_short_buf_err",
@@ -30,7 +30,7 @@ fn use(view[secret u8] buf, secret u32 v) {
     require buf.len >= 2, buf.len <= 2
     ct.toBytes[ct.Endian.LE, u32](buf, v)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "dst.len >= 4",
 		},
 		{
@@ -41,7 +41,7 @@ fn use(view[secret u8] buf) {
     require buf.len >= 2, buf.len <= 2
     _ = ct.fromBytes[u32, ct.Endian.LE](buf)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "src.len >= 4",
 		},
 		{
@@ -52,7 +52,7 @@ fn use(stream[io.Chunk[16], 1] chunks) {
     stream[io.Parsed[i32], 1] ps = io.parseStream[i32, 16](chunks, ',')
     _ = ps
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "io_parse_stream_bad_elem_err",
@@ -62,7 +62,7 @@ struct S { i32 x }
 fn use(stream[io.Chunk[16], 1] chunks) {
     _ = io.parseStream[S, 16](chunks, ',')
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "scalar type",
 		},
 	})
@@ -90,11 +90,11 @@ struct Adder {
 fn run(Calc c, [4]i32 a) i32 {
     return c.step(3, a)
 }
-fn main() i32 {
+fn main() {
     Adder ad = Adder{1}
     [4]i32 a = [4]i32{1, 2, 3, 4}
     _ = run(ad, a)
-    return 0
+    return
 }`,
 		},
 		{
@@ -115,10 +115,10 @@ struct BadPos {
     }
 }
 fn call(Pos p) i32 { return p.get(2) }
-fn main() i32 {
+fn main() {
     BadPos b = BadPos{0}
     _ = call(b)
-    return 0
+    return
 }`,
 			err: "ensure",
 		},
@@ -138,10 +138,10 @@ struct Counter {
         }
     }
 }
-fn main() i32 {
+fn main() {
     Counter c = Counter(5)
     c.bump(3)
-    return 0
+    return
 }`,
 		},
 	})
@@ -152,7 +152,7 @@ func TestR3CompoundOpsAndSwitchKeys(t *testing.T) {
 		{
 			name: "all_compound_ops_ok",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 x = 10
     x += 2
     x -= 1
@@ -168,14 +168,14 @@ fn main() i32 {
     u >>= 1
     _ = x
     _ = u
-    return 0
+    return
 }`,
 		},
 		{
 			name: "switch_enum_bool_int_ok",
 			src: `package main
 enum Color { RED, GREEN, BLUE }
-fn main() i32 {
+fn main() {
     Color c = Color.RED
     switch c {
         case Color.RED { _ = 1 }
@@ -193,20 +193,20 @@ fn main() i32 {
         case 1 { _ = 1 }
         default { _ = 2 }
     }
-    return 0
+    return
 }`,
 		},
 		{
 			name: "switch_dup_bool_case_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     bool b = true
     switch b {
         case true { _ = 1 }
         case true { _ = 2 }
         case false { _ = 0 }
     }
-    return 0
+    return
 }`,
 			err: "duplicate",
 		},
@@ -214,14 +214,14 @@ fn main() i32 {
 			name: "switch_dup_enum_case_err",
 			src: `package main
 enum Dir { UP, DOWN }
-fn main() i32 {
+fn main() {
     Dir d = Dir.UP
     switch d {
         case Dir.UP { _ = 1 }
         case Dir.UP { _ = 2 }
         case Dir.DOWN { _ = 3 }
     }
-    return 0
+    return
 }`,
 			err: "duplicate",
 		},
@@ -238,13 +238,13 @@ struct Item {
     }
     fn get() i32 immut { return this.x }
 }
-fn main() i32 {
+fn main() {
     vec[Item] v = vec[Item]{}
     _ = v.push(Item{1})
     if v.len() > 0 {
         v[0].inc()
     }
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "vec")
 
 	testkit.CheckOK(t, `package main
@@ -252,13 +252,13 @@ struct Item {
     i32 x
     fn get() i32 immut { return this.x }
 }
-fn main() i32 {
+fn main() {
     vec[Item] v = vec[Item]{}
     _ = v.push(Item{1})
     if v.len() > 0 {
         _ = v[0].get()
     }
-    return 0
+    return
 }`, testkit.Karex())
 
 	runVRACases(t, []vraCase{
@@ -276,10 +276,10 @@ struct Boxed {
         p = -1
     }
 }
-fn main() i32 {
+fn main() {
     Boxed b = Boxed(1)
     b.leak()
-    return 0
+    return
 }`,
 			err: "immut i32*",
 		},
@@ -289,7 +289,7 @@ fn main() i32 {
 func TestVecNullableAllowedSlotRejected(t *testing.T) {
 	testkit.CheckOK(t, `package main
 fn takeView(view[i32] xs) { _ = xs.len }
-fn main() i32 {
+fn main() {
     [3]i32 arr = [3]i32{1, 2, 3}
     takeView(arr)
     v := vec[i32?]{}
@@ -305,17 +305,17 @@ fn main() i32 {
         i32? e = v.get(0)
         _ = e
     }
-    return 0
+    return
 }`, testkit.Karex())
 
 	runVRACases(t, []vraCase{
 		{
 			name: "slot_nullable_rejected",
 			src: `package main
-fn main() i32 {
+fn main() {
     s := slot[i32?]{}
     _ = s
-    return 0
+    return
 }`,
 			err: "slot of nullable type i32? is prohibited",
 		},
@@ -327,11 +327,11 @@ func TestR3TypesEqWidenAndConsts(t *testing.T) {
 		{
 			name: "eq_bitset_width_mismatch_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     bitset[4] a = bitset[4]{}
     bitset[8] b = bitset[8]{}
     _ = (a == b)
-    return 0
+    return
 }`,
 			err: "bitset width mismatch",
 		},
@@ -340,40 +340,40 @@ fn main() i32 {
 			src: `package main
 enum A { X }
 enum B { Y }
-fn main() i32 {
+fn main() {
     A a = A.X
     B b = B.Y
     _ = (a == b)
-    return 0
+    return
 }`,
 			err: "incompatible enum",
 		},
 		{
 			name: "eq_numeric_mismatch_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 a = 1
     u32 b = 1
     _ = (a == b)
-    return 0
+    return
 }`,
 			err: "incompatible numeric",
 		},
 		{
 			name: "eq_kind_mismatch_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     bool a = true
     i32 b = 1
     _ = (a == b)
-    return 0
+    return
 }`,
 			err: "incompatible operand",
 		},
 		{
 			name: "numeric_widening_ok",
 			src: `package main
-fn main() i32 {
+fn main() {
     i8 a = 1
     i16 b = a
     i32 c = b
@@ -387,14 +387,14 @@ fn main() i32 {
     _ = d
     _ = sz
     _ = df
-    return 0
+    return
 }`,
 		},
 		{
 			name: "const_float_overflow_f32_err",
 			src: `package main
 const f32 BIG = 1e40
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "f32",
 		},
 		{
@@ -402,19 +402,19 @@ fn main() i32 { return 0 }`,
 			src: `package main
 const f64 X = 1 + 2.5
 const f32 Y = 2
-fn main() i32 {
+fn main() {
     _ = X
     _ = Y
-    return 0
+    return
 }`,
 		},
 		{
 			name: "immut_lvalue_const_err",
 			src: `package main
 const i32 G = 5
-fn main() i32 {
+fn main() {
     G = 6
-    return 0
+    return
 }`,
 			err: "const",
 		},
@@ -424,7 +424,7 @@ fn main() i32 {
 fn f(immut i32 x) {
     x = 2
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 		{
@@ -432,14 +432,14 @@ fn main() i32 { return 0 }`,
 			src: `package main
 fn f(i32* p) { p = 1 }
 fn g(immut i32* q) { f(q) }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 		{
 			name: "assign_through_immut_ptr_err",
 			src: `package main
 fn g(immut i32* q) { q = 1 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 	})
@@ -457,7 +457,7 @@ fn f(i32? p, i32 x) i32 {
     }
     return 1
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "slice_len_structural_eq_ok",
@@ -467,7 +467,7 @@ fn f([16]u8 buf, i32 k) {
     view[u8] sub = buf[k:k + 4]
     _ = sub
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "loop_reversed_cond_ok",
@@ -480,7 +480,7 @@ fn sum(i32 n) i32 {
     }
     return last
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "loop_offset_cond_ok",
@@ -493,7 +493,7 @@ fn run(i32 n) i32 {
     }
     return last
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "if_return_intersect_assigned_ok",
@@ -507,7 +507,7 @@ fn f(bool b) i32 {
     }
     return r
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }

@@ -1,0 +1,347 @@
+import std/math
+
+// ============================================================================
+// Karsis3D — 3D Math Library (Vectors, Matrices, Camera, Colors, PRNG)
+// Pure Karsis (.krs), zero heap allocation.
+// ============================================================================
+
+struct Vec3 {
+    f64 x
+    f64 y
+    f64 z
+}
+
+struct Vec4 {
+    f64 x
+    f64 y
+    f64 z
+    f64 w
+}
+
+struct Mat4 {
+    [16]f64 m
+}
+
+struct AABB {
+    Vec3 min
+    Vec3 max
+}
+
+struct Camera {
+    Vec3 pos
+    f64 yaw
+    f64 pitch
+    f64 fovRad
+    f64 nearZ
+    f64 farZ
+    Vec3 forward
+    Vec3 right
+    Vec3 up
+    Mat4 viewMat
+    Mat4 proj
+}
+
+// ----------------------------------------------------------------------------
+// Scalar helpers
+// ----------------------------------------------------------------------------
+
+fn clampF64(f64 v, f64 lo, f64 hi) f64 {
+    if v < lo {
+        return lo
+    }
+    if v > hi {
+        return hi
+    }
+    return v
+}
+
+fn lerpF64(f64 a, f64 b, f64 t) f64 {
+    return a + (b - a) * t
+}
+
+fn minF64(f64 a, f64 b) f64 {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+fn maxF64(f64 a, f64 b) f64 {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+fn absF64(f64 v) f64 {
+    if v < 0.0 {
+        return -v
+    }
+    return v
+}
+
+fn toI32Clamped(f64 v, i32 lo, i32 hi) (i32 res) {
+    require lo <= hi
+    ensure lo <= res && res <= hi
+    n, ok := math.tryToI64(math.floor(v))
+    if !ok {
+        res = lo
+        return
+    }
+    if n < i64(lo) {
+        res = lo
+        return
+    }
+    if n > i64(hi) {
+        res = hi
+        return
+    }
+    res = i32(n)
+    return
+}
+
+fn clampU32(f64 v, u32 lo, u32 hi) (u32 res) {
+    require lo <= hi
+    ensure lo <= res && res <= hi
+    n, ok := math.tryToI64(math.floor(v))
+    if !ok {
+        res = lo
+        return
+    }
+    if n < i64(lo) {
+        res = lo
+        return
+    }
+    if n > i64(hi) {
+        res = hi
+        return
+    }
+    res = u32(n)
+    return
+}
+
+// ----------------------------------------------------------------------------
+// Color helpers (little-endian 0xAABBGGRR for HTML5 ImageData)
+// ----------------------------------------------------------------------------
+
+fn rgba(u32 r, u32 g, u32 b, u32 a) u32 {
+    require r <= 255 && g <= 255 && b <= 255 && a <= 255
+    return a * 16777216 + b * 65536 + g * 256 + r
+}
+
+fn unpackR(u32 c) u32 {
+    return c % 256
+}
+
+fn unpackG(u32 c) u32 {
+    return (c / 256) % 256
+}
+
+fn unpackB(u32 c) u32 {
+    return (c / 65536) % 256
+}
+
+fn shadeColor(u32 base, f64 rMul, f64 gMul, f64 bMul) u32 {
+    u32 r = clampU32(f64(unpackR(base)) * rMul, 0, 255)
+    u32 g = clampU32(f64(unpackG(base)) * gMul, 0, 255)
+    u32 b = clampU32(f64(unpackB(base)) * bMul, 0, 255)
+    if r <= 255 && g <= 255 && b <= 255 {
+        return rgba(r, g, b, 255)
+    }
+    return base
+}
+
+fn lerpColor(u32 a, u32 b, f64 t) u32 {
+    f64 k = clampF64(t, 0.0, 1.0)
+    u32 r = clampU32(lerpF64(f64(unpackR(a)), f64(unpackR(b)), k), 0, 255)
+    u32 g = clampU32(lerpF64(f64(unpackG(a)), f64(unpackG(b)), k), 0, 255)
+    u32 bl = clampU32(lerpF64(f64(unpackB(a)), f64(unpackB(b)), k), 0, 255)
+    if r <= 255 && g <= 255 && bl <= 255 {
+        return rgba(r, g, bl, 255)
+    }
+    return a
+}
+
+fn addColor(u32 a, u32 b, f64 bScale) u32 {
+    u32 r = clampU32(f64(unpackR(a)) + f64(unpackR(b)) * bScale, 0, 255)
+    u32 g = clampU32(f64(unpackG(a)) + f64(unpackG(b)) * bScale, 0, 255)
+    u32 bl = clampU32(f64(unpackB(a)) + f64(unpackB(b)) * bScale, 0, 255)
+    if r <= 255 && g <= 255 && bl <= 255 {
+        return rgba(r, g, bl, 255)
+    }
+    return a
+}
+
+// ----------------------------------------------------------------------------
+// Deterministic PRNG (LCG mod 2^31)
+// ----------------------------------------------------------------------------
+
+fn rngNext(u32* state) u32 {
+    u32 cur = state
+    u64 next = u64(cur) * 1103515245 + 12345
+    u32 res = u32(next % 2147483648)
+    state = res
+    return res
+}
+
+fn rngUnit(u32* state) f64 {
+    return f64(rngNext(state) % 10000) / 10000.0
+}
+
+fn rngRange(u32* state, f64 lo, f64 hi) f64 {
+    return lo + (hi - lo) * rngUnit(state)
+}
+
+// ----------------------------------------------------------------------------
+// Vec3 operations
+// ----------------------------------------------------------------------------
+
+fn v3(f64 x, f64 y, f64 z) Vec3 {
+    return Vec3{x, y, z}
+}
+
+fn v3Add(Vec3 a, Vec3 b) Vec3 {
+    return Vec3{a.x + b.x, a.y + b.y, a.z + b.z}
+}
+
+fn v3Sub(Vec3 a, Vec3 b) Vec3 {
+    return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}
+}
+
+fn v3Scale(Vec3 a, f64 s) Vec3 {
+    return Vec3{a.x * s, a.y * s, a.z * s}
+}
+
+fn v3Mul(Vec3 a, Vec3 b) Vec3 {
+    return Vec3{a.x * b.x, a.y * b.y, a.z * b.z}
+}
+
+fn v3Neg(Vec3 a) Vec3 {
+    return Vec3{-a.x, -a.y, -a.z}
+}
+
+fn v3Dot(Vec3 a, Vec3 b) f64 {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn v3Cross(Vec3 a, Vec3 b) Vec3 {
+    return Vec3{
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    }
+}
+
+fn v3LenSq(Vec3 a) f64 {
+    return a.x * a.x + a.y * a.y + a.z * a.z
+}
+
+fn v3Len(Vec3 a) f64 {
+    return math.sqrt(v3LenSq(a))
+}
+
+fn v3Dist(Vec3 a, Vec3 b) f64 {
+    return v3Len(v3Sub(a, b))
+}
+
+fn v3DistSq(Vec3 a, Vec3 b) f64 {
+    return v3LenSq(v3Sub(a, b))
+}
+
+fn v3Norm(Vec3 a) Vec3 {
+    f64 l = v3Len(a)
+    if l < 0.000001 {
+        return Vec3{0.0, 1.0, 0.0}
+    }
+    return Vec3{a.x / l, a.y / l, a.z / l}
+}
+
+fn v3Lerp(Vec3 a, Vec3 b, f64 t) Vec3 {
+    return Vec3{
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t,
+        a.z + (b.z - a.z) * t,
+    }
+}
+
+fn v3RotY(Vec3 v, f64 ang) Vec3 {
+    f64 c = math.cos(ang)
+    f64 s = math.sin(ang)
+    return Vec3{v.x * c + v.z * s, v.y, -v.x * s + v.z * c}
+}
+
+fn v3RotX(Vec3 v, f64 ang) Vec3 {
+    f64 c = math.cos(ang)
+    f64 s = math.sin(ang)
+    return Vec3{v.x, v.y * c - v.z * s, v.y * s + v.z * c}
+}
+
+fn v3RotZ(Vec3 v, f64 ang) Vec3 {
+    f64 c = math.cos(ang)
+    f64 s = math.sin(ang)
+    return Vec3{v.x * c - v.y * s, v.x * s + v.y * c, v.z}
+}
+
+// ----------------------------------------------------------------------------
+// Mat4 operations (row-major 4x4)
+// ----------------------------------------------------------------------------
+
+fn mat4Identity() Mat4 {
+    return Mat4{[16]f64{
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    }}
+}
+
+fn mat4LookAt(Vec3 eye, Vec3 target, Vec3 worldUp) Mat4 {
+    // Camera looks along +Z in view space (left-handed view coordinates)
+    // so clipping against z >= nearZ is straightforward and positive.
+    Vec3 zAxis = v3Norm(v3Sub(target, eye))
+    Vec3 xAxis = v3Norm(v3Cross(worldUp, zAxis))
+    Vec3 yAxis = v3Cross(zAxis, xAxis)
+    return Mat4{[16]f64{
+        xAxis.x, xAxis.y, xAxis.z, -v3Dot(xAxis, eye),
+        yAxis.x, yAxis.y, yAxis.z, -v3Dot(yAxis, eye),
+        zAxis.x, zAxis.y, zAxis.z, -v3Dot(zAxis, eye),
+        0.0,     0.0,     0.0,     1.0,
+    }}
+}
+
+fn mat4TransformPoint(immut Mat4* mat, Vec3 p) Vec3 {
+    return Vec3{
+        mat.m[0] * p.x + mat.m[1] * p.y + mat.m[2] * p.z + mat.m[3],
+        mat.m[4] * p.x + mat.m[5] * p.y + mat.m[6] * p.z + mat.m[7],
+        mat.m[8] * p.x + mat.m[9] * p.y + mat.m[10] * p.z + mat.m[11],
+    }
+}
+
+fn cameraUpdateBasis(Camera* cam) {
+    f64 cp = math.cos(cam.pitch)
+    f64 sp = math.sin(cam.pitch)
+    f64 cy = math.cos(cam.yaw)
+    f64 sy = math.sin(cam.yaw)
+    cam.forward = v3Norm(Vec3{sy * cp, sp, cy * cp})
+    Vec3 worldUp = Vec3{0.0, 1.0, 0.0}
+    cam.right = v3Norm(v3Cross(worldUp, cam.forward))
+    cam.up = v3Cross(cam.forward, cam.right)
+    Vec3 target = v3Add(cam.pos, cam.forward)
+    cam.viewMat = mat4LookAt(cam.pos, target, worldUp)
+}
+
+// ----------------------------------------------------------------------------
+// AABB collision helpers
+// ----------------------------------------------------------------------------
+
+fn aabbOverlap(Vec3 aMin, Vec3 aMax, Vec3 bMin, Vec3 bMax) bool {
+    return aMin.x < bMax.x && aMax.x > bMin.x &&
+           aMin.y < bMax.y && aMax.y > bMin.y &&
+           aMin.z < bMax.z && aMax.z > bMin.z
+}
+
+fn aabbContainsPoint(Vec3 bMin, Vec3 bMax, Vec3 p) bool {
+    return p.x >= bMin.x && p.x <= bMax.x &&
+           p.y >= bMin.y && p.y <= bMax.y &&
+           p.z >= bMin.z && p.z <= bMax.z
+}

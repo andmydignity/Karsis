@@ -1413,7 +1413,7 @@ func (c *Checker) getOrInstantiateFuncWithOverrides(fd *syntax.FuncDecl, gargs [
 		c.prog.HasSecret = true
 	}
 
-	// main signature check: int main() or void main()
+	// main signature check: fn main() (returns nothing)
 	if fd.Name == "main" {
 		if fi.IsService {
 			c.err(fd.Pos, "main function cannot have the service modifier")
@@ -1424,8 +1424,8 @@ func (c *Checker) getOrInstantiateFuncWithOverrides(fd *syntax.FuncDecl, gargs [
 		if len(fd.Params) > 0 {
 			c.err(fd.Pos, "main function must take no parameters")
 		}
-		if len(fi.Returns) != 1 || (fi.Returns[0].Type.Kind != I32 && fi.Returns[0].Type.Kind != Void) {
-			c.err(fd.Pos, "main function must return int or void")
+		if len(fi.Returns) != 1 || fi.Returns[0].Type.Kind != Void {
+			c.err(fd.Pos, "main function must return nothing")
 		}
 	}
 

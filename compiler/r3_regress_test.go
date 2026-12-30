@@ -126,8 +126,8 @@ func TestR3CheckPathSetsLocalRoot(t *testing.T) {
 
 import "helper"
 
-fn main() i32 {
-    return helper.val()
+fn main() {
+    _ = helper.val()
 }
 `
 	if err := os.WriteFile(filepath.Join(pkgDir, "main.krs"), []byte(mainSrc), 0o644); err != nil {

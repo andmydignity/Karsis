@@ -17,11 +17,11 @@ func TestR8IsValidIdentRejectsNonASCII(t *testing.T) {
 
 func TestR8TiledCompositeLitInHeaderReportsError(t *testing.T) {
 	src := `package main
-fn main() i32 {
+fn main() {
     if tiled[4] i32{1, 2, 3, 4}[0] == 1 {
-        return 1
+        _ = 1
     }
-    return 0
+    return
 }
 `
 	lx := NewLexer("test.krs", src)

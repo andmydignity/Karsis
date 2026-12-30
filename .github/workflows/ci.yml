@@ -78,7 +78,7 @@ jobs:
           RES=$(clang -print-resource-dir)/include
           cat <<'EOF' > /tmp/metal_smoke.krs
           import std/metal
-          fn main() i32 {
+          fn main() {
               metal.fence(metal.BarrierKind.FULL)
               bool saved = metal.irqSave()
               metal.irqDisable()
@@ -88,7 +88,6 @@ jobs:
               metal.tlbFlushAll()
               metal.tlbFlushAsid(u16(1))
               metal.irqRestore(saved)
-              return 0
           }
           EOF
           ./karsis --metal --target=aarch64-linux-gnu --emit-c --out-dir=/tmp/bm_a64 /tmp/metal_smoke.krs

@@ -9,8 +9,8 @@ import (
 func TestR4CheckInMemorySetsIsKarex(t *testing.T) {
 	s := newServer()
 	src := `package main
-fn main() i32 {
-    return 0
+fn main() {
+    return
 }
 `
 	progKrx, _, diags := s.checkInMemory("/tmp/test.krx", src, "main", "main")
@@ -43,7 +43,7 @@ func TestR4CheckAndPublishMainCollisionUsesRootKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	rootFile := filepath.Join(projDir, "app.krs")
-	rootSrc := "package main\n\nimport \"main\" as m\n\nfn main() i32 {\n    return m.helper()\n}\n"
+	rootSrc := "package main\n\nimport \"main\" as m\n\nfn main() {\n    _ = m.helper()\n}\n"
 	if err := os.WriteFile(rootFile, []byte(rootSrc), 0o644); err != nil {
 		t.Fatal(err)
 	}

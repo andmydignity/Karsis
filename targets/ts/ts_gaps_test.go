@@ -16,7 +16,7 @@ struct Pair {
     i32 b
 }
 
-fn main() i32 {
+fn main() {
     // pointer auto-deref
     i32 v = 10
     i32* p = &v
@@ -58,7 +58,7 @@ fn main() i32 {
     _ = z
 
     _ = sl
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -78,6 +78,7 @@ fn main() i32 {
 
 func TestTSStmtGapsEndToEnd(t *testing.T) {
 	src := `package main
+import std/os
 
 fn pair() (i32, i32) {
     return {1, 2}
@@ -94,7 +95,7 @@ fn retWithEnsure(i32 x) (i32 res) {
     return x
 }
 
-fn main() i32 {
+fn main() {
     // multi-return assign into Vec/Slot index
     vec[i32] v = vec[i32]{0, 0}
     slot[i32] s = slot[i32]{}
@@ -112,9 +113,9 @@ fn main() i32 {
 
     i32 r = retWithEnsure(3)
     if r != 3 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())

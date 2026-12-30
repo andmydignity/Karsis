@@ -31,7 +31,7 @@ struct Elem {
     cold f64 tag
 }
 fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
-fn main() i32 {
+fn main() {
     [4]Elem c = [4]Elem{Elem{10.0, 2.0, 3.0, 40.0}, Elem{1.0, 1.0, 1.0, 1.0}, Elem{0.0, 0.0, 0.0, 0.0}, Elem{0.0, 0.0, 0.0, 0.0}}
     c[0].x = 20.0
     c[0].alive = 5.0
@@ -43,7 +43,7 @@ fn main() i32 {
     c[0].tag += 10.0
     f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -58,7 +58,7 @@ struct Elem {
     cold f64 tag
 }
 fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
-fn main() i32 {
+fn main() {
     tiled [4]Elem c = tiled [4]Elem{Elem{10.0, 2.0, 3.0, 40.0}, Elem{1.0, 1.0, 1.0, 1.0}, Elem{0.0, 0.0, 0.0, 0.0}, Elem{0.0, 0.0, 0.0, 0.0}}
     c[0].x = 20.0
     c[0].alive = 5.0
@@ -70,7 +70,7 @@ fn main() i32 {
     c[0].tag += 10.0
     f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -85,7 +85,7 @@ struct Elem {
     cold f64 tag
 }
 fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
-fn main() i32 {
+fn main() {
     vec[Elem] c = vec[Elem]{}
     _ = c.push(Elem{10.0, 2.0, 3.0, 40.0})
     c[0].x = 20.0
@@ -98,7 +98,7 @@ fn main() i32 {
     c[0].tag += 10.0
     f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -113,7 +113,7 @@ struct Elem {
     cold f64 tag
 }
 fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
-fn main() i32 {
+fn main() {
     tiled vec[Elem] c = tiled vec[Elem]{}
     _ = c.push(Elem{10.0, 2.0, 3.0, 40.0})
     c[0].x = 20.0
@@ -126,7 +126,7 @@ fn main() i32 {
     c[0].tag += 10.0
     f64 total = sumElem(c[0])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -141,7 +141,7 @@ struct Elem {
     cold f64 tag
 }
 fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
-fn main() i32 {
+fn main() {
     slot[Elem] c = slot[Elem]{}
     slot.Handle h = c.insert(Elem{10.0, 2.0, 3.0, 40.0})
     slot.Handle h2 = c.insert(Elem{1.0, 1.0, 1.0, 1.0})
@@ -156,7 +156,7 @@ fn main() i32 {
     c[h].tag += 10.0
     f64 total = sumElem(c[h])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},
@@ -171,7 +171,7 @@ struct Elem {
     cold f64 tag
 }
 fn sumElem(Elem e) f64 { return e.x + e.alive + e.gen + e.tag }
-fn main() i32 {
+fn main() {
     tiled slot[Elem] c = tiled slot[Elem]{}
     slot.Handle h = c.insert(Elem{10.0, 2.0, 3.0, 40.0})
     slot.Handle h2 = c.insert(Elem{1.0, 1.0, 1.0, 1.0})
@@ -186,7 +186,7 @@ fn main() i32 {
     c[h].tag += 10.0
     f64 total = sumElem(c[h])
     if total > 100.5 && total < 101.5 { _ = io.print("OK") } else { _ = io.print("BAD") }
-    return 0
+    return
 }
 `,
 		},

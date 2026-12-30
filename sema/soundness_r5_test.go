@@ -37,7 +37,7 @@ struct Box {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR5Err(t, "multi_assign_invalidates_this_field", `package main
 fn pair() (i32 x, i32 y) {
@@ -57,7 +57,7 @@ struct Box {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR5Err(t, "inc_invalidates_this_field_not_zero", `package main
 struct Box {
@@ -70,7 +70,7 @@ struct Box {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 }
 
 // Bug 2: Stale GuardPred on guarded-NIL variables after `this.<field>` mutation,
@@ -131,7 +131,7 @@ fn f(net.TcpConn? opt) {
     net.TcpConn c = net.TcpConn(opt)
     _ = c
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "requires proving")
+fn main() { return}`, Options{VRACheck: true}, "requires proving")
 
 	expectR5OK(t, "checked_nullable_std_struct_unwrap_ok", `package main
 import std/net
@@ -141,7 +141,7 @@ fn f(net.TcpConn? opt) {
         _ = c
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 4: Nullable unwrap casts must not strip IsImmut on view[T] or *T.
@@ -194,21 +194,21 @@ fn f(bitset[16] b) {
     u8 x = u8(b)
     _ = x
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot be proved lossless")
+fn main() { return}`, Options{VRACheck: true}, "cannot be proved lossless")
 
 	expectR5OK(t, "bitset8_to_ui8_ok", `package main
 fn f(bitset[8] b) {
     u8 x = u8(b)
     _ = x
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 
 	expectR5OK(t, "bitset16_to_ui16_ok", `package main
 fn f(bitset[16] b) {
     u16 x = u16(b)
     _ = x
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 6: Loop termination checker bypasses for s.Post == nil (NE non-unit steps &
@@ -222,7 +222,7 @@ fn f(i32 n) {
         i += 2
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "ne_non_unit_assign_add", `package main
 fn f(i32 n) {
@@ -231,7 +231,7 @@ fn f(i32 n) {
         i = i + 2
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "ne_oscillating_branches", `package main
 fn f(i32 n, bool cond) {
@@ -244,7 +244,7 @@ fn f(i32 n, bool cond) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5OK(t, "ne_unit_step_ok", `package main
 fn f(i32 n) {
@@ -253,7 +253,7 @@ fn f(i32 n) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 
 	// s.Post != nil: compound ops, multi-assign, bound-advancing posts
 	expectR5Err(t, "post_mul_eq", `package main
@@ -261,21 +261,21 @@ fn f(i32 n) {
     for i32 i = 1; i < n; i *= 1 {
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_div_eq", `package main
 fn f(i32 n) {
     for i32 i = 10; i > n; i /= 2 {
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_mod_eq", `package main
 fn f(i32 n) {
     for i32 i = 1; i < n; i %= 10 {
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_multi_assign_loop_var", `package main
 fn pair() (i32 x, i32 y) {
@@ -289,7 +289,7 @@ fn f(i32 n) {
     }
     _ = a
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_bound_advancing_inc", `package main
 fn f(i32 x) {
@@ -297,7 +297,7 @@ fn f(i32 x) {
         _ = i
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 
 	expectR5Err(t, "post_bound_advancing_plus_eq", `package main
 fn f(i32 x) {
@@ -305,5 +305,5 @@ fn f(i32 x) {
         _ = i
     }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot prove loop termination")
+fn main() { return}`, Options{}, "cannot prove loop termination")
 }

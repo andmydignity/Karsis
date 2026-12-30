@@ -17,7 +17,7 @@ func TestR2StdlibConvStrBuf(t *testing.T) {
 			name: "strbuf_all_methods_ok",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     conv.StrBuf[64] b = conv.StrBuf[64]()
     b.reset()
     b.str("hello")
@@ -29,16 +29,16 @@ fn main() i32 {
     _ = b.len()
     _ = b.err()
     _ = b.raw()
-    return 0
+    return
 }`,
 		},
 		{
 			name: "strbuf_zero_len_err",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     _ = conv.StrBuf[0]()
-    return 0
+    return
 }`,
 			err: "const N > 0",
 		},
@@ -49,7 +49,7 @@ import std/conv
 fn f(immut conv.StrBuf[16] b) {
     b.reset()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 		{
@@ -59,17 +59,17 @@ import std/conv
 fn f(immut conv.StrBuf[16] b) {
     b.fmt(1)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 		{
 			name: "strbuf_fmt_bad_argc",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmt()
-    return 0
+    return
 }`,
 			err: "expects 1 argument",
 		},
@@ -81,17 +81,17 @@ fn f(secret i32 s) {
     b := conv.StrBuf[16]()
     b.fmt(s)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "secret",
 		},
 		{
 			name: "strbuf_fmt_bad_type_err",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmt(1.5)
-    return 0
+    return
 }`,
 			err: "does not support",
 		},
@@ -99,10 +99,10 @@ fn main() i32 {
 			name: "strbuf_fmt_radix_bad_base",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmtRadix(10, 40)
-    return 0
+    return
 }`,
 			err: "base",
 		},
@@ -110,10 +110,10 @@ fn main() i32 {
 			name: "strbuf_fmt_radix_bad_argc",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmtRadix(10)
-    return 0
+    return
 }`,
 			err: "expects 2 arguments",
 		},
@@ -124,17 +124,17 @@ import std/conv
 fn f(immut conv.StrBuf[16] b) {
     b.fmtFloat(1.0, 2)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 		{
 			name: "strbuf_fmt_float_bad_argc",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmtFloat(1.0)
-    return 0
+    return
 }`,
 			err: "expects 2 arguments",
 		},
@@ -142,10 +142,10 @@ fn main() i32 {
 			name: "strbuf_fmt_float_bad_type",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmtFloat(42, 2)
-    return 0
+    return
 }`,
 			err: "float or double",
 		},
@@ -153,10 +153,10 @@ fn main() i32 {
 			name: "strbuf_fmt_float_bad_prec_type",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.fmtFloat(1.5, true)
-    return 0
+    return
 }`,
 			err: "cannot pass",
 		},
@@ -164,10 +164,10 @@ fn main() i32 {
 			name: "strbuf_str_bad_arg",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     b.str(123)
-    return 0
+    return
 }`,
 			err: "cannot pass",
 		},
@@ -189,7 +189,7 @@ fn useConn(net.TcpConn c, immut view[u8] wbuf, view[u8] rbuf) {
     _ = c.shutdownWrite()
     _ = c.close()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "net_listener_udp_methods_ok",
@@ -203,7 +203,7 @@ fn useOther(net.TcpListener l, net.UdpSocket u, view[u8] buf, net.SocketAddr add
     _, _ = u.sendTo(buf, addr)
     _ = u.close()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "net_immut_recv_err",
@@ -212,7 +212,7 @@ import std/net
 fn bad(immut net.TcpConn c) {
     _ = c.close()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot call mutating method net.TcpConn.close on immut",
 		},
 		{
@@ -222,7 +222,7 @@ import std/net
 fn bad(net.TcpConn c) {
     _, _ = c.read()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "expects 1 argument",
 		},
 		{
@@ -240,26 +240,26 @@ fn useFS(fs.File f, fs.Dir d, view[u8] buf, view[secret u8] sbuf, view[char] nam
     _, _, _ = d.next(name)
     _ = d.close()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "time_duration_to_ok",
 			src: `package main
 import std/time
-fn main() i32 {
+fn main() {
     d := time.from[time.MS](50)
     _ = d.to[time.MS]()
-    return 0
+    return
 }`,
 		},
 		{
 			name: "time_duration_to_bad_unit",
 			src: `package main
 import std/time
-fn main() i32 {
+fn main() {
     d := time.from[time.MS](50)
     _ = d.to[0]()
-    return 0
+    return
 }`,
 			err: "Unit > 0",
 		},
@@ -267,10 +267,10 @@ fn main() i32 {
 			name: "time_duration_to_bad_argc",
 			src: `package main
 import std/time
-fn main() i32 {
+fn main() {
     d := time.from[time.MS](50)
     _ = d.to[time.MS](1)
-    return 0
+    return
 }`,
 			err: "expects 0 argument",
 		},
@@ -283,15 +283,15 @@ fn useChunk(io.Chunk[16] ch) {
     _ = ch.err()
     _ = ch.raw()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "stdlib_unknown_func_err",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     _ = conv.doesNotExist()
-    return 0
+    return
 }`,
 			err: "no function",
 		},
@@ -299,9 +299,9 @@ fn main() i32 {
 			name: "stdlib_struct_ctor_bad_arg",
 			src: `package main
 import std/metal
-fn main() i32 {
+fn main() {
     _ = metal.PhysAddr(true)
-    return 0
+    return
 }`,
 			err: "cannot construct",
 		},
@@ -309,9 +309,9 @@ fn main() i32 {
 			name: "stdlib_enum_bad_member",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     _ = conv.Err.NoSuch
-    return 0
+    return
 }`,
 			err: "no member",
 		},
@@ -325,7 +325,7 @@ func TestR2StdlibMetalExtra(t *testing.T) {
 
 	testkit.CheckOK(t, `package main
 import std/metal
-fn main() i32 {
+fn main() {
     pa := metal.PhysAddr(0x1000)
     _ = pa.value()
     pf := pa.toPageFrame()
@@ -336,7 +336,7 @@ fn main() i32 {
     va := metal.VirtAddr(0x2000)
     _ = va.value()
     _ = va.isPageAligned()
-    return 0
+    return
 }`, testkit.Metal())
 }
 
@@ -371,13 +371,13 @@ pub fn addOne(i32 v) i32 {
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.Magic
     _ = lib.Color.Red
     p := lib.Point(1, 2)
     _ = p.sum()
     _ = lib.addOne(10)
-    return 0
+    return
 }`,
 		})
 	})
@@ -389,9 +389,9 @@ fn hidden() i32 { return 1 }
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.hidden()
-    return 0
+    return
 }`,
 		}, nil, "private")
 	})
@@ -403,9 +403,9 @@ struct Secret { pub i32 x }
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.Secret()
-    return 0
+    return
 }`,
 		}, nil, "private")
 	})
@@ -417,9 +417,9 @@ const i32 privConst = 1
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.privConst
-    return 0
+    return
 }`,
 		}, nil, "private")
 	})
@@ -431,9 +431,9 @@ enum PrivE { A }
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.PrivE.A
-    return 0
+    return
 }`,
 		}, nil, "private")
 	})
@@ -445,9 +445,9 @@ pub const i32 X = 1
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.Nope
-    return 0
+    return
 }`,
 		}, nil, "no exported member")
 	})
@@ -459,9 +459,9 @@ pub const i32 X = 1
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.Nope()
-    return 0
+    return
 }`,
 		}, nil, "no exported function")
 	})
@@ -473,9 +473,9 @@ pub enum PubE { A }
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     _ = lib.PubE.Missing
-    return 0
+    return
 }`,
 		}, nil, "no member")
 	})
@@ -490,10 +490,10 @@ pub struct Boxed {
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     b := lib.Boxed(1)
     _ = b.v
-    return 0
+    return
 }`,
 		}, nil, "private")
 	})
@@ -509,10 +509,10 @@ pub struct Boxed {
 `,
 			"main.krs": `package main
 import "lib"
-fn main() i32 {
+fn main() {
     b := lib.Boxed(1)
     _ = b.hidden()
-    return 0
+    return
 }`,
 		}, nil, "private")
 	})
@@ -559,55 +559,55 @@ const bitset[8] BS4 = BS1 | BS2
 const bitset[8] BS5 = BS1 ^ BS2
 const bitset[8] BS6 = BS1 << 1
 const bitset[8] BS7 = BS1 >> 1
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "const_div_by_zero_err",
 			src: `package main
 const i32 Z = 10 / 0
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 		{
 			name: "const_mod_by_zero_err",
 			src: `package main
 const i32 Z = 10 % 0
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 		{
 			name: "const_float_div_by_zero_err",
 			src: `package main
 const f64 Z = 1.0 / 0.0
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 		{
 			name: "const_bitset_shift_oob_err",
 			src: `package main
 const bitset[8] B = bitset[8](1) << 9
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 		{
 			name: "const_bitset_overflow_err",
 			src: `package main
 const bitset[4] B = bitset[4](99)
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 		{
 			name: "const_unsigned_neg_err",
 			src: `package main
 const u32 U = -u32(1)
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 		{
 			name: "const_int_conv_overflow_err",
 			src: `package main
 const i8 O = i8(200)
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant",
 		},
 	})
@@ -627,11 +627,11 @@ struct Holder {
     Holder(i32 b) { this.base = b }
     pub fn echo[type T](T v) T immut { return v }
 }
-fn main() i32 {
+fn main() {
     h := Holder(1)
     _ = h.echo[i32](5)
     _ = h.echo(true)
-    return 0
+    return
 }`,
 		},
 		{
@@ -642,10 +642,10 @@ struct Holder {
     Holder(i32 b) { this.base = b }
     pub fn echo[type T](T v) T immut { return v }
 }
-fn main() i32 {
+fn main() {
     h := Holder(1)
     _ = h.echo[i32, bool](5)
-    return 0
+    return
 }`,
 			err: "expects 1 type argument",
 		},
@@ -660,7 +660,7 @@ struct Holder {
 fn f(immut Holder h) {
     _ = h.bump(1)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "immut",
 		},
 		{
@@ -674,7 +674,7 @@ fn isNil[type T](T? x) bool { return x == nil }
 fn blen[usize N](bitset[N] b) usize { return N }
 struct Pair[type A, type B] { pub A a; pub B b; Pair(A a, B b) { this.a = a; this.b = b } }
 fn first[type A, type B](Pair[A, B] p) A { return p.a }
-fn main() i32 {
+fn main() {
     i32 x = 5
     _ = deref(&x)
     [3]i32 arr = [3]i32{1, 2, 3}
@@ -689,18 +689,18 @@ fn main() i32 {
     _ = blen(bs)
     p := Pair[i32, bool](1, true)
     _ = first(p)
-    return 0
+    return
 }`,
 		},
 		{
 			name: "unify_conflicting_const_array_len_err",
 			src: `package main
 fn sameLen[usize N]([N]i32 a, [N]i32 b) usize { return N }
-fn main() i32 {
+fn main() {
     [2]i32 a = [2]i32{1, 2}
     [3]i32 b = [3]i32{1, 2, 3}
     _ = sameLen(a, b)
-    return 0
+    return
 }`,
 			err: "conflicting",
 		},
@@ -708,11 +708,11 @@ fn main() i32 {
 			name: "unify_conflicting_type_err",
 			src: `package main
 fn same[type T](T a, T b) T { return a }
-fn main() i32 {
+fn main() {
     i32 x = 1
     bool y = true
     _ = same(x, y)
-    return 0
+    return
 }`,
 			err: "conflicting",
 		},
@@ -720,9 +720,9 @@ fn main() i32 {
 			name: "unify_cannot_deduce_err",
 			src: `package main
 fn makeZero[type T]() T { return 0 }
-fn main() i32 {
+fn main() {
     _ = makeZero()
-    return 0
+    return
 }`,
 			err: "cannot deduce",
 		},
@@ -738,29 +738,29 @@ fn sumAll(i32 head, i32... rest) i32 {
     }
     return s
 }
-fn main() i32 {
+fn main() {
     [2]i32 more = [2]i32{3, 4}
     _ = sumAll(1)
     _ = sumAll(1, 2)
     _ = sumAll(1, more...)
-    return 0
+    return
 }`,
 		},
 		{
 			name: "variadic_too_few_args_err",
 			src: `package main
 fn vf(i32 a, i32... rest) {}
-fn main() i32 { vf(); return 0 }`,
+fn main() { vf(); return}`,
 			err: "at least 1 argument",
 		},
 		{
 			name: "variadic_ellipsis_not_last_err",
 			src: `package main
 fn vf(i32 a, i32... rest) {}
-fn main() i32 {
+fn main() {
     [2]i32 more = [2]i32{1, 2}
     vf(1, more..., 3)
-    return 0
+    return
 }`,
 			err: "last argument",
 		},
@@ -768,10 +768,10 @@ fn main() i32 {
 			name: "non_variadic_ellipsis_err",
 			src: `package main
 fn nf(view[i32] a) {}
-fn main() i32 {
+fn main() {
     [2]i32 more = [2]i32{1, 2}
     nf(more...)
-    return 0
+    return
 }`,
 			err: "non-variadic",
 		},
@@ -797,7 +797,7 @@ struct S {
         }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ctor_switch_default_all_assign_ok",
@@ -818,7 +818,7 @@ struct S {
         }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ctor_early_return_unassigned_err",
@@ -832,7 +832,7 @@ struct S {
         this.x = 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "without definitely assigning",
 		},
 		{
@@ -845,7 +845,7 @@ struct S {
         this.x = y
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "before it is definitely assigned",
 		},
 		{
@@ -858,7 +858,7 @@ struct S {
         this.x = 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot take address",
 		},
 		{
@@ -872,7 +872,7 @@ struct S {
     }
     pub fn get() i32 immut { return this.x }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cannot call method",
 		},
 		{
@@ -884,7 +884,7 @@ struct S {
         this.a[0] = 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "partial write",
 		},
 		{
@@ -896,7 +896,7 @@ struct S {
         this.x += 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "before it is definitely assigned",
 		},
 	})
@@ -916,7 +916,7 @@ fn f() {
         i--
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "reverses",
 		},
 		{
@@ -928,7 +928,7 @@ fn f(i32 n) {
         n++
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "mutates loop bound",
 		},
 		{
@@ -939,7 +939,7 @@ fn f() {
         i = 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "resets loop variable",
 		},
 		{
@@ -950,7 +950,7 @@ fn f() {
         _ = &i
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "takes address of loop variable",
 		},
 		{
@@ -962,7 +962,7 @@ fn f(i32 n) {
         _ = &n
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "takes address of loop bound",
 		},
 		{
@@ -974,7 +974,7 @@ fn f() {
         i -= 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "progress",
 		},
 		{
@@ -986,7 +986,7 @@ fn f() {
         i += 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "progress",
 		},
 		{
@@ -998,7 +998,7 @@ fn f() {
         i = 5
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "only assigned constants",
 		},
 		{
@@ -1010,7 +1010,7 @@ fn f() {
         i = i + 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "loop_reversed_cond_ok",
@@ -1022,7 +1022,7 @@ fn f(i32 n) {
         i++
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "infinite_loop_in_non_main_err",
@@ -1032,17 +1032,17 @@ fn f() {
         break
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "infinite loop",
 		},
 		{
 			name: "infinite_loop_in_main_with_break_ok",
 			src: `package main
-fn main() i32 {
+fn main() {
     loop {
         break
     }
-    return 0
+    return
 }`,
 		},
 	})
@@ -1057,19 +1057,19 @@ func TestR2StmtsAndRanges(t *testing.T) {
 		{
 			name: "array_range_lit_ok",
 			src: `package main
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1..4}
     _ = a
-    return 0
+    return
 }`,
 		},
 		{
 			name: "array_range_lit_wrong_len_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1..3}
     _ = a
-    return 0
+    return
 }`,
 			err: "produces 3 element",
 		},
@@ -1080,75 +1080,75 @@ fn f(i32 n) {
     [4]i32 a = [4]i32{1..n}
     _ = a
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "compile-time constants",
 		},
 		{
 			name: "array_lit_single_elem_wrong_len_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     [3]i32 a = [3]i32{1}
     _ = a
-    return 0
+    return
 }`,
 			err: "has 1 element, expected 3",
 		},
 		{
 			name: "array_lit_range_mixed_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1..2, 3}
     _ = a
-    return 0
+    return
 }`,
 			err: "range initializer cannot be combined",
 		},
 		{
 			name: "for_range_invalid_type_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     for _, v := range 42 {
         _ = v
     }
-    return 0
+    return
 }`,
 			err: "cannot range over",
 		},
 		{
 			name: "for_range_shadow_key_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 i = 0
     [2]i32 a = [2]i32{1, 2}
     for i, _ := range a {
         _ = i
     }
-    return 0
+    return
 }`,
 			err: "shadows",
 		},
 		{
 			name: "for_range_shadow_val_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 v = 0
     [2]i32 a = [2]i32{1, 2}
     for _, v := range a {
         _ = v
     }
-    return 0
+    return
 }`,
 			err: "shadows",
 		},
 		{
 			name: "for_range_dup_vars_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     [2]i32 a = [2]i32{1, 2}
     for k, k := range a {
         _ = k
     }
-    return 0
+    return
 }`,
 			err: "redeclared",
 		},
@@ -1156,18 +1156,18 @@ fn main() i32 {
 			name: "for_range_box_array_err",
 			src: `package main
 box B { pub i32 x }
-fn main() i32 {
+fn main() {
     [2]B arr = [2]B{}
     for _, v := range arr {
         _ = v
     }
-    return 0
+    return
 }`,
 			err: "non-copyable box",
 		},
 	})
 	testkit.CheckOK(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     for i, x := range v {
         _ = i
@@ -1178,7 +1178,7 @@ fn main() i32 {
         _ = h
         _ = x
     }
-    return 0
+    return
 }`, testkit.Karex())
 }
 
@@ -1195,10 +1195,10 @@ struct Boxed { pub i32 v }
 fn checkOpt(Boxed? p) {
     require p == nil || p.v >= 0
 }
-fn main() i32 {
+fn main() {
     Boxed? q = nil
     checkOpt(q)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1207,7 +1207,7 @@ fn main() i32 {
 fn bad(i32 x) {
     require x < 0 || x > 10
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "||",
 		},
 		{
@@ -1220,7 +1220,7 @@ fn caller(i32 n) {
     require 0 <= n <= 100
     needEven(n * 2)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "congruence_contract_ne_zero_ok",
@@ -1232,7 +1232,7 @@ fn caller(i32 n) {
     require 0 <= n <= 100
     needOdd(n * 2 + 1)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "congruence_contract_fail",
@@ -1244,7 +1244,7 @@ fn caller(i32 n) {
     require 0 <= n <= 100
     needEven(n * 2 + 1)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "congruence",
 		},
 		{
@@ -1264,25 +1264,25 @@ fn caller(i32 x, i32 y) {
         needNe(x, z)
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "sibling_conflict_mut_borrow_err",
 			src: `package main
 fn inc(i32* p) i32 { p += 1; return p }
-fn main() i32 {
+fn main() {
     i32 x = 0
     _ = inc(&x) + inc(&x)
-    return 0
+    return
 }`,
 			err: "conflict",
 		},
 	})
 	testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     _ = v.push(1) == v.pop()
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "conflict")
 }
 
@@ -1297,7 +1297,7 @@ func TestR2InterfacesExhaustive(t *testing.T) {
 			src: `package main
 interface I { fn m() i32 immut }
 fn f(I x) {}
-fn main() i32 { f(42); return 0 }`,
+fn main() { f(42); return}`,
 			err: "only structs",
 		},
 		{
@@ -1306,7 +1306,7 @@ fn main() i32 { f(42); return 0 }`,
 interface I { fn m() i32 immut }
 struct S { pub i32 x }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "does not implement",
 		},
 		{
@@ -1315,7 +1315,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m() i32 immut }
 struct S { fn m() i32 immut { return 1 } }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "must be public",
 		},
 		{
@@ -1324,7 +1324,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m() i32 immut }
 struct S { pub fn m[type T]() i32 immut { return 1 } }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "does not implement interface I method",
 		},
 		{
@@ -1333,7 +1333,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m() i32 immut }
 struct S { pub fn m() i32 { return 1 } }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "must be immut",
 		},
 		{
@@ -1342,7 +1342,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m(i32 a) i32 immut }
 struct S { pub fn m() i32 immut { return 1 } }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "parameter(s)",
 		},
 		{
@@ -1351,7 +1351,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m(i32 a) i32 immut }
 struct S { pub fn m(bool a) i32 immut { return 1 } }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "parameter 0 has type",
 		},
 		{
@@ -1360,7 +1360,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m() i32 immut }
 struct S { pub fn m() immut {} }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "return",
 		},
 		{
@@ -1369,7 +1369,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 interface I { fn m() i32 immut }
 struct S { pub fn m() bool immut { return true } }
 fn f(I x) {}
-fn main() i32 { S s = S{}; f(s); return 0 }`,
+fn main() { S s = S{}; f(s); return}`,
 			err: "return",
 		},
 	})
@@ -1381,7 +1381,7 @@ fn main() i32 { S s = S{}; f(s); return 0 }`,
 
 func TestR2ContainerMethodsKarex(t *testing.T) {
 	testkit.CheckOK(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     v.reserve(4)
     _ = v.push(10)
@@ -1400,45 +1400,45 @@ fn main() i32 {
     _ = s.isEmpty()
     _ = s.remove(h)
     s.clear()
-    return 0
+    return
 }`, testkit.Karex())
 
 	testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     _ = v.noSuch()
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "no method")
 
 	testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     _ = v.push()
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "expects 1 argument")
 
 	testkit.CheckErrOpts(t, `package main
 fn f(immut vec[i32] v) {
     v.clear()
 }
-fn main() i32 { return 0 }`, []testkit.Opt{testkit.Karex()}, "immut receiver")
+fn main() { return}`, []testkit.Opt{testkit.Karex()}, "immut receiver")
 
 	testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     _ = v.push(true)
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "cannot pass")
 
 	testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     vec[i32] v = vec[i32]{}
     for i, x := range v {
         _ = i
         _ = x
         v.clear()
     }
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "while iterating")
 }
 
@@ -1456,7 +1456,7 @@ fn f() {
         break
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "infinite loop is only permitted",
 		},
 		{
@@ -1467,7 +1467,7 @@ fn f() {
         break
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "constant condition",
 		},
 		{
@@ -1479,7 +1479,7 @@ fn f(i32 n) {
         j++
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "no condition variable advances",
 		},
 		{
@@ -1489,7 +1489,7 @@ fn f() {
     for i32 i = 0; i < 10; i-- {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "decrements with <",
 		},
 		{
@@ -1499,7 +1499,7 @@ fn f() {
     for i32 i = 10; i > 0; i++ {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "increments with >",
 		},
 		{
@@ -1509,7 +1509,7 @@ fn f() {
     for i32 i = 0; i < 10; i += 0 {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "step is 0",
 		},
 		{
@@ -1519,7 +1519,7 @@ fn f() {
     for i32 i = 0; i < 10; i -= 1 {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "steps down with < condition",
 		},
 		{
@@ -1531,7 +1531,7 @@ fn f(i32 d) {
         i = i + d
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "no progressing update",
 		},
 		{
@@ -1544,7 +1544,7 @@ fn f() {
         i = next()
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "no progressing update",
 		},
 		{
@@ -1556,7 +1556,7 @@ fn f() {
         i = i - 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }
@@ -1574,22 +1574,22 @@ struct Pair { pub i32 a; pub i32 b }
 fn check(i32 x, Pair p, view[i32] arr) {
     require 0 <= x <= 10, x != -1, arr.len >= 1
 }
-fn main() i32 {
+fn main() {
     i32 n = 5
     Pair q = Pair{1, 2}
     [2]i32 data = [2]i32{1, 2}
     check(n, q, data[0:2])
-    return 0
+    return
 }`,
 		},
 		{
 			name: "sibling_conflict_strbuf",
 			src: `package main
 import std/conv
-fn main() i32 {
+fn main() {
     b := conv.StrBuf[16]()
     _ = b.len() == b.len()
-    return 0
+    return
 }`,
 		},
 		{
@@ -1599,72 +1599,72 @@ fn side() i32 { return 1 }
 fn bad(i32 x) {
     require x < side()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "call",
 		},
 		{
 			name: "array_oob_and_bad_slice_errs",
 			src: `package main
-fn main() i32 {
+fn main() {
     [3]i32 a = [3]i32{1, 2, 3}
     _ = a[5]
-    return 0
+    return
 }`,
 			err: "out of bounds",
 		},
 		{
 			name: "bad_binary_op_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     _ = 1 + true
-    return 0
+    return
 }`,
 			err: "operator",
 		},
 		{
 			name: "bad_unary_not_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     _ = !42
-    return 0
+    return
 }`,
 			err: "bool",
 		},
 		{
 			name: "bad_index_non_container_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 x = 1
     _ = x[0]
-    return 0
+    return
 }`,
 			err: "cannot index",
 		},
 		{
 			name: "bad_slice_non_container_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 x = 1
     _ = x[0:1]
-    return 0
+    return
 }`,
 			err: "cannot slice",
 		},
 		{
 			name: "undef_ident_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     _ = noSuchVar
-    return 0
+    return
 }`,
 			err: "undefined",
 		},
 		{
 			name: "undef_func_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     _ = noSuchFunc()
-    return 0
+    return
 }`,
 			err: "undefined",
 		},
@@ -1672,9 +1672,9 @@ fn main() i32 {
 			name: "struct_ctor_no_ctor_with_args_err",
 			src: `package main
 struct S { pub i32 x }
-fn main() i32 {
+fn main() {
     _ = S(1)
-    return 0
+    return
 }`,
 			err: "no constructor",
 		},

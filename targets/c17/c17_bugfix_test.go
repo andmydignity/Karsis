@@ -21,9 +21,9 @@ fn earlyPub(secret u64 k) i32 {
     return 7
 }
 
-fn main() i32 {
+fn main() {
     secret u64 k = 0
-    return earlyPub(k) - 42
+    _ = earlyPub(k) - 42
 }
 `
 	res := testkit.CheckOK(t, src)

@@ -12,15 +12,16 @@ import (
 
 func TestBitset64Emission(t *testing.T) {
 	src := `package main
-fn main() i32 {
+import std/os
+fn main() {
     bitset[64] b = bitset[64](0)
     b[3] = true
     b[3] = false
     bool set = b[3]
     if set {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -42,14 +43,15 @@ func TestRuntimeErrEnumsAndEmission(t *testing.T) {
 	src := `package main
 import std/conv
 import std/io
+import std/os
 
-fn main() i32 {
+fn main() {
     conv.Err ce = conv.Err.OK
     io.Err ie = io.Err.OK
     if ce == conv.Err.OK && ie == io.Err.OK {
-        return 0
+        return
     }
-    return 1
+    os.exit(1)
 }
 `
 	mainTS, runtimeTS, _ := testkit.EmitTS(t, src)
@@ -71,11 +73,11 @@ func TestTimeElapsedDurationTo(t *testing.T) {
 	src := `package main
 import std/time
 
-fn main() i32 {
+fn main() {
     time.Instant t0 = time.now()
     u64 ms = t0.elapsed().to[time.MS]()
     _ = ms
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -90,6 +92,7 @@ fn main() i32 {
 
 func TestViewWrappingFromArrayAndVec(t *testing.T) {
 	src := `package main
+import std/os
 fn sum(immut view[i32] v) i32 {
     i32 total = 0
     for usize i = 0; i < v.len; i += 1 {
@@ -101,16 +104,16 @@ fn sum(immut view[i32] v) i32 {
     return total
 }
 
-fn main() i32 {
+fn main() {
     [3]i32 a = [3]i32{1, 2, 3}
     v := vec[i32]{}
     _ = v.push(4)
     i32 s1 = sum(a)
     i32 s2 = sum(v[:])
     if s1 < 1000 && s1 > -1000 && s2 < 1000 && s2 > -1000 {
-        return s1 + s2
+        os.exit(s1 + s2)
     }
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -129,8 +132,8 @@ fn countTo(i32 n) (stream[i32, 4] out) {
     out.close()
 }
 
-fn main() i32 {
-    return 0
+fn main() {
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -144,7 +147,7 @@ fn main() i32 {
 
 func TestRuntimeUTF8Helpers(t *testing.T) {
 	_, runtimeTS, _ := testkit.EmitTS(t, `package main
-fn main() i32 { return 0 }
+fn main() { return }
 `)
 	if !strings.Contains(runtimeTS, "TextEncoder") || !strings.Contains(runtimeTS, "TextDecoder") {
 		t.Fatalf("expected TextEncoder and TextDecoder in karsis_runtime.ts")
@@ -154,7 +157,7 @@ fn main() i32 { return 0 }
 func TestValidateDiagnostics(t *testing.T) {
 	t.Run("metal_error", func(t *testing.T) {
 		res, err := testkit.RunSingle(t, `package main
-fn main() i32 { return 0 }
+fn main() { return }
 `, testkit.Backend("ts"), testkit.Metal())
 		if err == nil && (res == nil || !res.DiagBag.HasErrors()) {
 			t.Fatalf("expected TS-METAL error for --metal with ts backend")
@@ -178,10 +181,10 @@ fn main() i32 { return 0 }
 fn leak(secret u64 x) secret u64 {
     return x
 }
-fn main() i32 {
+fn main() {
     secret u64 k = 1
     _ = leak(k)
-    return 0
+    return
 }
 `, testkit.Backend("ts"))
 		found := false
@@ -205,7 +208,7 @@ func TestOptionalTSRuntimeExecution(t *testing.T) {
 		t.Skip("tsx not available in PATH")
 	}
 	mainTS, runtimeTS, _ := testkit.EmitTS(t, `package main
-fn main() i32 { return 0 }
+fn main() { return }
 `)
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "karsis_runtime.ts"), []byte(runtimeTS), 0o644); err != nil {

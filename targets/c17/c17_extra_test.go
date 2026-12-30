@@ -71,6 +71,7 @@ func compileAndRunLibWithDriver(t *testing.T, files map[string]string, libName s
 func TestStreamsProducersAndCancel(t *testing.T) {
 	t.Run("producer_send_for_range_close_join", func(t *testing.T) {
 		src := `package main
+import std/os
 fn genNums(i32 n) (stream[i32, 4] out) {
     require n >= 0 && n <= 100
     for i32 i = 1; i <= n; i += 1 {
@@ -80,7 +81,7 @@ fn genNums(i32 n) (stream[i32, 4] out) {
     out.close()
 }
 
-fn main() i32 {
+fn main() {
     s := genNums(10)
     i32 sum = 0
     for pkt := range s {
@@ -90,9 +91,9 @@ fn main() i32 {
         }
     }
     if sum != 55 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -103,6 +104,7 @@ fn main() i32 {
 
 	t.Run("chained_producer_and_early_break_return", func(t *testing.T) {
 		src := `package main
+import std/os
 fn countUp(i32 n) (stream[i32, 4] out) {
     require n >= 0 && n <= 200
     for i32 i = 1; i <= n; i += 1 {
@@ -158,15 +160,15 @@ service fn earlyReturnFromStream() i32 {
     return 0
 }
 
-fn main() i32 {
+fn main() {
     // first 3 evens doubled: 2*2 + 4*2 + 6*2 = 4 + 8 + 12 = 24
     if takeFirstN(3) != 24 {
-        return 1
+        os.exit(1)
     }
     if earlyReturnFromStream() != 3 {
-        return 2
+        os.exit(2)
     }
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -180,6 +182,7 @@ fn main() i32 {
 			t.Skip("skipping GCC test in -short mode")
 		}
 		src := `package main
+import std/os
 fn boundedGen(i32 n) (stream[i32, 4] out) {
     require n >= 1 && n <= 10
     for i32 i = 0; i < n; i += 1 {
@@ -189,7 +192,7 @@ fn boundedGen(i32 n) (stream[i32, 4] out) {
     out.close()
 }
 
-fn main() i32 {
+fn main() {
     s := boundedGen(3)
     i32 sum = 0
     for pkt := range s {
@@ -199,9 +202,9 @@ fn main() i32 {
         }
     }
     if sum != 3 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 		res := testkit.CheckOK(t, src, testkit.Hardened())
@@ -504,16 +507,17 @@ int main(void) {
 func TestBitsetShiftsAllTiers(t *testing.T) {
 	t.Run("all_three_tiers_and_secret", func(t *testing.T) {
 		src := `package main
-fn main() i32 {
+import std/os
+fn main() {
     // Tier 1: N <= 32
     bitset[16] b16 = bitset[16](0)
     b16[1] = true
     b16[15] = true
     b16 = b16 << 2
     b16 = b16 >> 1
-    if !b16[2] { return 1 }
+    if !b16[2] { os.exit(1) }
     b16[2] = false
-    if b16[2] { return 2 }
+    if b16[2] { os.exit(2) }
 
     // Tier 2: 33..64
     bitset[48] b48 = bitset[48](0)
@@ -521,27 +525,27 @@ fn main() i32 {
     b48[35] = true
     b48 = b48 << 4
     b48 = b48 >> 2
-    if !b48[2] || !b48[37] { return 3 }
+    if !b48[2] || !b48[37] { os.exit(3) }
     b48[37] = false
-    if b48[37] { return 4 }
+    if b48[37] { os.exit(4) }
 
     // Tier 3: > 64
     bitset[128] b128 = bitset[128](0)
     b128[3] = true
     b128[70] = true
     b128 = b128 << 5
-    if !b128[8] || !b128[75] { return 5 }
+    if !b128[8] || !b128[75] { os.exit(5) }
     b128 = b128 >> 3
-    if !b128[5] || !b128[72] { return 6 }
+    if !b128[5] || !b128[72] { os.exit(6) }
     b128[72] = false
-    if b128[72] { return 7 }
+    if b128[72] { os.exit(7) }
 
     // Secret bitsets across tiers
     secret bitset[16] s16 = secret(bitset[16](0))
     secret bitset[48] s48 = secret(bitset[48](0))
     _ = s16
     _ = s48
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -555,15 +559,16 @@ fn main() i32 {
 			t.Skip("skipping GCC test in -short mode")
 		}
 		src := `package main
+import std/os
 fn shl16(bitset[16] b, usize n) bitset[16] {
     require n < 16
     return b << n
 }
-fn main() i32 {
+fn main() {
     bitset[16] b = bitset[16](1)
     b = shl16(b, 2)
-    if !b[2] { return 1 }
-    return 0
+    if !b[2] { os.exit(1) }
+    return
 }
 `
 		res := testkit.CheckOK(t, src, testkit.Hardened())
@@ -594,15 +599,16 @@ int main(void) { return (int)` + m[1] + `(1u, 16u); }
 			t.Skip("skipping GCC test in -short mode")
 		}
 		src := `package main
+import std/os
 fn shr48(bitset[48] b, usize n) bitset[48] {
     require n < 48
     return b >> n
 }
-fn main() i32 {
+fn main() {
     bitset[48] b = bitset[48](4)
     b = shr48(b, 2)
-    if !b[0] { return 1 }
-    return 0
+    if !b[0] { os.exit(1) }
+    return
 }
 `
 		res := testkit.CheckOK(t, src, testkit.Hardened())
@@ -632,6 +638,7 @@ int main(void) { return (int)` + m[1] + `(4ULL, 48u); }
 func TestCTComparisonsAndDeclassify(t *testing.T) {
 	src := `package main
 import std/ct
+import std/os
 
 fn compareUnsigned(secret u64 a, secret u64 b) secret bool {
     secret bool lt = (a < b)
@@ -641,14 +648,14 @@ fn compareUnsigned(secret u64 a, secret u64 b) secret bool {
     return ct.and(gt, ct.and(ge, ct.and(ct.not(lt), ct.not(le))))
 }
 
-fn main() i32 {
+fn main() {
     secret u64 u1 = secret(u64(99))
     secret u64 u2 = secret(u64(42))
-    if !declassify(compareUnsigned(u1, u2)) { return 1 }
+    if !declassify(compareUnsigned(u1, u2)) { os.exit(1) }
 
     // Declassify secret scalar
     secret u64 s = secret(u64(0x1234))
-    if declassify(s) != 0x1234 { return 2 }
+    if declassify(s) != 0x1234 { os.exit(2) }
 
     // for range over plain array & view into secret accumulator
     [4]u8 a = [4]u8{1, 2, 3, 4}
@@ -656,16 +663,16 @@ fn main() i32 {
     for _, v := range a {
         acc = ct.xor(acc, secret(u64(v)))
     }
-    if declassify(acc) != 4 { return 3 }
+    if declassify(acc) != 4 { os.exit(3) }
 
     view[u8] av = a[:]
     secret u64 acc2 = secret(u64(0))
     for _, v := range av {
         acc2 = ct.xor(acc2, secret(u64(v)))
     }
-    if declassify(acc2) != 4 { return 4 }
+    if declassify(acc2) != 4 { os.exit(4) }
 
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -677,6 +684,7 @@ fn main() i32 {
 func TestVecSlotWithTryWithAndDefer(t *testing.T) {
 	t.Run("vec_slot_with_tryWith_and_lifo_defer", func(t *testing.T) {
 		src := `package main
+import std/os
 
 struct Item {
     pub i32 id
@@ -719,7 +727,7 @@ fn testEarlyReturnDefer() i32 {
     return 0
 }
 
-fn main() i32 {
+fn main() {
     // vec push/pop/index/slice/for range
     v := vec[i32]{}
     v.reserve(8)
@@ -728,15 +736,15 @@ fn main() i32 {
     _ = v.push(30)
     _ = v.push(40)
     p := v.pop()
-    if p == nil || i32(p) != 40 { return 1 }
-    if v.len() != 3 { return 2 }
+    if p == nil || i32(p) != 40 { os.exit(1) }
+    if v.len() != 3 { os.exit(2) }
     i32 vsum = 0
     for x := range v[0:3] {
         if x <= 1000 && vsum >= -10000 && vsum <= 10000 {
             vsum += i32(x)
         }
     }
-    if vsum != 3 { return 3 }
+    if vsum != 3 { os.exit(3) }
 
     // slot insert / for range handle+val / with
     arena := slot[Item]{}
@@ -756,17 +764,17 @@ fn main() i32 {
             total += iv
         }
     }
-    if total != 15 { return 8 }
+    if total != 15 { os.exit(8) }
 
     // defer control flow:
     // i=0: defer(2) runs on continue -> trace=2
     // i=1: trace=29, defer(2) runs -> trace=292
     // i=2: defer(2) runs on break -> trace=2922
     // return evaluates trace (2922) before func-exit defer(1) runs on local copy
-    if testDeferControlFlow() != 2922 { return 9 }
+    if testDeferControlFlow() != 2922 { os.exit(9) }
     _ = testEarlyReturnDefer()
 
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Karex())
@@ -780,14 +788,14 @@ fn main() i32 {
 struct Entry {
     pub i32 x
 }
-fn main() i32 {
+fn main() {
     arena := slot[Entry]{}
     h := arena.insert(Entry{7})
     _ = arena.remove(h)
     arena.with(h, e) {
         e.x = 9
     }
-    return 0
+    return
 }
 `
 		_, _, code, sig := testkit.CompileAndRunC(t, src, testkit.Karex())
@@ -810,37 +818,37 @@ import std/time
 import std/math
 import std/os
 
-fn main() i32 {
+fn main() {
     // conv: parse, parseRadix, fmtFloat, StrBuf, negative invalid/overflow
     v1, e1 := conv.parse[i32]("123")
-    if e1 != conv.Err.OK || v1 != 123 { return 1 }
+    if e1 != conv.Err.OK || v1 != 123 { os.exit(1) }
     v2, e2 := conv.parseRadix("ff", u8(16))
-    if e2 != conv.Err.OK || v2 != 255 { return 2 }
+    if e2 != conv.Err.OK || v2 != 255 { os.exit(2) }
     _, eBad := conv.parse[i32]("not_a_num")
-    if eBad == conv.Err.OK { return 3 }
+    if eBad == conv.Err.OK { os.exit(3) }
     _, eOv := conv.parse[u8]("999")
-    if eOv == conv.Err.OK { return 4 }
+    if eOv == conv.Err.OK { os.exit(4) }
 
     conv.StrBuf[64] sb = conv.StrBuf[64]()
     sb.str("v=")
     sb.fmt(i64(42))
     sb.fmtFloat(3.5, u8(1))
-    if sb.len() == 0 { return 5 }
+    if sb.len() == 0 { os.exit(5) }
 
     // slice: copy, fill, eq, find, binary: toBytes/fromBytes LE/BE
     [4]u8 a = [4]u8{}
     [4]u8 b = [4]u8{}
     slice.fill(a[:], u8(7))
     slice.copy(b[:], a[:])
-    if !slice.eq(a[:], b[:]) { return 6 }
+    if !slice.eq(a[:], b[:]) { os.exit(6) }
     idx := slice.find(a[:], u8(7))
-    if idx == nil || usize(idx) != 0 { return 7 }
+    if idx == nil || usize(idx) != 0 { os.exit(7) }
     [4]u8 le = [4]u8{}
     binary.toBytes[0, u32](le[0:4], u32(0x11223344))
-    if binary.fromBytes[u32, 0](le[0:4]) != 0x11223344 { return 8 }
+    if binary.fromBytes[u32, 0](le[0:4]) != 0x11223344 { os.exit(8) }
     [4]u8 be = [4]u8{}
     binary.toBytes[1, u32](be[0:4], u32(0x11223344))
-    if binary.fromBytes[u32, 1](be[0:4]) != 0x11223344 { return 9 }
+    if binary.fromBytes[u32, 1](be[0:4]) != 0x11223344 { os.exit(9) }
 
     // io: write
     _, ioErr := io.write("ok\n")
@@ -849,32 +857,32 @@ fn main() i32 {
     // fs: open/write/read/seek/stat/close + invalid path
     badF, badErr := fs.open("/nonexistent/karsis/does_not_exist_12345.tmp", fs.OpenMode.READ)
     if badErr == io.Err.OK || badF != nil {
-        return 10
+        os.exit(10)
     }
     fOpt, fErr := fs.open("` + filepath.ToSlash(tmpFile) + `", fs.OpenMode.WRITE_TRUNC)
-    if fErr != io.Err.OK || fOpt == nil { return 11 }
+    if fErr != io.Err.OK || fOpt == nil { os.exit(11) }
     f := fs.File(fOpt)
     wn, wErr := f.write("hello")
     if wErr != io.Err.OK || wn != 5 {
         _ = f.close()
-        return 12
+        os.exit(12)
     }
     _ = f.close()
     rOpt, rOpenErr := fs.open("` + filepath.ToSlash(tmpFile) + `", fs.OpenMode.READ)
-    if rOpenErr != io.Err.OK || rOpt == nil { return 13 }
+    if rOpenErr != io.Err.OK || rOpt == nil { os.exit(13) }
     rf := fs.File(rOpt)
     _, _ = rf.seek(0, fs.SeekOrigin.START)
     [8]u8 rbuf = [8]u8{}
     rn, rErr := rf.read(rbuf[:5])
     if rErr != io.Err.OK || rn != 5 {
         _ = rf.close()
-        return 14
+        os.exit(14)
     }
     st, stErr := rf.stat()
     _ = st
     if stErr != io.Err.OK {
         _ = rf.close()
-        return 15
+        os.exit(15)
     }
     _ = rf.close()
 
@@ -888,20 +896,20 @@ fn main() i32 {
 
     // math: checkedAdd/Sub/Mul, tryToI64, clamp
     sa, ovA := math.checkedAdd(i64(10), i64(5))
-    if ovA || sa != 15 { return 16 }
+    if ovA || sa != 15 { os.exit(16) }
     ss, ovS := math.checkedSub(i64(10), i64(5))
-    if ovS || ss != 5 { return 17 }
+    if ovS || ss != 5 { os.exit(17) }
     sm, ovM := math.checkedMul(i64(6), i64(7))
-    if ovM || sm != 42 { return 18 }
+    if ovM || sm != 42 { os.exit(18) }
     ti, tiOk := math.tryToI64(u64(99))
-    if !tiOk || ti != 99 { return 19 }
-    if math.clamp(15, 0, 10) != 10 { return 20 }
+    if !tiOk || ti != 99 { os.exit(19) }
+    if math.clamp(15, 0, 10) != 10 { os.exit(20) }
 
     // os.randomBytes
     [16]u8 rnd = [16]u8{}
-    if os.randomBytes(rnd[:]) != io.Err.OK { return 21 }
+    if os.randomBytes(rnd[:]) != io.Err.OK { os.exit(21) }
 
-    return 0
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -914,8 +922,8 @@ fn main() i32 {
 func TestSelfTestAndMetal(t *testing.T) {
 	t.Run("self_test_on_exit0", func(t *testing.T) {
 		src := `package main
-fn main() i32 {
-    return 0
+fn main() {
+    return
 }
 `
 		_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.SelfTest())
@@ -930,8 +938,8 @@ fn add(i32 a, i32 b) i32 {
     require a >= 0 && a <= 10 && b >= 0 && b <= 10
     return a + b
 }
-fn main() i32 {
-    return add(1, 2)
+fn main() {
+    _ = add(1, 2)
 }
 `
 		res := testkit.CheckOK(t, src, testkit.Metal())
@@ -952,6 +960,7 @@ fn main() i32 {
 
 func TestControlFlowAndMisc(t *testing.T) {
 	src := `package main
+import std/os
 
 enum SignedCode {
     MIN = -2147483648,
@@ -983,38 +992,38 @@ fn classify(SignedCode c) i32 {
     }
 }
 
-fn main() i32 {
+fn main() {
     // Tagged switch with multi-expr case + default + INT32_MIN enum
-    if classify(SignedCode.MIN) != -10 { return 1 }
-    if classify(SignedCode.NEG) != -10 { return 2 }
-    if classify(SignedCode.ZERO) != 0 { return 3 }
-    if classify(SignedCode.POS) != 10 { return 4 }
+    if classify(SignedCode.MIN) != -10 { os.exit(1) }
+    if classify(SignedCode.NEG) != -10 { os.exit(2) }
+    if classify(SignedCode.ZERO) != 0 { os.exit(3) }
+    if classify(SignedCode.POS) != 10 { os.exit(4) }
 
     // IncDecStmt on local, struct field, and pointer
     i32 x = 10
     x++
     x--
     x++
-    if x != 11 { return 6 }
+    if x != 11 { os.exit(6) }
 
     Counter c = Counter{5}
     i32 cn = c.n
     if cn >= 0 && cn < 100 {
         c.n = cn + 1
     }
-    if c.n != 6 { return 7 }
+    if c.n != 6 { os.exit(7) }
 
     i32* p = &x
     if p >= -1000 && p < 1000 {
         p++
     }
-    if x != 12 { return 8 }
+    if x != 12 { os.exit(8) }
 
     // multi-return with _ discard
     _, second := pair(10)
-    if second != 12 { return 9 }
+    if second != 12 { os.exit(9) }
 
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -1026,36 +1035,37 @@ fn main() i32 {
 func TestTimeDateTimeRoundTrip(t *testing.T) {
 	src := `package main
 import "std/time"
+import "std/os"
 
-fn main() i32 {
+fn main() {
     // Epoch: 1970-01-01T00:00:00.123Z
     time.DateTime epoch = time.DateTime{1970, 1, 1, 0, 0, 0, 123}
     time.SystemTime stEpoch = epoch.toSystemTime()
-    if stEpoch.asSecs() != 0 { return 1 }
-    if stEpoch.subsecNanos() != 123 { return 2 }
+    if stEpoch.asSecs() != 0 { os.exit(1) }
+    if stEpoch.subsecNanos() != 123 { os.exit(2) }
     time.DateTime backEpoch = stEpoch.toUTC()
-    if backEpoch.year != 1970 || backEpoch.month != 1 || backEpoch.day != 1 || backEpoch.nanos != 123 { return 3 }
+    if backEpoch.year != 1970 || backEpoch.month != 1 || backEpoch.day != 1 || backEpoch.nanos != 123 { os.exit(3) }
 
     // Leap day: 2000-02-29T23:59:59Z
     time.DateTime leap = time.DateTime{2000, 2, 29, 23, 59, 59, 456}
     time.SystemTime stLeap = leap.toSystemTime()
     time.DateTime backLeap = stLeap.toUTC()
-    if backLeap.year != 2000 || backLeap.month != 2 || backLeap.day != 29 || backLeap.hour != 23 || backLeap.min != 59 || backLeap.sec != 59 || backLeap.nanos != 456 { return 4 }
+    if backLeap.year != 2000 || backLeap.month != 2 || backLeap.day != 29 || backLeap.hour != 23 || backLeap.min != 59 || backLeap.sec != 59 || backLeap.nanos != 456 { os.exit(4) }
 
     // Pre-epoch: 1969-12-31T23:59:59Z (-1 sec)
     time.DateTime pre = time.DateTime{1969, 12, 31, 23, 59, 59, 0}
     time.SystemTime stPre = pre.toSystemTime()
-    if stPre.asSecs() != -1 { return 5 }
+    if stPre.asSecs() != -1 { os.exit(5) }
     time.DateTime backPre = stPre.toUTC()
-    if backPre.year != 1969 || backPre.month != 12 || backPre.day != 31 || backPre.hour != 23 || backPre.min != 59 || backPre.sec != 59 { return 6 }
+    if backPre.year != 1969 || backPre.month != 12 || backPre.day != 31 || backPre.hour != 23 || backPre.min != 59 || backPre.sec != 59 { os.exit(6) }
 
     // unixNow().toUTC() and utcNow() sanity
     time.DateTime now = time.unixNow().toUTC()
-    if now.year < 2024 || now.month < 1 || now.month > 12 || now.day < 1 || now.day > 31 { return 7 }
+    if now.year < 2024 || now.month < 1 || now.month > 12 || now.day < 1 || now.day > 31 { os.exit(7) }
     time.DateTime unow = time.utcNow()
-    if unow.year < 2024 || unow.month < 1 || unow.month > 12 || unow.day < 1 || unow.day > 31 { return 8 }
+    if unow.year < 2024 || unow.month < 1 || unow.month > 12 || unow.day < 1 || unow.day > 31 { os.exit(8) }
 
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src)

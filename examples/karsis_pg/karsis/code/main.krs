@@ -2,6 +2,7 @@ import std/io
 import std/net
 import std/time
 import std/conv
+import std/os
 import pgwire
 
 // ============================================================================
@@ -73,7 +74,7 @@ fn runSimpleQuery(net.TcpConn* conn, immut view[u8] sql, view[u8] txBuf, view[u8
     return {rowCount, finalErr}
 }
 
-fn main() i32 {
+fn main() {
     _ = io.println("====================================================================")
     _ = io.println("  KARSIS POSTGRESQL v3.0 CLIENT  |  Pure .krs (Zero Heap, No libpq)")
     _ = io.println("====================================================================")
@@ -83,7 +84,7 @@ fn main() i32 {
     connOpt, cErr := net.tcpConnect(addr, time.from[time.MS](5000))
     if cErr != io.Err.OK || connOpt == nil {
         _ = io.println("  [FAIL] TCP connect to 127.0.0.1:15432 failed")
-        return 1
+        os.exit(1)
     }
     net.TcpConn conn = net.TcpConn(connOpt)
     _ = io.println("  [PASS] Connected to PostgreSQL v3.0 over TCP 127.0.0.1:15432")
@@ -95,7 +96,7 @@ fn main() i32 {
     usize stLen = pgwire.encodeStartup(txBuf[0:1024], view[u8]("karsis"), view[u8]("appdb"))
     if stLen > 1024 {
         _ = conn.close()
-        return 1
+        os.exit(1)
     }
     _, _ = conn.write(txBuf[0:stLen])
 
@@ -104,7 +105,7 @@ fn main() i32 {
     if rErr != io.Err.OK || rn < 9 {
         _ = io.println("  [FAIL] Failed reading auth response")
         _ = conn.close()
-        return 1
+        os.exit(1)
     }
     if rxBuf[0] == pgwire.MSG_AUTH {
         u32 authCode = pgwire.readU32BE(rxBuf[0:4096], 5)
@@ -118,7 +119,7 @@ fn main() i32 {
             if rErr2 != io.Err.OK || rn2 < 9 || rxBuf[0] != pgwire.MSG_AUTH || pgwire.readU32BE(rxBuf[0:4096], 5) != 0 {
                 _ = io.println("  [FAIL] Authentication rejected")
                 _ = conn.close()
-                return 1
+                os.exit(1)
             }
             _ = io.println("  [PASS] Authenticated (AuthenticationOk)")
         } else if authCode == 0 {
@@ -156,9 +157,9 @@ fn main() i32 {
     if ok1 && ok2 && ok3 {
         _ = io.println("  OVERALL RESULT: POSTGRESQL v3.0 WIRE PROTOCOL TEST PASSED!")
         _ = io.println("====================================================================")
-        return 0
+        return
     }
     _ = io.println("  OVERALL RESULT: ONE OR MORE CHECKS FAILED")
     _ = io.println("====================================================================")
-    return 1
+    os.exit(1)
 }

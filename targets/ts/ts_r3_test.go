@@ -20,7 +20,7 @@ fn bumpView(view[bitset[32]] v) {
     v[0] >>= 1
 }
 
-fn main() i32 {
+fn main() {
     bitset[32] b = bitset[32](u32(0x80000000))
     bitset[32] br = b >> 1
     b &= bitset[32](0xff)
@@ -40,7 +40,7 @@ fn main() i32 {
     cp.flags >>= 1
 
     _ = br
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -74,7 +74,7 @@ fn mix16(bitset[16] x) bitset[16] {
     return x
 }
 
-fn main() i32 {
+fn main() {
     bitset[64] s64 = bitset[64](u64(88172645463325252))
     bitset[64] r64 = xorshift64(s64)
     bitset[64] inv64 = ~r64
@@ -83,7 +83,7 @@ fn main() i32 {
     bitset[16] s16 = bitset[16](u16(0x1234))
     bitset[16] r16 = mix16(s16)
     _ = inv64; _ = r32; _ = r16
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -100,7 +100,7 @@ func TestR3OSArgsAndCKeywords(t *testing.T) {
 import std/os
 import std/io
 
-fn main() i32 {
+fn main() {
     usize n = os.argc()
     if n > 0 {
         buf := [64]char{}
@@ -116,7 +116,7 @@ fn main() i32 {
     i32 delete = 5
     i32 new = 6
     _ = template; _ = namespace; _ = virtual; _ = class; _ = delete; _ = new
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -148,11 +148,11 @@ fn check(i32? opt) i32 {
     return 0
 }
 
-fn main() i32 {
+fn main() {
     i32? a = nil
     i32 r = check(a)
     _ = r
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -166,7 +166,7 @@ func TestR3Bitset64ZeroAndTimeUnits(t *testing.T) {
 	src := `package main
 import std/time
 
-fn main() i32 {
+fn main() {
     bitset[64] flags = bitset[64](0)
     time.Instant ts = time.now()
     u64 ns = ts.elapsed().to[time.NS]()
@@ -174,7 +174,7 @@ fn main() i32 {
     u64 ms = ts.elapsed().to[time.MS]()
     u64 sec = ts.elapsed().to[time.SEC]()
     _ = flags; _ = ns; _ = us; _ = ms; _ = sec
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)

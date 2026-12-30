@@ -307,7 +307,7 @@ fn testLiveHttpsGet() bool {
     return sum.serverFinishedOk && sum.certParsed && sum.ok
 }
 
-fn main() i32 {
+fn main() {
     _ = io.println("============================================================================")
     _ = io.println("  KARSIS TLS 1.3  |  Pure-Karsis Zero-Heap Constant-Time Crypto + Handshake")
     _ = io.println("  Suite: TLS_CHACHA20_POLY1305_SHA256 (0x1303)  |  KX: X25519 (0x001D)")
@@ -325,8 +325,8 @@ fn main() i32 {
     _ = io.println("\n============================================================================")
     if ok1 && ok2 && ok3 && ok4 && ok5 {
         _ = io.println("  RESULT: ALL RFC VECTORS + LIVE TLS 1.3 HANDSHAKE PASSED!")
-        return 0
+        return
     }
     _ = io.println("  RESULT: ONE OR MORE CHECKS FAILED")
-    return 1
+    os.exit(1)
 }

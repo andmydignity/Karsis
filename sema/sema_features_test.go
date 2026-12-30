@@ -9,7 +9,7 @@ func TestFeaturesLabeledLoops(t *testing.T) {
 		{
 			name: "labeled_for_break_continue_ok",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 sum = 0
 outer:
     for i := 0; i < 4; i++ {
@@ -24,13 +24,13 @@ outer:
         }
     }
     _ = sum
-    return 0
+    return
 }`,
 		},
 		{
 			name: "labeled_loop_break_ok",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 n = 0
 outer:
     loop {
@@ -44,24 +44,24 @@ outer:
         }
     }
     _ = n
-    return 0
+    return
 }`,
 		},
 		{
 			name: "labeled_unknown_label_err",
 			src: `package main
-fn main() i32 {
+fn main() {
     for i := 0; i < 3; i++ {
         break missing
     }
-    return 0
+    return
 }`,
 			err: "unknown loop label",
 		},
 		{
 			name: "labeled_duplicate_active_label_err",
 			src: `package main
-fn main() i32 {
+fn main() {
 dup:
     for i := 0; i < 2; i++ {
     dup:
@@ -69,7 +69,7 @@ dup:
             break dup
         }
     }
-    return 0
+    return
 }`,
 			err: "duplicate active loop label",
 		},
@@ -77,7 +77,7 @@ dup:
 			name: "labeled_continue_exit_defer_err",
 			src: `package main
 fn nop() {}
-fn main() i32 {
+fn main() {
 outer:
     for i := 0; i < 2; i++ {
         defer nop()
@@ -87,7 +87,7 @@ outer:
             }
         }
     }
-    return 0
+    return
 }`,
 			err: "cannot exit defer block",
 		},
@@ -107,9 +107,9 @@ fn run(i32 x) (i32, Err) {
     v := try getVal(x)
     return {v, Err.OK}
 }
-fn main() i32 {
+fn main() {
     _, _ = run(5)
-    return 0
+    return
 }`,
 		},
 		{
@@ -122,9 +122,9 @@ fn fb() ErrB {
     _ = try fa()
     return ErrB.OK
 }
-fn main() i32 {
+fn main() {
     _ = fb()
-    return 0
+    return
 }`,
 			err: "does not match enclosing function return error type",
 		},
@@ -137,9 +137,9 @@ fn g() Color {
     try fc()
     return Color.BLUE
 }
-fn main() i32 {
+fn main() {
     _ = g()
-    return 0
+    return
 }`,
 			err: "OK enumerator",
 		},
@@ -154,9 +154,9 @@ fn f() Err {
     }
     return Err.OK
 }
-fn main() i32 {
+fn main() {
     _ = f()
-    return 0
+    return
 }`,
 			err: "prohibited inside defer",
 		},
@@ -170,9 +170,9 @@ fn f(i32 x) Err {
     _ = x
     return Err.OK
 }
-fn main() i32 {
+fn main() {
     _ = f(1)
-    return 0
+    return
 }`,
 			err: "prohibited inside contracts",
 		},
@@ -187,9 +187,9 @@ fn f(bool cond) Err {
     }
     return Err.OK
 }
-fn main() i32 {
+fn main() {
     _ = f(false)
-    return 0
+    return
 }`,
 			err: "prohibited inside right-hand side of &&",
 		},
@@ -204,9 +204,9 @@ fn f(bool cond) Err {
     }
     return Err.OK
 }
-fn main() i32 {
+fn main() {
     _ = f(true)
-    return 0
+    return
 }`,
 			err: "prohibited inside right-hand side of ||",
 		},
@@ -223,9 +223,9 @@ fn f(bool cond) Err {
     }
     return Err.OK
 }
-fn main() i32 {
+fn main() {
     _ = f(true)
-    return 0
+    return
 }`,
 			err: "prohibited inside else if condition",
 		},
@@ -240,9 +240,9 @@ fn f() Err {
     }
     return Err.OK
 }
-fn main() i32 {
+fn main() {
     _ = f()
-    return 0
+    return
 }`,
 			err: "prohibited inside for loop condition",
 		},
@@ -255,7 +255,7 @@ func TestFeaturesTimeDeadlineAndAtomicBool(t *testing.T) {
 			name: "time_deadline_ok",
 			src: `package main
 import std/time
-fn main() i32 {
+fn main() {
     d0 := time.noDeadline()
     _ = d0.expired()
     _, _ = d0.remaining()
@@ -264,21 +264,21 @@ fn main() i32 {
     rem, has := d1.remaining()
     _ = rem
     _ = has
-    return 0
+    return
 }`,
 		},
 		{
 			name: "atomic_bool_ok",
 			src: `package main
 import std/atomic
-fn main() i32 {
+fn main() {
     atomic.Bool flag = atomic.Bool(false)
     flag.store(true)
     old := flag.swap(false)
     cur := flag.load()
     _ = old
     _ = cur
-    return 0
+    return
 }`,
 		},
 		{
@@ -288,10 +288,10 @@ import std/atomic
 fn bad(immut atomic.Bool b) {
     b.store(true)
 }
-fn main() i32 {
+fn main() {
     atomic.Bool b = atomic.Bool(false)
     bad(b)
-    return 0
+    return
 }`,
 			err: "immut value",
 		},

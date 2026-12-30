@@ -86,9 +86,9 @@ func TestSingleFileCompileAndRun(t *testing.T) {
 	t.Run("hello_exit0", func(t *testing.T) {
 		src := `package main
 import std/io
-fn main() i32 {
+fn main() {
     _ = io.println("hello c23")
-    return 0
+    return
 }
 `
 		stdout, _, code, sig := testkit.CompileAndRunC(t, src)
@@ -104,6 +104,7 @@ fn main() i32 {
 		src := `package main
 import std/io
 import std/conv
+import std/os
 
 struct Acc {
     pub i32 base
@@ -132,7 +133,7 @@ fn divmod(i32 a, i32 b) (i32 q, i32 r) {
     return {a / b, a % b}
 }
 
-fn main() i32 {
+fn main() {
     Acc a = Acc()
     for i32 i = 1; i <= 5; i += 1 {
         if i % 2 == 1 {
@@ -143,7 +144,7 @@ fn main() i32 {
     }
     i32 total = a.sum()
     if total < 0 {
-        return 1
+        os.exit(1)
     }
     q, r := divmod(total, 10)
     conv.StrBuf[64] buf = conv.StrBuf[64]()
@@ -153,7 +154,7 @@ fn main() i32 {
     buf.str(":")
     buf.fmt(i64(a.count))
     _ = io.println(buf.raw()[:buf.len()])
-    return 0
+    return
 }
 `
 		// 10 + 2 + 30 + 4 + 50 = 96 -> q=9, r=6, count=5
@@ -185,7 +186,7 @@ fn getAt(i32 i) i32 {
     [4]i32 a = [4]i32{1, 2, 3, 4}
     return a[i]
 }
-fn main() i32 { return getAt(0) }
+fn main() { _ = getAt(0) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*getAt)\s*\(`,
 			driver: func(sym string) string {
@@ -202,9 +203,9 @@ fn readAt(view[i32] v, usize i) i32 {
     require i < v.len
     return v[i]
 }
-fn main() i32 {
+fn main() {
     [3]i32 a = [3]i32{10, 20, 30}
-    return readAt(a[:], 0)
+    _ = readAt(a[:], 0)
 }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*readAt)\s*\(`,
@@ -226,7 +227,7 @@ fn addSafe(i32 a, i32 b) i32 {
     require a >= 0 && a <= 1000 && b >= 0 && b <= 1000
     return a + b
 }
-fn main() i32 { return addSafe(1, 2) }
+fn main() { _ = addSafe(1, 2) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*addSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -243,7 +244,7 @@ fn subSafe(i32 a, i32 b) i32 {
     require a >= -1000 && a <= 1000 && b >= -1000 && b <= 1000
     return a - b
 }
-fn main() i32 { return subSafe(1, 2) }
+fn main() { _ = subSafe(1, 2) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*subSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -260,7 +261,7 @@ fn mulSafe(i32 a, i32 b) i32 {
     require a >= -1000 && a <= 1000 && b >= -1000 && b <= 1000
     return a * b
 }
-fn main() i32 { return mulSafe(2, 3) }
+fn main() { _ = mulSafe(2, 3) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*mulSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -277,7 +278,7 @@ fn divSafe(i32 a, i32 b) i32 {
     require b > 0
     return a / b
 }
-fn main() i32 { return divSafe(10, 2) }
+fn main() { _ = divSafe(10, 2) }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*divSafe)\s*\(`,
 			driver: func(sym string) string {
@@ -290,16 +291,17 @@ int main(void) { return (int)` + sym + `(10, 0); }
 		{
 			name: "null_unwrap",
 			src: `package main
+import std/os
 fn unwrapOpt(i32? x) i32 {
     require x != nil
     return i32(x)
 }
-fn main() i32 {
+fn main() {
     i32? v = nil
     if v != nil {
-        return unwrapOpt(v)
+        os.exit(unwrapOpt(v))
     }
-    return 0
+    return
 }
 `,
 			fnRe: `int32_t\s+([A-Za-z0-9_]*unwrapOpt)\s*\(`,
@@ -316,14 +318,15 @@ int main(void) {
 		{
 			name: "bitset_shift_oob",
 			src: `package main
+import std/os
 fn readBit(bitset[64] b, usize i) bool {
     require i < 64
     return b[i]
 }
-fn main() i32 {
+fn main() {
     bitset[64] b = bitset[64](0)
-    if readBit(b, 0) { return 1 }
-    return 0
+    if readBit(b, 0) { os.exit(1) }
+    return
 }
 `,
 			fnRe: `uint8_t\s+([A-Za-z0-9_]*readBit)\s*\(`,
@@ -364,6 +367,7 @@ int main(void) { return (int)` + sym + `(0ULL, 64u); }
 
 func TestHardenedArrayFieldWritePersistence(t *testing.T) {
 	src := `package main
+import std/os
 struct Boxed {
     pub [4]i32 arr
 
@@ -382,17 +386,17 @@ struct Boxed {
     }
 }
 
-fn main() i32 {
+fn main() {
     Boxed b = Boxed()
     b.set(2, 77)
     b.set(0, 13)
     if b.get(2) != 77 {
-        return 1
+        os.exit(1)
     }
     if b.get(0) != 13 {
-        return 2
+        os.exit(2)
     }
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Hardened())
@@ -403,6 +407,7 @@ fn main() i32 {
 
 func TestHardenedSingleEvalSideEffects(t *testing.T) {
 	src := `package main
+import std/os
 struct State {
     pub i32 calls
 
@@ -418,24 +423,24 @@ struct State {
     }
 }
 
-fn main() i32 {
+fn main() {
     State s = State()
     [4]f64 arr = [4]f64{10.0, 20.0, 30.0, 40.0}
     arr[s.idx() % 4]++
     if s.calls != 1 {
-        return 10
+        os.exit(10)
     }
     if arr[1] < 20.5 || arr[1] > 21.5 {
-        return 11
+        os.exit(11)
     }
     arr[s.idx() % 4] += 1.0
     if s.calls != 2 {
-        return 20
+        os.exit(20)
     }
     if arr[1] < 21.5 || arr[1] > 22.5 {
-        return 21
+        os.exit(21)
     }
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Hardened())
@@ -452,6 +457,7 @@ func TestHardenedImmutConstCleanCompile(t *testing.T) {
 		t.Skip("gcc not available in PATH")
 	}
 	src := `package main
+import std/os
 struct Table {
     pub [4]i32 vals
 
@@ -465,12 +471,12 @@ struct Table {
     }
 }
 
-fn main() i32 {
+fn main() {
     Table t = Table()
     if t.read(3) != 8 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src, testkit.Hardened())
@@ -611,13 +617,13 @@ fn useKey(secret u64 a, secret u64 b, secret bool pick) secret u64 {
     return ct.select(pick, k0, k1)
 }
 
-fn main() i32 {
+fn main() {
     secret u64 x = 10
     secret u64 y = 20
     secret bool p = secret(true)
     secret u64 z = useKey(x, y, p)
     _ = z
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -643,12 +649,13 @@ fn main() i32 {
 
 func TestServiceEmitsNoRecoveryStub(t *testing.T) {
 	src := `package main
+import std/os
 service fn worker() i32 {
     return 0
 }
 
-fn main() i32 {
-    return worker()
+fn main() {
+    os.exit(worker())
 }
 `
 	res := testkit.CheckOK(t, src)

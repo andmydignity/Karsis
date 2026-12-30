@@ -1,6 +1,7 @@
 import std/io
 import std/conv
 import std/time
+import std/os
 import board
 import movegen
 import eval
@@ -262,7 +263,7 @@ fn runTactic(
     return match
 }
 
-fn main() i32 {
+fn main() {
     printBanner("============================================================================")
     printBanner("  KARSIS CHESS  |  Full-Language Zero-Heap Bitboard Engine in Pure .krs")
     printBanner("  Features: try/enum, defer, box, interface, T?, stream+service, secret+ct")
@@ -341,7 +342,7 @@ fn main() i32 {
         _ = io.print("  [FAIL] ")
         board.printFenErr(gameErr)
         _ = io.println("")
-        return 1
+        os.exit(1)
     }
     search.ttClear(&engine.tt)
 
@@ -411,8 +412,8 @@ fn main() i32 {
     _ = io.println("\n============================================================================")
     if perftFailed == 0 && perftPassed == 5 && solved == 4 {
         _ = io.println("  RESULT: ALL CHECKS PASSED — FULL-LANGUAGE KARSIS ENGINE READY")
-        return 0
+        return
     }
     _ = io.println("  RESULT: CHECK FAILED")
-    return 1
+    os.exit(1)
 }

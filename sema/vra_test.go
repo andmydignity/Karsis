@@ -39,7 +39,7 @@ fn addOk(i8 a, i8 b) i8 {
     require 0 <= a <= 100, 0 <= b <= 27
     return a + b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "i8_add_overflow",
@@ -48,7 +48,7 @@ fn addBad(i8 a, i8 b) i8 {
     require 0 <= a <= 100, 0 <= b <= 28
     return a + b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// ui32 - underflow
@@ -59,7 +59,7 @@ fn subOk(u32 a, u32 b) u32 {
     require a >= b
     return a - b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ui32_sub_unguarded_fail",
@@ -67,7 +67,7 @@ fn main() i32 { return 0 }`,
 fn subBad(u32 a, u32 b) u32 {
     return a - b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// i16 / i32 * overflow
@@ -78,7 +78,7 @@ fn mul16Ok(i16 a, i16 b) i16 {
     require -100 <= a <= 100, -100 <= b <= 100
     return a * b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "i16_mul_overflow",
@@ -87,7 +87,7 @@ fn mul16Bad(i16 a, i16 b) i16 {
     require 0 <= a <= 200, 0 <= b <= 200
     return a * b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		{
@@ -97,7 +97,7 @@ fn mul32Bad(i32 a, i32 b) i32 {
     require 0 <= a <= 100000, 0 <= b <= 100000
     return a * b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// unary - on i8
@@ -108,7 +108,7 @@ fn negOk(i8 x) i8 {
     require x > -128
     return -x
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "i8_neg_unguarded_fail",
@@ -116,7 +116,7 @@ fn main() i32 { return 0 }`,
 fn negBad(i8 x) i8 {
     return -x
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// division / modulo: div-by-zero and MIN/-1
@@ -126,7 +126,7 @@ fn main() i32 { return 0 }`,
 fn divBad(i32 a, i32 b) i32 {
     return a / b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "non-zero divisor",
 		},
 		{
@@ -135,7 +135,7 @@ fn main() i32 { return 0 }`,
 fn modBad(i32 a, i32 b) i32 {
     return a % b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "non-zero divisor",
 		},
 		{
@@ -145,7 +145,7 @@ fn divMinBad(i8 a, i8 b) i8 {
     require b != 0
     return a / b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "MIN/-1",
 		},
 		{
@@ -155,7 +155,7 @@ fn modMinBad(i8 a, i8 b) i8 {
     require b != 0
     return a % b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "MIN/-1",
 		},
 		{
@@ -165,7 +165,7 @@ fn divOk(i8 a, i8 b) i8 {
     require b > 0
     return a / b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		// casts
 		{
@@ -175,7 +175,7 @@ fn castOk(i32 x) u8 {
     require 0 <= x <= 255
     return u8(x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "cast_i32_to_ui8_unguarded_fail",
@@ -183,7 +183,7 @@ fn main() i32 { return 0 }`,
 fn castBad(i32 x) u8 {
     return u8(x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lossless",
 		},
 		{
@@ -193,7 +193,7 @@ fn bsSigned(i8 x) bitset[8] {
     require x >= 0
     return bitset[8](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "unsigned",
 		},
 		{
@@ -202,7 +202,7 @@ fn main() i32 { return 0 }`,
 fn bsWide(u8 x) bitset[16] {
     return bitset[16](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "bit width",
 		},
 		{
@@ -211,7 +211,7 @@ fn main() i32 { return 0 }`,
 fn bsOk(u8 x) bitset[8] {
     return bitset[8](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }
@@ -226,7 +226,7 @@ fn getOk([4]i32 a, i32 i) i32 {
     require 0 <= i < 4
     return a[i]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "array_index_eq_len_fail",
@@ -235,7 +235,7 @@ fn getBad([4]i32 a, i32 i) i32 {
     require 0 <= i <= 4
     return a[i]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "out of bounds",
 		},
 		{
@@ -245,7 +245,7 @@ fn getNeg([4]i32 a, i32 i) i32 {
     require i < 4
     return a[i]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "negative",
 		},
 		// view indexing
@@ -256,7 +256,7 @@ fn vgetOk(immut view[u8] v, usize i) u8 {
     require i < v.len
     return v[i]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "view_index_unguarded_fail",
@@ -264,7 +264,7 @@ fn main() i32 { return 0 }`,
 fn vgetBad(immut view[u8] v, usize i) u8 {
     return v[i]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "bounds",
 		},
 		// slices
@@ -276,7 +276,7 @@ fn slOk(immut view[u8] v, usize lo, usize hi) {
     immut view[u8] s = v[lo:hi]
     _ = s
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "slice_missing_lo_le_hi_fail",
@@ -286,7 +286,7 @@ fn slBad(immut view[u8] v, usize lo, usize hi) {
     immut view[u8] s = v[lo:hi]
     _ = s
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lower bound",
 		},
 		{
@@ -297,7 +297,7 @@ fn trimOk(immut view[u8] body) {
     immut view[u8] s = body[0:body.len-1]
     _ = s
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "slice_len_minus_1_unguarded_fail",
@@ -306,7 +306,7 @@ fn trimBad(immut view[u8] body) {
     immut view[u8] s = body[0:body.len-1]
     _ = s
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// additive offsets
@@ -317,7 +317,7 @@ fn offOk(immut view[u8] buf, usize off) u8 {
     require off <= 1000, off + 3 < buf.len
     return buf[off + 3]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "additive_offset_if_guard_ok",
@@ -330,7 +330,7 @@ fn offIfOk(immut view[u8] buf, usize off) u8 {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "additive_offset_short_fail",
@@ -339,7 +339,7 @@ fn offBad(immut view[u8] buf, usize off) u8 {
     require off <= 1000, off + 2 < buf.len
     return buf[off + 3]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "bounds",
 		},
 		// bitset[N] shift bounds
@@ -350,7 +350,7 @@ fn shOk(bitset[8] b, u8 k) bitset[8] {
     require k < 8
     return b << k
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "bitset_shift_eq_n_fail",
@@ -359,7 +359,7 @@ fn shEqBad(bitset[8] b, u8 k) bitset[8] {
     require k == 8
     return b << k
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "shift",
 		},
 		{
@@ -368,7 +368,7 @@ fn main() i32 { return 0 }`,
 fn shBad(bitset[8] b, u8 k) bitset[8] {
     return b << k
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "shift",
 		},
 	})
@@ -387,7 +387,7 @@ fn transOk(immut view[i32] arr, usize i, usize j, usize n) i32 {
     _ = a
     return b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		// DBM invalidation on mutation of j
 		{
@@ -398,7 +398,7 @@ fn mutBad(immut view[i32] arr, usize i, usize j, usize n) i32 {
     j = n
     return arr[j]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "bounds",
 		},
 		// Sub-alias rem := n - i
@@ -413,7 +413,7 @@ fn subAliasOk(usize i, usize n) usize {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		// Float-vs-int DBM isolation
 		{
@@ -425,7 +425,7 @@ fn floatIsoBad(u32 a, u32 b) u32 {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// Negated element-wise array comparison
@@ -443,7 +443,7 @@ fn arrCmpBad([2]i32 arr) {
         }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "non-zero divisor",
 		},
 	})
@@ -459,7 +459,7 @@ fn aligned(u32 x) (u32 r) {
     ensure r % 2 == 0
     return x
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "cong_4_eq_4_unsat_fail",
@@ -468,9 +468,9 @@ fn badMod(u32 x) u32 {
     require x % 4 == 4
     return x
 }
-fn main() i32 {
+fn main() {
     _ = badMod(4)
-    return 0
+    return
 }`,
 			err: "congruence",
 		},
@@ -482,7 +482,7 @@ fn oddish(u32 x) (u32 r) {
     ensure r % 4 != 0
     return x
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }
@@ -498,7 +498,7 @@ fn getOrZero(i32? p) i32 {
     }
     return i32(p)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "nullable_view_prohibited_fail",
@@ -506,7 +506,7 @@ fn main() i32 { return 0 }`,
 fn badNullableView(immut view[u8]? p) u8 {
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "second-class",
 		},
 		{
@@ -520,7 +520,7 @@ fn acceptOpt(Box? p) {
         _ = x
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "conjunction_of_two_guarded_nil_ok",
@@ -535,7 +535,7 @@ fn acceptTwo(Box? a, Box? b) {
         _ = y
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "reversed_guarded_nil_fail",
@@ -544,7 +544,7 @@ struct Box { i32 len }
 fn revBad(Box? p) {
     require p.len > 0 || p == nil
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "||",
 		},
 		{
@@ -553,7 +553,7 @@ fn main() i32 { return 0 }`,
 fn genOrBad(i32 a, i32 b) {
     require a > 0 || b > 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "||",
 		},
 		{
@@ -563,7 +563,7 @@ struct Box { i32 len }
 fn nestOrBad(Box? p) {
     require p == nil || (p.len == 0 || p.len == 1)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "||",
 		},
 	})
@@ -594,7 +594,7 @@ fn bsearch(immut view[i32] a, i32 target) usize? {
     }
     return nil
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "midpoint_unsafe_overflow_fail",
@@ -603,7 +603,7 @@ fn midBad(usize lo, usize hi) usize {
     require lo <= hi
     return (lo + hi) / 2
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// monotonic loop ok
@@ -618,7 +618,7 @@ fn sumArr(immut view[i32] a) i32 {
     }
     return acc
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		// non-monotonic / invalid loop forms
 		{
@@ -630,7 +630,7 @@ fn badSelf() {
         i = i
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "loop",
 		},
 		{
@@ -642,7 +642,7 @@ fn badReset() {
         i = 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "loop",
 		},
 		{
@@ -654,7 +654,7 @@ fn badRev() {
         i = i - 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "loop",
 		},
 		{
@@ -670,7 +670,7 @@ fn badAddr() {
         i = i + 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// loop widening soundness: adding unboundedly in a loop overflows i8
@@ -686,7 +686,7 @@ fn widenBad() i8 {
     }
     return acc
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		// typed for range
@@ -699,7 +699,7 @@ fn rangeOk() {
         arr[i] = 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "for_range_ui8_overflow_fail",
@@ -709,7 +709,7 @@ fn rangeBad() {
         _ = x
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 	})
@@ -726,7 +726,7 @@ fn inc(i32 x) (i32 r) {
     ensure 1 <= r <= 100
     return x + 1
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "contract_ensure_fail",
@@ -736,7 +736,7 @@ fn incBad(i32 x) (i32 r) {
     ensure r >= 2
     return x + 1
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "ensure",
 		},
 		{
@@ -746,9 +746,9 @@ fn needPos(i32 x) i32 {
     require x > 0
     return x
 }
-fn main() i32 {
+fn main() {
     _ = needPos(0)
-    return 0
+    return
 }`,
 			err: "require",
 		},
@@ -759,7 +759,7 @@ fn main() i32 {
 const i8 A = 100
 const i8 B = 100
 const require A + B == 200
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		// purity rejections
 		{
@@ -769,7 +769,7 @@ fn helper() i32 { return 1 }
 fn f(i32 x) {
     require x > helper()
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "calls are prohibited",
 		},
 		{
@@ -778,7 +778,7 @@ fn main() i32 { return 0 }`,
 fn f(f64 x) {
     require x > 0.0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "floating-point",
 		},
 		{
@@ -787,7 +787,7 @@ fn main() i32 { return 0 }`,
 fn f(secret u32 s) {
     require s > 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "secret",
 		},
 		{
@@ -796,7 +796,7 @@ fn main() i32 { return 0 }`,
 fn f(secret u32 s) {
     require declassify(s) > 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "declassify",
 		},
 		{
@@ -805,7 +805,7 @@ fn main() i32 { return 0 }`,
 fn f(i32* p) {
     require p != nil && p[0] > 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "prohibited",
 		},
 		// zero-init violating private field invariant
@@ -815,10 +815,10 @@ fn main() i32 { return 0 }`,
 struct Pos {
     i32 x: x > 0
 }
-fn main() i32 {
+fn main() {
     Pos p = Pos{}
     _ = p
-    return 0
+    return
 }`,
 			err: "invariant",
 		},
@@ -830,10 +830,10 @@ enum Status {
     OK = 1,
     ERR = 2,
 }
-fn main() i32 {
+fn main() {
     Status s = Status{}
     _ = s
-    return 0
+    return
 }`,
 			err: "0",
 		},
@@ -844,11 +844,11 @@ fn main() i32 {
 fn privHelper() i32 {
     return 10
 }
-fn main() i32 {
+fn main() {
     i32 v = privHelper()
     u8 b = u8(v)
     _ = b
-    return 0
+    return
 }`,
 		},
 		{
@@ -857,11 +857,11 @@ fn main() i32 {
 pub fn pubHelper() i32 {
     return 10
 }
-fn main() i32 {
+fn main() {
     i32 v = pubHelper()
     u8 b = u8(v)
     _ = b
-    return 0
+    return
 }`,
 			err: "lossless",
 		},
@@ -877,7 +877,7 @@ import std/time
 fn f(u64 val) {
     _ = time.from[time.SEC](val)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "time.from",
 		},
 		{
@@ -888,7 +888,7 @@ struct Pair { i32 a; i32 b }
 fn f(stream[u8, 1] s) {
     _ = io.parseStream[Pair, 4](s, '\n')
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "scalar",
 		},
 		{
@@ -898,7 +898,7 @@ import std/ct
 fn f(secret u32 s) secret u64 {
     return ct.trunc[u64](s)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "ct.trunc",
 		},
 	})

@@ -94,7 +94,7 @@ func TestCheckPathCases(t *testing.T) {
 
 	// VRA error.
 	vraFile := filepath.Join(dir, "vra.krs")
-	if err := os.WriteFile(vraFile, []byte("fn main() i32 {\n i32 a = 1\n i32 b = 0\n return a / b\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(vraFile, []byte("fn main() {\n i32 a = 1\n i32 b = 0\n _ = a / b\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	res, err = CheckPath(vraFile, false)
@@ -138,7 +138,7 @@ func TestCheckPathCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	mainSrc := filepath.Join(proj, "main.krs")
-	if err := os.WriteFile(mainSrc, []byte("package main\nimport \"sub\"\nfn main() i32 { _ = sub.v(); return 0 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(mainSrc, []byte("package main\nimport \"sub\"\nfn main() { _ = sub.v(); return}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := CheckPath(proj, false); err != nil || res == nil || res.PkgName != "main" {
@@ -189,7 +189,7 @@ func TestLoaderHelpers(t *testing.T) {
 	}
 
 	vraDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(vraDir, "vra.krs"), []byte("fn main() i32 {\n i32 a = 1\n i32 b = 0\n return a / b\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(vraDir, "vra.krs"), []byte("fn main() {\n i32 a = 1\n i32 b = 0\n _ = a / b\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var bag diag.Bag

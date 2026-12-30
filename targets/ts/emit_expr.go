@@ -803,6 +803,12 @@ func emitConversion(expr string, src, dst *sema.Type) string {
 	if dst == nil || src == nil {
 		return expr
 	}
+	if src.Kind == sema.Pointer && dst.Kind != sema.Pointer && dst.Kind != sema.Void {
+		expr, src = fmt.Sprintf("((%s).value)", expr), src.Elem
+		if src == nil {
+			return expr
+		}
+	}
 	if dst.Kind == sema.Nullable && src.Kind != sema.Nullable {
 		return fmt.Sprintf("rt.karsisSome(%s)", expr)
 	}
@@ -972,6 +978,7 @@ var tsStdCalls = map[string]stdSpec{
 	// os / net / time
 	"os.argc": {fn: "rt.karsisOSArgc"}, "os.argv": {fn: "rt.karsisOSArgv"},
 	"os.getenv": {fn: "rt.karsisOSGetenv"}, "os.randomBytes": {fn: "rt.karsisOSRandomBytes"},
+	"os.exit":   {fn: "rt.karsisOSExit"},
 	"net.ipv4":  {fn: "rt.karsisNetIpv4"},
 	"time.diff": {fn: "rt.karsisTimeDiff"}, "time.sleep": {fn: "rt.karsisTimeSleep"},
 	"time.now": {fn: "rt.karsisTimeNow"}, "time.unixNow": {fn: "rt.karsisTimeUnixNow"},
@@ -989,6 +996,7 @@ var tsStdCalls = map[string]stdSpec{
 	"math.floor": {fn: "Math.floor"}, "math.ceil": {fn: "Math.ceil"}, "math.round": {fn: "Math.round"},
 	"math.isNan": {fn: "Number.isNaN"}, "math.isFinite": {fn: "Number.isFinite"},
 	"math.tryToI64":   {fn: "rt.karsisMathTryToI64"},
+	"math.clampToI32": {fn: "rt.karsisMathClampToI32"},
 	"math.min":        {kind: stdBigOrMath, fn: "rt.karsisMinBig", alt: "Math.min"},
 	"math.max":        {kind: stdBigOrMath, fn: "rt.karsisMaxBig", alt: "Math.max"},
 	"math.checkedAdd": {kind: stdCheckedMath, fn: "rt.karsisMathCheckedAdd"},

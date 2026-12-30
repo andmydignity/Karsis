@@ -34,7 +34,7 @@ struct Outer {
 fn bad(immut Outer o) {
     o.inner.inc()
 }
-fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
+fn main() { return}`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_local_nested_struct_mut_method", `package main
 struct Inner {
@@ -48,7 +48,7 @@ fn bad() {
     immut Outer o = Outer{Inner{1}}
     o.inner.inc()
 }
-fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
+fn main() { return}`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_ptr_nested_struct_mut_method", `package main
 struct Inner {
@@ -61,7 +61,7 @@ struct Outer {
 fn bad(immut Outer* p) {
     p.inner.inc()
 }
-fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
+fn main() { return}`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_struct_ptr_field_mut_method", `package main
 struct Inner {
@@ -74,7 +74,7 @@ struct Outer {
 fn bad(immut Outer o) {
     o.p.inc()
 }
-fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
+fn main() { return}`, Options{}, "cannot call mutating method")
 
 	expectR8Err(t, "immut_method_recv_nested_struct_mut_method", `package main
 struct Inner {
@@ -85,7 +85,7 @@ struct Outer {
     Inner inner
     fn bad() immut { this.inner.inc() }
 }
-fn main() i32 { return 0 }`, Options{}, "cannot call mutating method")
+fn main() { return}`, Options{}, "cannot call mutating method")
 
 	expectR8OK(t, "immut_nested_struct_immut_method", `package main
 struct Inner {
@@ -98,7 +98,7 @@ struct Outer {
 fn ok(immut Outer o) i32 {
     return o.inner.get()
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 
 	expectR8OK(t, "value_copied_nested_struct_mut_method", `package main
 struct Inner {
@@ -113,7 +113,7 @@ fn ok(immut Outer o) i32 {
     copy.inc()
     return copy.x
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 2: Unsound DBM corruption on named multi-return swap.
@@ -126,7 +126,7 @@ fn swap(i32 x, i32 y) (i32 a, i32 b) {
     b = y
     return {b, a}
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "ensure postcondition")
+fn main() { return}`, Options{VRACheck: true}, "ensure postcondition")
 
 	expectR8OK(t, "disjoint_named_multi_return_keeps_diff", `package main
 fn pair(i32 x, i32 y) (i32 a, i32 b) {
@@ -135,7 +135,7 @@ fn pair(i32 x, i32 y) (i32 a, i32 b) {
     ensure b == y
     return {x, y}
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 3: Termination check hole for conjunction loop conditions with s.Post != nil.
@@ -146,7 +146,7 @@ fn bad(i32 n, i32 j) {
     for ; i < n && j > 0; j++ {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8Err(t, "conjunction_post_wrong_direction_first", `package main
 fn bad(i32 n, i32 j) {
@@ -154,7 +154,7 @@ fn bad(i32 n, i32 j) {
     for ; i < n && j > 0; i-- {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8OK(t, "conjunction_post_right_direction", `package main
 fn ok(i32 n, i32 j) {
@@ -163,7 +163,7 @@ fn ok(i32 n, i32 j) {
     for ; i < n && j > 0; j-- {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 4: Termination check bypass for conjunction & chained-comparison loop conditions.
@@ -176,7 +176,7 @@ fn bad(i32 n, i32 m) {
         i--
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8Err(t, "chained_cmp_no_post_self_assign", `package main
 fn bad(i32 n) {
@@ -185,7 +185,7 @@ fn bad(i32 n) {
         i = i
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8Err(t, "chained_cmp_post_wrong_direction", `package main
 fn bad(i32 n) {
@@ -193,7 +193,7 @@ fn bad(i32 n) {
     for ; 0 <= i < n; i-- {
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR8OK(t, "chained_cmp_no_post_progresses", `package main
 fn ok(i32 n) {
@@ -202,7 +202,7 @@ fn ok(i32 n) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 5: Borrow-freeze and transitive no-aliasing bypass for box constructed via constructor call.
@@ -216,7 +216,7 @@ fn bad() {
     Holder h = Holder{&x}
     x = 2
 }
-fn main() i32 { return 0 }`, Options{}, "borrow-freeze violation")
+fn main() { return}`, Options{}, "borrow-freeze violation")
 
 	expectR8Err(t, "box_lit_transitive_no_aliasing", `package main
 box Holder {
@@ -229,7 +229,7 @@ fn bad() {
     Holder h = Holder{&x}
     take(h, &x)
 }
-fn main() i32 { return 0 }`, Options{}, "alias")
+fn main() { return}`, Options{}, "alias")
 
 	t.Run("box_ctor_records_borrow_and_freezes", func(t *testing.T) {
 		pType := MakePointer(TI32, false)
@@ -295,7 +295,7 @@ struct S {
         this.x = 1
     }
 }
-fn main() i32 { return 0 }`, Options{}, "before it is definitely assigned")
+fn main() { return}`, Options{}, "before it is definitely assigned")
 
 	expectR8Err(t, "ctor_for_post_reads_unassigned", `package main
 struct S {
@@ -306,7 +306,7 @@ struct S {
         this.x = 1
     }
 }
-fn main() i32 { return 0 }`, Options{}, "before it is definitely assigned")
+fn main() { return}`, Options{}, "before it is definitely assigned")
 
 	expectR8OK(t, "ctor_for_init_assigns_before_use", `package main
 struct S {
@@ -316,5 +316,5 @@ struct S {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }

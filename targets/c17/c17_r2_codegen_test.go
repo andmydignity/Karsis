@@ -9,13 +9,14 @@ import (
 
 func TestR2TiledSlotWithAndForRangeC17(t *testing.T) {
 	src := `package main
+import std/os
 
 struct Item {
     i32 val
     cold i32 tag
 }
 
-fn main() i32 {
+fn main() {
     tiled slot[Item] s = tiled slot[Item]{}
     h1 := s.insert(Item{10, 100})
     h2 := s.insert(Item{20, 200})
@@ -37,9 +38,9 @@ fn main() i32 {
     }
     _ = h2
     if sumVal != 35 || sumTag != 350 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Karex())
@@ -50,13 +51,14 @@ fn main() i32 {
 
 func TestR2TiledArrayLitCmpForRangeAndHardenedBoundsC17(t *testing.T) {
 	src := `package main
+import std/os
 
 struct Pair {
     i32 a
     cold i32 b
 }
 
-fn main() i32 {
+fn main() {
     tiled [4]Pair arr = tiled [4]Pair{Pair{1, 2}, Pair{3, 4}, Pair{5, 6}, Pair{7, 8}}
     tiled [4]Pair arr2 = tiled [4]Pair{Pair{1, 2}, Pair{3, 4}, Pair{5, 6}, Pair{7, 8}}
     _ = arr2
@@ -72,7 +74,7 @@ fn main() i32 {
         }
     }
     if sum != 36 {
-        return 1
+        os.exit(1)
     }
     tiled vec[Pair] v = tiled vec[Pair]{}
     _ = v.push(Pair{11, 22})
@@ -87,9 +89,9 @@ fn main() i32 {
         }
     }
     if sum != 69 {
-        return 2
+        os.exit(2)
     }
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Karex())
@@ -118,10 +120,10 @@ fn useSecret(secret u32 x) secret u32 {
     return r2
 }
 
-fn main() i32 {
+fn main() {
     secret u32 res = useSecret(secret u32(0x12345678))
     _ = res
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src)

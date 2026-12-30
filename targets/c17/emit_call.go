@@ -890,6 +890,16 @@ func (g *generator) emitStdMathCall(b *strings.Builder, ex *ir.CallExpr, ct *sem
 		tC := g.cType(t)
 		g.line(b, "%s %s = %s; %s %s = %s; %s %s = %s;", tC, tx, xC, tC, tl, loC, tC, th, hiC)
 		return fmt.Sprintf("((%s < %s) ? %s : ((%s > %s) ? %s : %s))", tx, tl, tl, tx, th, th, tx)
+	case "clampToI32":
+		xC := g.emitExprC(b, ex.Args[0], nil)
+		loC := g.emitExprC(b, ex.Args[1], sema.TI32)
+		hiC := g.emitExprC(b, ex.Args[2], sema.TI32)
+		tx := g.nextTmp("C32X")
+		tl := g.nextTmp("C32L")
+		th := g.nextTmp("C32H")
+		g.line(b, "double %s = (double)(%s); int32_t %s = (int32_t)(%s); int32_t %s = (int32_t)(%s);", tx, xC, tl, loC, th, hiC)
+		return fmt.Sprintf("((isnan(%s) || %s <= (double)%s) ? %s : ((%s >= (double)%s) ? %s : (int32_t)%s))",
+			tx, tx, tl, tl, tx, th, th, tx)
 	}
 	return "0"
 }

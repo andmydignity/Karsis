@@ -123,8 +123,8 @@ func TestR8SingleModeCategorizesVRAError(t *testing.T) {
 fn f(i32 x) i32 {
     return 1 / x
 }
-fn main() i32 {
-    return f(0)
+fn main() {
+    _ = f(0)
 }
 `
 	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
@@ -168,7 +168,7 @@ func TestR8RelativeProjectRootNormalized(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(projDir, "karsis.mod"), []byte("name = \"app\"\nkarsis = \"0.5\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(subDir, "main.krs"), []byte("package sub\nfn main() i32 { return 0 }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(subDir, "main.krs"), []byte("package sub\nfn main() { return}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

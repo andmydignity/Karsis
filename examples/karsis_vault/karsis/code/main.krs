@@ -1,4 +1,5 @@
 import std/io
+import std/os
 import vault
 
 // ============================================================================
@@ -134,7 +135,7 @@ fn tagOf(immut view[u8] key, immut view[u8] msg, view[u8] out) {
     }
 }
 
-fn main() i32 {
+fn main() {
     _ = io.println("======================================================================")
     _ = io.println("  KARSIS VAULT  |  constant-time SHA-256 / HMAC / PBKDF2 / HKDF")
     _ = io.println("  pure .krs: zero heap, zero recursion, secrets proven non-interfering")
@@ -282,9 +283,9 @@ fn main() i32 {
     if all {
         _ = io.println("  RESULT: ALL VECTORS PASSED")
         _ = io.println("======================================================================")
-        return 0
+        return
     }
     _ = io.println("  RESULT: FAILURES DETECTED")
     _ = io.println("======================================================================")
-    return 1
+    os.exit(1)
 }

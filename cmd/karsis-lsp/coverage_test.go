@@ -62,7 +62,7 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	mainFile := filepath.Join(proj, "main.krs")
-	savedMain := "package main\nimport \"sub\"\nfn main() i32 { _ = sub.v(); return 0 }\n"
+	savedMain := "package main\nimport \"sub\"\nfn main() { _ = sub.v(); return}\n"
 	if err := os.WriteFile(mainFile, []byte(savedMain), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestCheckAndPublishAndCheckInMemory(t *testing.T) {
 
 	// 3. checkInMemory with lexer error and parser error.
 	s2, _ := newTestServer()
-	if prog, asts, ds := s2.checkInMemory("/tmp/lex.krs", "fn main() i32 { @ }", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
+	if prog, asts, ds := s2.checkInMemory("/tmp/lex.krs", "fn main() { @ }", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
 		t.Fatalf("expected lexer error diags, got prog=%v asts=%v ds=%+v", prog, asts, ds)
 	}
 	if prog, asts, ds := s2.checkInMemory("/tmp/par.krs", "fn main( {", "main", "main"); prog != nil || len(asts) != 0 || len(ds) == 0 {
@@ -470,7 +470,7 @@ func TestHandleRequestLifecycle(t *testing.T) {
 
 	chgParams, _ := json.Marshal(map[string]any{
 		"textDocument":   map[string]any{"uri": uri},
-		"contentChanges": []map[string]any{{"text": "fn main() i32 { return 0 }\n"}},
+		"contentChanges": []map[string]any{{"text": "fn main() { return}\n"}},
 	})
 	s.handleRequest(rpcRequest{JSONRPC: "2.0", Method: "textDocument/didChange", Params: chgParams})
 	if out.Len() == 0 {

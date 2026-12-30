@@ -21,12 +21,12 @@ fn clampAdd(i32 a, i32 b) (i32 res) {
     return a + b
 }
 
-fn main() i32 {
+fn main() {
     i32 x = clampAdd(1, 2)
     time.SystemTime st = time.unixNow()
     time.DateTime dt = st.toUTC()
     _ = x; _ = dt
-    return 0
+    return
 }
 `
 	s := newServer()
@@ -107,14 +107,14 @@ struct Counter {
     }
 }
 
-fn main() i32 {
+fn main() {
     Counter c = Counter{0}
     c.inc(1)
     time.SystemTime st = time.unixNow()
     st.toUTC()
     time.Duration d = time.from[time.MS](10)
     _ = c; _ = st; _ = d
-    return 0
+    return
 }
 `
 	s := newServer()
@@ -190,7 +190,7 @@ struct Woman {
     }
 }
 
-fn main() i32 { return 0 }
+fn main() { return}
 `
 	s := newServer()
 	uri := "file:///tmp/woman.krs"
@@ -245,9 +245,9 @@ fn askUser[usize N](immut view[char] msg) ([N]char answer, io.Err err) {
     return
 }
 
-fn main() i32 {
+fn main() {
     askUser[32]("hi")
-    return 0
+    return
 }
 `
 	s := newServer()
@@ -381,7 +381,7 @@ func TestReadMsgMaxContentLength(t *testing.T) {
 func TestDidCloseClearsCacheAndPublishesEmptyDiagnostics(t *testing.T) {
 	s, out := newTestServer()
 	uri := "file:///tmp/close.krs"
-	s.docs[uri] = "fn main() i32 { return 0 }"
+	s.docs[uri] = "fn main() { return}"
 	s.last[uri] = &sema.CheckedProgram{}
 	s.asts[uri] = []*syntax.File{{}}
 
@@ -578,7 +578,7 @@ fn explicitEnsure(i32 x) (i32 res) {
     return x + 1
 }
 
-fn main() i32 { return 0 }
+fn main() { return}
 `
 	s, _ := newTestServer()
 	uri := "file:///tmp/inlay.krs"

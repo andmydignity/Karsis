@@ -196,7 +196,7 @@ func TestKarsisLintCLI(t *testing.T) {
 	t.Run("vra_category_json", func(t *testing.T) {
 		dir := t.TempDir()
 		src := filepath.Join(dir, "vra.krs")
-		code := "fn main() i32 {\n    i32 a = 1\n    i32 b = 0\n    return a / b\n}\n"
+		code := "fn main() {\n    i32 a = 1\n    i32 b = 0\n    _ = a / b\n}\n"
 		if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
 			t.Fatal(err)
 		}

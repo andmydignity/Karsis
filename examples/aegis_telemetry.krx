@@ -21,6 +21,7 @@ import std/math
 import std/slice
 import std/ct
 import std/time
+import std/os
 
 // ---- Compile-time configuration & top-level const require: -----------------
 const usize WINDOW_LEN = 8
@@ -492,7 +493,7 @@ fn testDeferOrder() i32 {
 }
 
 // ---- Entry Point -----------------------------------------------------------
-fn main() i32 {
+fn main() {
     _ = io.println("====================================================")
     _ = io.println("  AEGIS TELEMETRY & VAULT ENGINE (Karsis .krx)")
     _ = io.println("====================================================")
@@ -661,9 +662,9 @@ fn main() i32 {
     if allOk {
         _ = io.println("  OVERALL RESULT : ALL CHECKS PASSED")
         _ = io.println("====================================================")
-        return 0
+        return
     }
     _ = io.println("  OVERALL RESULT : ONE OR MORE CHECKS FAILED")
     _ = io.println("====================================================")
-    return 1
+    os.exit(1)
 }

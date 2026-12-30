@@ -13,7 +13,7 @@ import (
 )
 
 func TestNegativeCharacterDoesNotPanic(t *testing.T) {
-	src := "fn main() i32 {\n    foo.bar(1, 2)\n    return 0\n}\n"
+	src := "fn main() {\n    foo.bar(1, 2)\n    return\n}\n"
 	if q, n := wordBeforeDot(src, lspPosition{Line: 1, Character: -5}); q != "" || n != "" {
 		t.Fatalf("unexpected wordBeforeDot result for negative col: (%q, %q)", q, n)
 	}
@@ -43,8 +43,8 @@ func TestCheckInMemoryAndPublishSkipErrorBearingProgram(t *testing.T) {
 	path := filepath.Join(dir, "main.krs")
 	uri := "file://" + path
 
-	good := "package main\nfn main() i32 { return 0 }\n"
-	bad := "package main\nfn main() i32 { return nope_undefined }\n"
+	good := "package main\nfn main() { return}\n"
+	bad := "package main\nfn main() { _ = nope_undefined}\n"
 
 	var out bytes.Buffer
 	srv := &server{
@@ -80,7 +80,7 @@ func TestCheckAndPublishUsesUnsavedBufferWhenFileMissingOnDisk(t *testing.T) {
 	}
 	missingPath := filepath.Join(projDir, "unsaved.krs")
 	uri := "file://" + missingPath
-	src := "package main\nfn main() i32 { return 0 }\n"
+	src := "package main\nfn main() { return}\n"
 
 	var out bytes.Buffer
 	srv := &server{

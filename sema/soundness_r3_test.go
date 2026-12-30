@@ -28,21 +28,21 @@ fn f(bool flag) {
     for i32 i = 0; i < 10 && (flag || i < 5); i++ {
     }
 }
-fn main() i32 { return 0 }`, Options{}, "disjunction")
+fn main() { return}`, Options{}, "disjunction")
 
 	expectR3Err(t, "for_post_nested_or", `package main
 fn f(bool a, bool b) {
     for i32 i = 0; i < 10 && i >= 0 && (a || b); i++ {
     }
 }
-fn main() i32 { return 0 }`, Options{}, "disjunction")
+fn main() { return}`, Options{}, "disjunction")
 
 	expectR3OK(t, "for_post_conjunction_ok", `package main
 fn f(bool flag) {
     for i32 i = 0; i < 10 && flag; i++ {
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 2: midpoint progress checking must reject hi = mid for LE, GT, GE, and signed unknown lo.
@@ -97,7 +97,7 @@ fn f(usize lo, usize hi, bool goRight) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{}, "no progressing update")
+fn main() { return}`, Options{}, "no progressing update")
 
 	// End-to-end: LT with signed lo that may be negative must be rejected for hi = mid.
 	expectR3Err(t, "midpoint_lt_signed_neg_err", `package main
@@ -111,7 +111,7 @@ fn f(i32 lo, i32 hi, bool goRight) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{}, "no progressing update")
+fn main() { return}`, Options{}, "no progressing update")
 
 	// End-to-end: LT with signed lo provably >= 0 is accepted.
 	expectR3OK(t, "midpoint_lt_signed_nonneg_ok", `package main
@@ -126,7 +126,7 @@ fn f(i32 hi, bool goRight) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 
 	// End-to-end: LT with hi = mid - 1 is accepted even for signed lo.
 	expectR3OK(t, "midpoint_lt_minus_one_ok", `package main
@@ -140,7 +140,7 @@ fn f(i32 lo, i32 hi, bool goRight) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 3: NoEscape bypasses via composite literals, slice/conversion/deref, and multi-assign.
@@ -155,7 +155,7 @@ fn f(slot[Node] s, slot.Handle h) Holder {
     }
     return Holder{&dummy}
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	expectR3Err(t, "return_array_wrapping_noescape_ptr", `package main
 struct Node { i32 v }
@@ -168,7 +168,7 @@ fn f(slot[Node] s, slot.Handle h) {
     }
     _ = arr
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	expectR3Err(t, "assign_outer_struct_wrapping_noescape_ptr", `package main
 struct Node { i32 v }
@@ -181,7 +181,7 @@ fn f(slot[Node] s, slot.Handle h) {
     }
     _ = outer
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	expectR3Err(t, "var_alias_struct_then_return", `package main
 struct Node { i32 v }
@@ -194,7 +194,7 @@ fn f(slot[Node] s, slot.Handle h) Holder {
     }
     return Holder{&dummy}
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "cannot escape")
+fn main() { return}`, Options{IsKarex: true}, "cannot escape")
 
 	// Direct unit test for SliceExpr, ConversionExpr, UnaryExpr{STAR}, CompositeLitExpr unwrapping.
 	sc := &scope{vars: map[string]*varBinding{
@@ -264,7 +264,7 @@ fn f() {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 
 	// Defer on continue must be joined into the next loop iteration's VRA state.
 	expectR3Err(t, "continue_defer_sets_zero_div", `package main
@@ -279,5 +279,5 @@ fn f() {
         _ = x
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 }

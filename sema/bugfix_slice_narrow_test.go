@@ -10,10 +10,10 @@ struct P {
 	i32 x
 	i32 y
 }
-fn main() i32 {
+fn main() {
 	tiled [4]P a = [4]P{}
 	_ = a[0:2]
-	return 0
+	return
 }`, Options{}, "cannot slice tiled container")
 
 	semaCovExpectErr(t, `package main
@@ -21,24 +21,24 @@ struct P {
 	i32 x
 	i32 y
 }
-fn main() i32 {
+fn main() {
 	tiled vec[P] v = vec[P]{}
 	_ = v[0:1]
-	return 0
+	return
 }`, Options{}, "cannot slice tiled container")
 
 	semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	tiled [4]i32 a = [4]i32{1, 2, 3, 4}
 	_ = a[0:4]
-	return 0
+	return
 }`, Options{}, "cannot slice tiled container")
 
 	semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	tiled vec[i32] v = vec[i32]{}
 	_ = v[0:2]
-	return 0
+	return
 }`, Options{}, "cannot slice tiled container")
 }
 
@@ -51,10 +51,10 @@ fn useOpt(i32? x) {
 		_ = y
 	}
 }
-fn main() i32 {
+fn main() {
 	i32? v = 42
 	useOpt(v)
-	return 0
+	return
 }`, Options{})
 
 	// Value positions: init, assign, call arg, return, arithmetic, unary, comparisons, field access
@@ -108,13 +108,13 @@ fn useAll(i32? x, i32? y, P? p, bool? b) i32 {
 	}
 	return 0
 }
-fn main() i32 {
+fn main() {
 	i32? a = 1
 	i32? b = 2
 	P? p = P{3}
 	bool? ok = true
 	_ = useAll(a, b, p, ok)
-	return 0
+	return
 }`, Options{})
 
 	// Unnarrowed T? must still be rejected in value positions
@@ -123,21 +123,21 @@ fn f(i32? x) {
 	i32 y = x + 1
 	_ = y
 }
-fn main() i32 { return 0 }`, Options{}, "incompatible operand types")
+fn main() { return}`, Options{}, "incompatible operand types")
 
 	semaCovExpectErr(t, `package main
 fn f(i32? x) {
 	i32 y = x
 	_ = y
 }
-fn main() i32 { return 0 }`, Options{}, "cannot initialize variable")
+fn main() { return}`, Options{}, "cannot initialize variable")
 
 	semaCovExpectErr(t, `package main
 fn take(i32 v) { _ = v }
 fn f(i32? x) {
 	take(x)
 }
-fn main() i32 { return 0 }`, Options{}, "cannot pass")
+fn main() { return}`, Options{}, "cannot pass")
 
 	// Taking address of narrowed T? must still be prohibited
 	semaCovExpectErr(t, `package main
@@ -146,5 +146,5 @@ fn f(i32? x) {
 		_ = &x
 	}
 }
-fn main() i32 { return 0 }`, Options{}, "taking the address of nullable type")
+fn main() { return}`, Options{}, "taking the address of nullable type")
 }

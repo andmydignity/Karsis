@@ -25,8 +25,8 @@ func TestR4AppModeMainCollisionUsesRootKey(t *testing.T) {
 
 import "main" as m
 
-fn main() i32 {
-    return m.helper()
+fn main() {
+    _ = m.helper()
 }
 `
 	rootFile := filepath.Join(projDir, "app.krs")
@@ -79,7 +79,7 @@ func TestR4LoaderDeduplicatesCanonicalDirs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(subDir, "a.krs"), []byte("package sub\n\nimport \"util\"\n\npub fn fromShort() i32 {\n    return util.val()\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\n\nimport \"sub/util\"\nimport \"sub\"\n\nfn main() i32 {\n    _ = util.val()\n    _ = sub.fromShort()\n    return 0\n}\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\n\nimport \"sub/util\"\nimport \"sub\"\n\nfn main() {\n    _ = util.val()\n    _ = sub.fromShort()\n    return\n}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

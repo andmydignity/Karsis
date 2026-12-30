@@ -748,6 +748,16 @@ export function karsisMathTryToI64(x: number): [bigint, boolean] {
   return [BigInt(Math.trunc(x)), true];
 }
 
+export function karsisMathClampToI32(x: number, lo: number, hi: number): number {
+  if (Number.isNaN(x) || x <= lo) {
+    return lo | 0;
+  }
+  if (x >= hi) {
+    return hi | 0;
+  }
+  return Math.trunc(x) | 0;
+}
+
 export interface KarsisTimeInstant {
   monoNs: bigint;
 }
@@ -871,6 +881,17 @@ export function karsisOSRandomBytes(dst: KarsisView<number>): number {
     dst.data[dst.offset + i] = u8[i];
   }
   return KarsisIOErr.OK;
+}
+
+export function karsisOSExit(code: number): never {
+  const g = globalThis as { process?: { exit?: (c: number) => never }; Deno?: { exit?: (c: number) => never } };
+  if (g.process && typeof g.process.exit === "function") {
+    g.process.exit(code | 0);
+  }
+  if (g.Deno && typeof g.Deno.exit === "function") {
+    g.Deno.exit(code | 0);
+  }
+  throw new Error(`karsis exit(${code | 0})`);
 }
 
 export function karsisNetIpv4(a: number, b: number, c: number, d: number): { octets: number[]; v6: boolean } {

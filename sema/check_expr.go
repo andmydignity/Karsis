@@ -1767,7 +1767,8 @@ func init() {
 				}
 			}
 		},
-		"math.clamp": checkStdClampReq,
+		"math.clamp":       checkStdClampReq,
+		"math.clampToI32":  checkStdClampReq,
 		"io.copyN": func(c *Checker, ex *syntax.CallExpr, _ *StdFunc, _ []*Type, _ *scope) {
 			if len(ex.Args) >= 3 {
 				if sIv := c.vraEvalSliceLen(ex.Args[2].Expr); sIv.Lo == nil || sIv.Lo.Sign() <= 0 {
@@ -1921,6 +1922,11 @@ func checkStdClampReq(c *Checker, ex *syntax.CallExpr, sf *StdFunc, argTypes []*
 		}
 		if len(argTypes) > 0 && argTypes[0] != nil && argTypes[0].IsFloat() {
 			return
+		}
+	}
+	if sf.Name == "clampToI32" {
+		if len(argTypes) > 0 && argTypes[0] != nil && !argTypes[0].IsFloat() && argTypes[0].Kind != UntypedFloat && argTypes[0].Kind != UntypedInt {
+			c.err(ex.Pos, "math.clampToI32 requires floating-point argument, got %s", argTypes[0])
 		}
 	}
 	loIv, hiIv := c.vraEval(ex.Args[1].Expr).Iv, c.vraEval(ex.Args[2].Expr).Iv

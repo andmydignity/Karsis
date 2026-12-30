@@ -2,6 +2,7 @@ import std/io
 import std/net
 import std/time
 import std/conv
+import std/os
 import dns
 import http
 
@@ -261,7 +262,7 @@ fn runUdpDnsTest() bool {
     return ipOk
 }
 
-fn main() i32 {
+fn main() {
     _ = io.println("============================================================================")
     _ = io.println("  KARSIS NET  |  Zero-Heap UDP DNS (RFC 1035) + TCP HTTP/1.1 Showcase")
     _ = io.println("  Stdlib: <net>, <io>, <time>, <conv>  |  Heap: 0 B  |  Recursion: 0")
@@ -300,8 +301,8 @@ fn main() i32 {
     _ = io.println("\n============================================================================")
     if dnsOk && httpOk1 && httpOk2 && served == 2 {
         _ = io.println("  RESULT: ALL UDP + TCP LIVE SOCKET TESTS PASSED")
-        return 0
+        return
     }
     _ = io.println("  RESULT: ONE OR MORE NETWORK TESTS FAILED")
-    return 1
+    os.exit(1)
 }

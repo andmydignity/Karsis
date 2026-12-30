@@ -23,7 +23,7 @@ func TestR5SymlinkEscapeRejected(t *testing.T) {
 	if err := os.Symlink(outsideDir, filepath.Join(projDir, "evil")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\nimport \"evil\"\nfn main() i32 { return evil.x() }\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(projDir, "main.krs"), []byte("package main\nimport \"evil\"\nfn main() { _ = evil.x()}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

@@ -233,7 +233,7 @@ func (c *Checker) vraEvalCall(ex *syntax.CallExpr) (VarState, bool) {
 	case CallStdFunc:
 		if ct.StdFunc != nil && ct.StdFunc.Pkg == "math" {
 			switch ct.StdFunc.Name {
-			case "clamp":
+			case "clamp", "clampToI32":
 				if len(ex.Args) == 3 {
 					loIv := c.vraEval(ex.Args[1].Expr).Iv
 					hiIv := c.vraEval(ex.Args[2].Expr).Iv
@@ -308,9 +308,11 @@ func (c *Checker) vraEvalIdent(ex *syntax.IdentExpr, t *Type) VarState {
 }
 
 func (c *Checker) vraEvalMember(ex *syntax.MemberExpr, t *Type) (VarState, bool) {
-	if _, isThis := ex.Target.(*syntax.ThisExpr); isThis {
-		if vs, ok := c.vraState.Vars["this."+ex.Name]; ok {
-			return vs.Clone(), true
+	if ex.Name != "len" {
+		if key := vraMemberKey(ex); key != "" {
+			if vs, ok := c.vraState.Vars[key]; ok {
+				return vs.Clone(), true
+			}
 		}
 	}
 	if ex.Name == "len" {
@@ -702,9 +704,11 @@ func exprRefsVar(e syntax.Expr, varName string) bool {
 				return false
 			}
 		case *syntax.MemberExpr:
-			if _, isThis := ex.Target.(*syntax.ThisExpr); isThis && varName == "this."+ex.Name {
-				found = true
-				return false
+			if ex.Name != "len" {
+				if key := vraMemberKey(ex); key != "" && varName == key {
+					found = true
+					return false
+				}
 			}
 			if ex.Name == "len" {
 				if id, ok := ex.Target.(*syntax.IdentExpr); ok && varName == id.Name+".len" {
@@ -813,8 +817,8 @@ func dbmKey(e syntax.Expr) string {
 		return id.Name
 	}
 	if me, ok := e.(*syntax.MemberExpr); ok {
-		if _, isThis := me.Target.(*syntax.ThisExpr); isThis {
-			return "this." + me.Name
+		if key := vraMemberKey(me); key != "" {
+			return key
 		}
 	}
 	return lenKey(e)
@@ -1407,7 +1411,7 @@ func (c *Checker) vraRefineRelTarget(st *State, targetKey string, targetExpr, ot
 	if !ok && strings.HasSuffix(targetKey, ".len") {
 		vs = NewVarState(TSizeT)
 		ok = true
-	} else if !ok && strings.HasPrefix(targetKey, "this.") && targetExpr != nil {
+	} else if !ok && strings.ContainsRune(targetKey, '.') && targetExpr != nil {
 		if ft := c.prog.ExprTypes[targetExpr]; ft != nil && (ft.IsInteger() || ft.Kind == Char || ft.Kind == Bool || ft.Kind == Enum) {
 			vs = NewVarState(ft)
 			if me, isME := targetExpr.(*syntax.MemberExpr); isME {
@@ -2123,16 +2127,70 @@ func (c *Checker) litArrayEnvelope(lit *syntax.CompositeLitExpr) (Interval, bool
 	return acc, true
 }
 
-// havocThisFields clears all tracked `this.<field>` facts upon mutation or non-immut call.
-func (c *Checker) havocThisFields() {
-	if c.vraState == nil || c.vraState.Bot {
+// vraMemberKey returns a dotted VRA tracking key (e.g., "this.count", "ctx.w",
+// "eng.player.hp") for a pure member-access chain rooted at `this` or an identifier.
+// Returns "" for `.len` (handled by lenKey) or chains containing indexing/calls/etc.
+func vraMemberKey(me *syntax.MemberExpr) string {
+	if me == nil || me.Name == "" || me.Name == "len" {
+		return ""
+	}
+	var parts []string
+	cur := syntax.Expr(me)
+	for {
+		switch ex := cur.(type) {
+		case *syntax.MemberExpr:
+			if ex.Name == "" || ex.Name == "len" {
+				return ""
+			}
+			parts = append(parts, ex.Name)
+			cur = ex.Target
+		case *syntax.ThisExpr:
+			var b strings.Builder
+			b.WriteString("this")
+			for i := len(parts) - 1; i >= 0; i-- {
+				b.WriteByte('.')
+				b.WriteString(parts[i])
+			}
+			return b.String()
+		case *syntax.IdentExpr:
+			var b strings.Builder
+			b.WriteString(ex.Name)
+			for i := len(parts) - 1; i >= 0; i-- {
+				b.WriteByte('.')
+				b.WriteString(parts[i])
+			}
+			return b.String()
+		default:
+			return ""
+		}
+	}
+}
+
+// havocFieldsPrefix clears all tracked VRA facts whose key starts with prefix.
+// Immutable `.len` keys are preserved when called from widenExprRoot (views cannot
+// resize through a borrowed parameter), while direct reassignment clears them via
+// clearFieldsPrefix.
+func (c *Checker) havocFieldsPrefix(prefix string) {
+	c.clearFieldsPrefix(prefix, true)
+}
+
+func (c *Checker) clearFieldsPrefix(prefix string, keepLen bool) {
+	if c.vraState == nil || c.vraState.Bot || prefix == "" {
 		return
 	}
 	for k := range c.vraState.Vars {
-		if strings.HasPrefix(k, "this.") {
+		if strings.HasPrefix(k, prefix) {
+			if keepLen && strings.HasSuffix(k, ".len") {
+				continue
+			}
 			delete(c.vraState.Vars, k)
 			c.vraState.ClearDBM(k)
 			ClearGuardPredsReferencing(c.vraState, k)
 		}
 	}
+}
+
+// havocThisFields clears all tracked `this.<field>` facts upon mutation or non-immut call.
+func (c *Checker) havocThisFields() {
+	c.havocFieldsPrefix("this.")
 }

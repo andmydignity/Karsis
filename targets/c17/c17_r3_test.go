@@ -62,7 +62,7 @@ func TestR3ParseStream(t *testing.T) {
 		src := `package main
 import std/io
 
-fn main() i32 {
+fn main() {
     s1 := io.readStream[16]()
     p1 := io.parseStream[i32, 16](s1, '\n')
     _ = p1
@@ -96,7 +96,7 @@ fn main() i32 {
     s11 := io.readStream[16]()
     p11 := io.parseStream[u64, 16](s11, '\n')
     _ = p11
-    return 0
+    return
 }
 `
 		res := testkit.CheckOK(t, src)
@@ -129,8 +129,9 @@ fn main() i32 {
 		src := `package main
 import std/io
 import std/conv
+import std/os
 
-fn main() i32 {
+fn main() {
     raw := io.readStream[16]()
     parsed := io.parseStream[i32, 16](raw, '\n')
     i32 sum = 0
@@ -138,7 +139,7 @@ fn main() i32 {
     for item := range parsed {
         el := item[0]
         if el.ioErr != io.Err.OK {
-            return 2
+            os.exit(2)
         }
         if el.err == conv.Err.OK {
             i32 v = el.value
@@ -151,8 +152,8 @@ fn main() i32 {
             }
         }
     }
-    if bad != 1 { return 3 }
-    return sum
+    if bad != 1 { os.exit(3) }
+    os.exit(sum)
 }
 `
 		exitCode, _, stderr := r3CompileAndRunStdin(t, src, "10\n-3\nbad\n35\n")
@@ -165,10 +166,10 @@ fn main() i32 {
 		src := `package main
 import std/io
 struct Pair { i32 a; i32 b }
-fn main() i32 {
+fn main() {
     s := io.readStream[8]()
     _ = io.parseStream[Pair, 8](s, '\n')
-    return 0
+    return
 }
 `
 		testkit.CheckErr(t, src, "parseStream")
@@ -177,6 +178,7 @@ fn main() i32 {
 
 func TestR3MangleKeywords(t *testing.T) {
 	src := `package main
+import std/os
 
 struct KwBox {
     pub i32 class
@@ -195,8 +197,8 @@ fn compute(i32 self, i32 namespace, i32 new, i32 minor) i32 {
     return 0
 }
 
-fn main() i32 {
-    return compute(10, 12, 8, 12)
+fn main() {
+    os.exit(compute(10, 12, 8, 12))
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -265,8 +267,9 @@ pub fn viewLen() i32 {
 
 func TestR3CTCmp(t *testing.T) {
 	src := `package main
+import std/os
 
-fn main() i32 {
+fn main() {
     secret u64 a = secret(u64(5))
     secret u64 b = secret(u64(10))
     secret u32 c = secret(u32(1))
@@ -283,8 +286,8 @@ fn main() i32 {
     if declassify(c <= d) { score = score + 1 }
     if declassify(d >= c) { score = score + 1 }
 
-    if score != 8 { return 3 }
-    return 0
+    if score != 8 { os.exit(3) }
+    return
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -409,22 +412,22 @@ struct Holder {
     }
 }
 
-fn main() i32 {
+fn main() {
     _, b := pairSecret(10)
-    if b != 11 { return 1 }
+    if b != 11 { os.exit(1) }
 
     Holder h = Holder{5}
     _, m := h.pairMethod()
-    if m != 5 { return 2 }
+    if m != 5 { os.exit(2) }
 
     _, perr := conv.parse[i32]("123")
-    if perr != conv.Err.OK { return 3 }
+    if perr != conv.Err.OK { os.exit(3) }
 
     [16]char envBuf = [16]char{}
     _, _ = os.getenv("KARSIS_R3_UNSET_VAR_XYZ", envBuf[0:16])
 
-    if h.touchSecret(2) != 2 { return 4 }
-    return 0
+    if h.touchSecret(2) != 2 { os.exit(4) }
+    return
 }
 `
 	res := testkit.CheckOK(t, src)

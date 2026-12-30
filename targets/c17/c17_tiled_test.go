@@ -9,6 +9,7 @@ import (
 
 func TestTiledArrayAndColdFieldsC17(t *testing.T) {
 	src := `package main
+import std/os
 
 struct Particle {
     f32 x
@@ -17,7 +18,7 @@ struct Particle {
     cold i32 tag
 }
 
-fn main() i32 {
+fn main() {
     tiled [16]Particle ps = tiled [16]Particle{}
     for i := 0; i < 16; i++ {
         ps[i].x = f32(i) * 2.0
@@ -28,11 +29,11 @@ fn main() i32 {
     // Whole-element gather & scatter
     Particle p5 = ps[5]
     if p5.id != 5 || p5.tag != 50 {
-        return 1
+        os.exit(1)
     }
     ps[0] = Particle{9.0, 8.0, 77, 999}
     if ps[0].id != 77 || ps[0].tag != 999 {
-        return 2
+        os.exit(2)
     }
     i32 sumTags = 0
     for i := 1; i < 16; i++ {
@@ -43,9 +44,9 @@ fn main() i32 {
     }
     // 10 + 20 + ... + 150 = 1200
     if sumTags != 1200 {
-        return 3
+        os.exit(3)
     }
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -67,6 +68,7 @@ fn main() i32 {
 
 func TestTiledVecAndSlotC17(t *testing.T) {
 	src := `package main
+import std/os
 
 struct Entity {
     i32 hp
@@ -74,33 +76,33 @@ struct Entity {
     cold i32 debugId
 }
 
-fn main() i32 {
+fn main() {
     tiled vec[Entity] v = tiled vec[Entity]{}
     _ = v.push(Entity{100, 1, 42})
     _ = v.push(Entity{50, 2, 99})
     v[0].hp = 80
     if v[0].hp != 80 || v[0].debugId != 42 {
-        return 1
+        os.exit(1)
     }
     Entity? popped = v.pop()
     if popped == nil || popped.debugId != 99 {
-        return 2
+        os.exit(2)
     }
 
     tiled slot[Entity] s = tiled slot[Entity]{}
     slot.Handle h = s.insert(Entity{10, 20, 7})
     if !s.contains(h) {
-        return 3
+        os.exit(3)
     }
     Entity e = s.get(h)
     if e.x != 20 || e.debugId != 7 {
-        return 4
+        os.exit(4)
     }
     s.set(h, Entity{30, 40, 8})
     if s.get(h).debugId != 8 {
-        return 5
+        os.exit(5)
     }
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src, testkit.Karex())
@@ -117,27 +119,27 @@ func TestTiledSemaRejections(t *testing.T) {
 	}{
 		{
 			name: "primitive_elem",
-			src:  "package main\nfn main() i32 { tiled [8]i32 a = tiled [8]i32{}; return 0 }",
+			src:  "package main\nfn main() { tiled [8]i32 a = tiled [8]i32{}; return }",
 			want: "flat struct",
 		},
 		{
 			name: "secret_field",
-			src:  "package main\nstruct S { secret u32 k }\nfn main() i32 { tiled [8]S a = tiled [8]S{}; return 0 }",
+			src:  "package main\nstruct S { secret u32 k }\nfn main() { tiled [8]S a = tiled [8]S{}; return }",
 			want: "secret fields",
 		},
 		{
 			name: "addr_of_elem",
-			src:  "package main\nstruct P { i32 x }\nfn main() i32 { tiled [8]P a = tiled [8]P{}; _ = &a[0]; return 0 }",
+			src:  "package main\nstruct P { i32 x }\nfn main() { tiled [8]P a = tiled [8]P{}; _ = &a[0]; return }",
 			want: "cannot take address of element",
 		},
 		{
 			name: "addr_of_field",
-			src:  "package main\nstruct P { i32 x }\nfn main() i32 { tiled [8]P a = tiled [8]P{}; _ = &a[0].x; return 0 }",
+			src:  "package main\nstruct P { i32 x }\nfn main() { tiled [8]P a = tiled [8]P{}; _ = &a[0].x; return }",
 			want: "cannot take address of field of tiled element",
 		},
 		{
 			name: "no_view_coercion",
-			src:  "package main\nstruct P { i32 x }\nfn f(view[P] v) {}\nfn main() i32 { tiled [8]P a = tiled [8]P{}; f(a); return 0 }",
+			src:  "package main\nstruct P { i32 x }\nfn f(view[P] v) {}\nfn main() { tiled [8]P a = tiled [8]P{}; f(a); return }",
 			want: "cannot pass",
 		},
 	}

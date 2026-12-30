@@ -31,7 +31,7 @@ fn bad() {
         continue
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR7Err(t, "conditional_continue_carries_zero_to_post", `package main
 fn bad(bool flag) {
@@ -44,7 +44,7 @@ fn bad(bool flag) {
         d = 2
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR7Err(t, "labeled_continue_carries_zero_to_outer_post", `package main
 fn bad(bool flag) {
@@ -59,7 +59,7 @@ fn bad(bool flag) {
         d = 2
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove non-zero divisor")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove non-zero divisor")
 
 	expectR7OK(t, "continue_with_nonzero_divisor_ok", `package main
 fn ok(bool flag) {
@@ -72,7 +72,7 @@ fn ok(bool flag) {
         d = 1
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 2: extractBorrowRef must unwrap nested SliceExprs and handle SliceExpr
@@ -136,7 +136,7 @@ fn bad() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     take(&arr[0:2][0], &arr[0])
 }
-fn main() i32 { return 0 }`, Options{}, "alias")
+fn main() { return}`, Options{}, "alias")
 
 	expectR7Err(t, "aliasing_nested_slice_reslice", `package main
 fn take(view[i32] a, view[i32] b) {
@@ -147,7 +147,7 @@ fn bad() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     take(arr[1:3][0:1], arr[1:2])
 }
-fn main() i32 { return 0 }`, Options{}, "alias")
+fn main() { return}`, Options{}, "alias")
 
 	expectR7OK(t, "disjoint_nested_slices_ok", `package main
 fn take(view[i32] a, view[i32] b) {
@@ -158,7 +158,7 @@ fn ok() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     take(arr[0:2][0:1], arr[2:4][0:1])
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 }
 
 // Bug 3: if cond { continue } before progress update must be rejected in
@@ -173,7 +173,7 @@ fn bad(bool cond) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR7Err(t, "if_else_continue_before_inc", `package main
 fn bad(bool cond) {
@@ -186,7 +186,7 @@ fn bad(bool cond) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR7Err(t, "switch_continue_before_inc", `package main
 fn bad(i32 k) {
@@ -202,7 +202,7 @@ fn bad(i32 k) {
         i++
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "cannot prove loop termination")
+fn main() { return}`, Options{VRACheck: true}, "cannot prove loop termination")
 
 	expectR7OK(t, "continue_after_branch_progress_ok", `package main
 fn ok(bool cond) {
@@ -214,7 +214,7 @@ fn ok(bool cond) {
         i += 2
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 
 	expectR7OK(t, "continue_after_loop_progress_ok", `package main
 fn ok(bool cond) {
@@ -225,7 +225,7 @@ fn ok(bool cond) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }
 
 // Bug 4: checkForBodyContradiction must check VRA interval/sign for non-constant
@@ -237,7 +237,7 @@ fn bad(i32 n, i32 d) {
         i += d
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "may reverse or stall loop variable")
+fn main() { return}`, Options{VRACheck: true}, "may reverse or stall loop variable")
 
 	expectR7Err(t, "minus_eq_unknown_delta", `package main
 fn bad(i32 n, i32 d) {
@@ -245,7 +245,7 @@ fn bad(i32 n, i32 d) {
         i -= d
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "may reverse or stall loop variable")
+fn main() { return}`, Options{VRACheck: true}, "may reverse or stall loop variable")
 
 	expectR7Err(t, "plus_eq_nonneg_including_zero", `package main
 fn bad(i32 n, i32 d) {
@@ -255,7 +255,7 @@ fn bad(i32 n, i32 d) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "may reverse or stall loop variable")
+fn main() { return}`, Options{VRACheck: true}, "may reverse or stall loop variable")
 
 	expectR7Err(t, "minus_eq_positive_in_lt_loop", `package main
 fn bad(i32 n, i32 d) {
@@ -265,7 +265,7 @@ fn bad(i32 n, i32 d) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true}, "may reverse or stall loop variable")
+fn main() { return}`, Options{VRACheck: true}, "may reverse or stall loop variable")
 
 	expectR7OK(t, "plus_eq_strictly_positive_in_lt_loop", `package main
 fn ok(i32 n, i32 d) {
@@ -275,7 +275,7 @@ fn ok(i32 n, i32 d) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 
 	expectR7OK(t, "minus_eq_strictly_positive_in_gt_loop", `package main
 fn ok(i32 n, i32 d) {
@@ -285,5 +285,5 @@ fn ok(i32 n, i32 d) {
         }
     }
 }
-fn main() i32 { return 0 }`, Options{VRACheck: true})
+fn main() { return}`, Options{VRACheck: true})
 }

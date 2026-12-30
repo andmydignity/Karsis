@@ -1,0 +1,41 @@
+// ============================================================================
+// Karsis3D — Public Exports for the External Display/Input Shim
+// ============================================================================
+
+pub fn createEngine() Engine {
+    Engine e = Engine{}
+    initGame(&e)
+    return e
+}
+
+pub fn tickFrame(
+    Engine* eng,
+    view[u32] colorBuf,
+    view[f64] depthBuf,
+    i32 w,
+    i32 h,
+    i32 inputMask,
+    f64 lookDX,
+    f64 lookDY,
+    f64 dt,
+) {
+    require w > 0 && w <= 2048 && h > 0 && h <= 2048
+    f64 clampedDt = clampF64(dt, 0.0, 0.05)
+    stepSimulation(eng, inputMask, lookDX, lookDY, clampedDt)
+    renderScene(eng, colorBuf, depthBuf, w, h)
+}
+
+pub fn getScore(immut Engine* eng) i32 { return eng.score }
+pub fn getWave(immut Engine* eng) i32 { return eng.wave }
+pub fn getHp(immut Engine* eng) i32 { return eng.player.hp }
+pub fn getMaxHp(immut Engine* eng) i32 { return eng.player.maxHp }
+pub fn getRelicsLeft(immut Engine* eng) i32 { return eng.relicsLeft }
+pub fn getEnemiesLeft(immut Engine* eng) i32 { return eng.enemiesLeft }
+pub fn getState(immut Engine* eng) i32 { return eng.state }
+pub fn getCombo(immut Engine* eng) i32 { return eng.combo }
+pub fn getCamMode(immut Engine* eng) i32 { return eng.camMode }
+pub fn getTrisDrawn(immut Engine* eng) i32 { return eng.rctx.trisDrawn }
+pub fn getSoundEvents(immut Engine* eng) i32 { return eng.soundEvents }
+pub fn getOvercharge(immut Engine* eng) i32 {
+    return toI32Clamped(eng.player.overchargeTimer * 10.0, 0, 100)
+}

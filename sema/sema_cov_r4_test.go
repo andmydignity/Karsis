@@ -16,27 +16,27 @@ struct Vec3 { f32 x; f32 y; f32 z }
 fn use(tiled [4]Vec3 arr) {
 	arr[0].x = 1.0
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 		semaCovExpectOK(t, `package main
 struct Vec3 { f32 x; f32 y; f32 z }
 fn use(tiled vec[Vec3] v, tiled slot[Vec3] s) {
 	_ = v
 	_ = s
 }
-fn main() i32 { return 0 }`, Options{IsKarex: true})
+fn main() { return}`, Options{IsKarex: true})
 	})
 
 	t.Run("non_struct_element", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
 fn use(tiled [4]i32 arr) { _ = arr }
-fn main() i32 { return 0 }`, Options{}, "must be a flat struct")
+fn main() { return}`, Options{}, "must be a flat struct")
 	})
 
 	t.Run("struct_with_secret", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
 struct Keyed { secret u32 k; u32 v }
 fn use(tiled [4]Keyed arr) { _ = arr }
-fn main() i32 { return 0 }`, Options{}, "containing secret fields")
+fn main() { return}`, Options{}, "containing secret fields")
 	})
 
 	t.Run("direct_disallowed_fields", func(t *testing.T) {
@@ -48,38 +48,38 @@ fn main() i32 { return 0 }`, Options{}, "containing secret fields")
 			{"vec", `package main
 struct Bad { vec[i32] xs }
 fn use(tiled vec[Bad] v) { _ = v }
-fn main() i32 { return 0 }`, Options{IsKarex: true}},
+fn main() { return}`, Options{IsKarex: true}},
 			{"slot", `package main
 struct Bad { slot[i32] xs }
 fn use(tiled vec[Bad] v) { _ = v }
-fn main() i32 { return 0 }`, Options{IsKarex: true}},
+fn main() { return}`, Options{IsKarex: true}},
 			{"stream", `package main
 struct Bad { stream[u8, 4] s }
 fn use(tiled [2]Bad a) { _ = a }
-fn main() i32 { return 0 }`, Options{}},
+fn main() { return}`, Options{}},
 			{"view", `package main
 struct Bad { view[u8] v }
 fn use(tiled [2]Bad a) { _ = a }
-fn main() i32 { return 0 }`, Options{}},
+fn main() { return}`, Options{}},
 			{"ptr", `package main
 struct Bad { i32* p }
 fn use(tiled [2]Bad a) { _ = a }
-fn main() i32 { return 0 }`, Options{}},
+fn main() { return}`, Options{}},
 			{"box", `package main
 box B { i32 x }
 struct Bad { B b }
 fn use(tiled [2]Bad a) { _ = a }
-fn main() i32 { return 0 }`, Options{}},
+fn main() { return}`, Options{}},
 			{"interface", `package main
 interface Reader { fn read() i32 }
 struct Bad { Reader r }
 fn use(tiled [2]Bad a) { _ = a }
-fn main() i32 { return 0 }`, Options{}},
+fn main() { return}`, Options{}},
 			{"nested_tiled", `package main
 struct Inner { f32 x }
 struct Bad { tiled [2]Inner a }
 fn use(tiled [2]Bad b) { _ = b }
-fn main() i32 { return 0 }`, Options{}},
+fn main() { return}`, Options{}},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -93,13 +93,13 @@ fn main() i32 { return 0 }`, Options{}},
 struct Inner { vec[i32] xs }
 struct Outer { Inner in }
 fn use(tiled vec[Outer] v) { _ = v }
-fn main() i32 { return 0 }`, Options{IsKarex: true}, "unsupported type")
+fn main() { return}`, Options{IsKarex: true}, "unsupported type")
 
 		semaCovExpectErr(t, `package main
 struct Inner { i32* p }
 struct Outer { [2]Inner ins }
 fn use(tiled [2]Outer a) { _ = a }
-fn main() i32 { return 0 }`, Options{}, "unsupported type")
+fn main() { return}`, Options{}, "unsupported type")
 	})
 
 	t.Run("validateTiledElem_cycle_guard", func(t *testing.T) {
@@ -119,14 +119,14 @@ fn use(tiled [4]Vec3 arr) {
 	Vec3* p = &arr[0]
 	_ = p
 }
-fn main() i32 { return 0 }`, Options{}, "tiled")
+fn main() { return}`, Options{}, "tiled")
 		semaCovExpectErr(t, `package main
 struct Vec3 { f32 x; f32 y }
 fn use(tiled [4]Vec3 arr) {
 	f32* p = &arr[0].x
 	_ = p
 }
-fn main() i32 { return 0 }`, Options{}, "tiled")
+fn main() { return}`, Options{}, "tiled")
 	})
 }
 
@@ -214,7 +214,7 @@ fn check(atomic.Bool flag) bool {
 	time.Cancel c2 = time.cancelWithFlag(dl, &flag)
 	return c0.cancelled() || c1.cancelled() || c2.cancelled()
 }
-fn main() i32 { return 0 }`, Options{Metal: true})
+fn main() { return}`, Options{Metal: true})
 
 		for _, method := range []string{"expired()", "done()", "remaining()"} {
 			semaCovExpectErr(t, `package main
@@ -222,7 +222,7 @@ import std/time
 fn use(time.Cancel c) {
 	_ = c.`+method+`
 }
-fn main() i32 { return 0 }`, Options{Metal: true}, "metal")
+fn main() { return}`, Options{Metal: true}, "metal")
 		}
 	})
 
@@ -238,7 +238,7 @@ fn check(atomic.Bool flag) bool {
 	_ = ok
 	return c.cancelled() || c.expired() || c.done()
 }
-fn main() i32 { return 0 }`, Options{})
+fn main() { return}`, Options{})
 	})
 
 	t.Run("cold_field_flag", func(t *testing.T) {
@@ -247,10 +247,10 @@ struct Entry {
 	i32 hot
 	cold i32 rarely
 }
-fn main() i32 {
+fn main() {
 	Entry e = Entry{}
 	_ = e
-	return 0
+	return
 }`, Options{})
 		if len(errs) > 0 {
 			t.Fatalf("unexpected errors: %v", errs)
@@ -283,10 +283,10 @@ enum Mode { Fast, Slow }
 struct Holder[i32 K, bool Flag] {
 	[K]i32 data
 }
-fn main() i32 {
+fn main() {
 	Holder[N, true] h = Holder[N, true]{}
 	_ = h
-	return 0
+	return
 }`, Options{})
 
 		depProg, derrs := semaCovCheck(t, `package cfg
@@ -298,10 +298,10 @@ pub const i32 SIZE = 8`, Options{})
 		semaCovExpectOK(t, `package main
 import "cfg"
 struct Buf[i32 N] { [N]u8 b }
-fn main() i32 {
+fn main() {
 	Buf[cfg.SIZE] buf = Buf[cfg.SIZE]{}
 	_ = buf
-	return 0
+	return
 }`, opts)
 	})
 
@@ -361,7 +361,7 @@ fn use(stream[u8, 4] s) {
 	consume(s)
 	consume(s)
 }
-fn main() i32 { return 0 }`, Options{}, "moved")
+fn main() { return}`, Options{}, "moved")
 
 		// Verify using a type param as a value is rejected.
 		semaCovExpectErr(t, `package main
@@ -369,9 +369,9 @@ fn g[type T]() {
 	i32 x = T
 	_ = x
 }
-fn main() i32 {
+fn main() {
 	g[i32]()
-	return 0
+	return
 }`, Options{}, "undefined")
 	})
 
@@ -381,11 +381,11 @@ struct Boxed[type T] {
 	T v
 	fn get() secret T { return secret T(this.v) }
 }
-fn main() i32 {
+fn main() {
 	Boxed[u32] b = Boxed[u32]{}
 	secret u32 x = b.get()
 	_ = x
-	return 0
+	return
 }`, Options{})
 		if len(errs) > 0 {
 			t.Fatalf("unexpected errors: %v", errs)
@@ -423,67 +423,67 @@ func TestSemaCovR4ConvAndVarDecl(t *testing.T) {
 	t.Run("conversion_edge_cases", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
 enum E { A, B }
-fn main() i32 {
+fn main() {
 	i32 x = i32(E.A)
 	_ = x
-	return 0
+	return
 }`, Options{}, "enum")
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	f32 f = 1.5
 	i32 x = i32(f)
 	_ = x
-	return 0
+	return
 }`, Options{}, "floating-point")
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	secret i32 s = secret i32(5)
 	f32 f = f32(s)
 	_ = f
-	return 0
+	return
 }`, Options{}, "secret-eligible")
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	i32? p = nil
 	i64 x = i64(p)
 	_ = x
-	return 0
+	return
 }`, Options{}, "nullable unwrap cast from")
 	})
 
 	t.Run("var_decl_errors", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	a, b := 1
 	_ = a
 	_ = b
-	return 0
+	return
 }`, Options{}, "expects 2 value")
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	i32 x = 999999999999999
 	_ = x
-	return 0
+	return
 }`, Options{}, "overflow")
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	void x = 0
 	_ = x
-	return 0
+	return
 }`, Options{}, "void")
 		semaCovExpectErr(t, `package main
 fn use(vec[i32] v) { _ = v }
-fn main() i32 { return 0 }`, Options{IsKarex: false}, ".krx")
+fn main() { return}`, Options{IsKarex: false}, ".krx")
 		semaCovExpectErr(t, `package main
 fn use(slot[i32] s) { _ = s }
-fn main() i32 { return 0 }`, Options{IsKarex: false}, ".krx")
+fn main() { return}`, Options{IsKarex: false}, ".krx")
 		semaCovExpectErr(t, `package main
 const secret i32 K = secret i32(1)
-fn main() i32 { return 0 }`, Options{}, "secret")
+fn main() { return}`, Options{}, "secret")
 		semaCovExpectErr(t, `package main
 fn f() i32 { return 1 }
 const i32 K = f()
-fn main() i32 { return 0 }`, Options{}, "constant")
+fn main() { return}`, Options{}, "constant")
 	})
 }
 
@@ -717,17 +717,17 @@ func TestSemaCovR4BorrowDeferWithLoops(t *testing.T) {
 	t.Run("collectExprMutBorrows_call_and_member", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
 fn mutate(i32* a, i32* b) { _ = a; _ = b }
-fn main() i32 {
+fn main() {
 	i32 x = 0
 	mutate(&x, &x)
-	return 0
+	return
 }`, Options{}, "alias")
 	})
 
 	t.Run("checkScopeDefers_switch_and_nested_loop", func(t *testing.T) {
 		semaCovExpectOK(t, `package main
 fn cleanup() {}
-fn main() i32 {
+fn main() {
 	i32 x = 1
 	for i32 i = 0; i < 3; i += 1 {
 		defer cleanup()
@@ -741,18 +741,18 @@ fn main() i32 {
 		}
 		}
 	}
-	return 0
+	return
 }`, Options{})
 	})
 
 	t.Run("checkWithLike_errors", func(t *testing.T) {
 		semaCovExpectErr(t, `package main
-fn main() i32 {
+fn main() {
 	i32 x = 5
 	x.with(h) {
 		_ = h
 	}
-	return 0
+	return
 }`, Options{}, "")
 	})
 

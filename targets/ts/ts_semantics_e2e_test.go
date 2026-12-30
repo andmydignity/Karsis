@@ -12,7 +12,7 @@ func TestFloat32PrecisionAndConvParse(t *testing.T) {
 	src := `package main
 import std/conv
 
-fn main() i32 {
+fn main() {
     f32 a = f32(1.1)
     f32 b = f32(2.2)
     f32 c = a + b
@@ -25,7 +25,7 @@ fn main() i32 {
     p1, err1 := conv.parse[f32]("1e39")
     p2, err2 := conv.parse[f64]("1e39")
     _ = c; _ = d; _ = e; _ = f; _ = fromD; _ = p1; _ = err1; _ = p2; _ = err2
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -52,7 +52,7 @@ fn main() i32 {
 func TestIntegerDivisionMaskingAndDivByZero(t *testing.T) {
 	src := `package main
 
-fn main() i32 {
+fn main() {
     i32 a = 10
     i32 b = 2
     i32 c = a / b
@@ -62,7 +62,7 @@ fn main() i32 {
     i64 z = x / y
     x /= y
     _ = c; _ = z
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())

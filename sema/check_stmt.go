@@ -793,6 +793,7 @@ func (c *Checker) checkAssignStmt(s *syntax.AssignStmt, sc *scope, typeEnv map[s
 					c.vraState.SetVar(id.Name, vs)
 				}
 				ClearGuardPredsReferencing(c.vraState, id.Name)
+				c.clearFieldsPrefix(id.Name+".", false)
 			}
 			if single && s.Op == syntax.ASSIGN {
 				c.recordAdditiveDiff(id.Name, s.RHS)
@@ -814,12 +815,11 @@ func (c *Checker) checkAssignStmt(s *syntax.AssignStmt, sc *scope, typeEnv map[s
 					} else {
 						c.vraCheckFieldInvariantWrite(s.Pos, targetSI, me.Name, s.RHS)
 					}
-					if _, isThis := me.Target.(*syntax.ThisExpr); isThis && c.vraState != nil && !c.vraState.Bot {
+					if key := vraMemberKey(me); key != "" && c.vraState != nil && !c.vraState.Bot {
 						vs := c.vraEvalOrDefault(s.RHS, lt)
 						if compoundVS != nil {
 							vs = *compoundVS
 						}
-						thisKey := "this." + me.Name
 						if s.Op == syntax.ASSIGN {
 							if cl, ok := s.RHS.(*syntax.CompositeLitExpr); ok {
 								if envIv, ok := c.litArrayEnvelope(cl); ok {
@@ -827,24 +827,29 @@ func (c *Checker) checkAssignStmt(s *syntax.AssignStmt, sc *scope, typeEnv map[s
 								}
 							}
 						}
-						c.vraState.SetVar(thisKey, vs)
-						ClearGuardPredsReferencing(c.vraState, thisKey)
+						c.clearFieldsPrefix(key+".", false)
+						c.vraState.SetVar(key, vs)
+						ClearGuardPredsReferencing(c.vraState, key)
 						if s.Op == syntax.ASSIGN {
-							c.recordAdditiveDiff(thisKey, s.RHS)
-							c.recordCallBounds(thisKey, s.RHS)
+							c.recordAdditiveDiff(key, s.RHS)
+							c.recordCallBounds(key, s.RHS)
 						}
 						if sc.isCtor {
-							c.vraState.SetVar(me.Name, vs)
+							if _, isThis := me.Target.(*syntax.ThisExpr); isThis {
+								c.vraState.SetVar(me.Name, vs)
+							}
 						}
 					}
 				} else {
 					c.checkFieldInvariantVS(s.Pos, targetSI, me.Name, NewVarState(rt))
-					if _, isThis := me.Target.(*syntax.ThisExpr); isThis && c.vraState != nil && !c.vraState.Bot {
-						thisKey := "this." + me.Name
-						c.vraState.SetVar(thisKey, NewVarState(lt))
-						ClearGuardPredsReferencing(c.vraState, thisKey)
+					if key := vraMemberKey(me); key != "" && c.vraState != nil && !c.vraState.Bot {
+						c.clearFieldsPrefix(key+".", false)
+						c.vraState.SetVar(key, NewVarState(lt))
+						ClearGuardPredsReferencing(c.vraState, key)
 						if sc.isCtor {
-							c.vraState.SetVar(me.Name, NewVarState(lt))
+							if _, isThis := me.Target.(*syntax.ThisExpr); isThis {
+								c.vraState.SetVar(me.Name, NewVarState(lt))
+							}
 						}
 					}
 				}
@@ -955,6 +960,7 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 					c.vraState.SetVar(id.Name, vs)
 				}
 				ClearGuardPredsReferencing(c.vraState, id.Name)
+				c.clearFieldsPrefix(id.Name+".", false)
 			}
 		}
 		if hasNewVS {
@@ -971,12 +977,14 @@ func (c *Checker) checkStmt(st syntax.Stmt, sc *scope, rets []ReturnInfo, typeEn
 					c.checkFieldInvariantVS(s.Pos, targetSI, me.Name, newVS)
 				}
 				if isDirect {
-					if _, isThis := me.Target.(*syntax.ThisExpr); isThis && c.vraState != nil && !c.vraState.Bot {
-						thisKey := "this." + me.Name
-						c.vraState.SetVar(thisKey, newVS)
-						ClearGuardPredsReferencing(c.vraState, thisKey)
+					if key := vraMemberKey(me); key != "" && c.vraState != nil && !c.vraState.Bot {
+						c.clearFieldsPrefix(key+".", false)
+						c.vraState.SetVar(key, newVS)
+						ClearGuardPredsReferencing(c.vraState, key)
 						if sc.isCtor {
-							c.vraState.SetVar(me.Name, newVS)
+							if _, isThis := me.Target.(*syntax.ThisExpr); isThis {
+								c.vraState.SetVar(me.Name, newVS)
+							}
 						}
 					}
 				}

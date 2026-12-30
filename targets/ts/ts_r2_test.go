@@ -24,7 +24,7 @@ fn useCTBytes(secret u32 v32, secret u64 v64, view[secret u8] buf4, view[secret 
     return r64
 }
 
-fn main() i32 {
+fn main() {
     [4]u8 b4 = [4]u8{0, 0, 0, 0}
     [8]u8 b8 = [8]u8{0, 0, 0, 0, 0, 0, 0, 0}
     binary.toBytes[binary.Endian.LE, u32](b4, u32(0x12345678))
@@ -39,7 +39,7 @@ fn main() i32 {
     u64 u64be = binary.fromBytes[u64, binary.Endian.BE](b8)
 
     _ = u32le; _ = u32be; _ = s32le; _ = s64le; _ = u64be
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -72,7 +72,7 @@ fn testDeclassify(secret u32 s) u32 {
     return declassify(s2)
 }
 
-fn main() i32 {
+fn main() {
     char ch = 'A'
     i8 lo8 = i8.min
     i8 hi8 = i8.max
@@ -109,7 +109,7 @@ fn main() i32 {
     immut view[i32] vv = vc[0:1]
     _ = vv
 
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -136,7 +136,7 @@ fn main() i32 {
 func TestR2ConversionsAndMasks(t *testing.T) {
 	src := `package main
 
-fn main() i32 {
+fn main() {
     bool fl = true
     i32 i = 5
     i64 s64 = 10
@@ -173,7 +173,7 @@ fn main() i32 {
     _ = s2b; _ = i2b; _ = s2f; _ = b2f; _ = i2f
     _ = s2i8; _ = s2u8; _ = s2i16; _ = s2u16; _ = s2i32; _ = s2u32
     _ = b2i; _ = i2i16; _ = i2u16; _ = opt; _ = vw
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -237,7 +237,7 @@ fn bareMulti(i32 x) (i32 a, i32 b) {
     }
 }
 
-fn main() i32 {
+fn main() {
     const i32 c = 42
     _ = c
     c2 := 10
@@ -289,7 +289,7 @@ fn main() i32 {
     _ = bareNamed(1)
     ma, mb := bareMulti(1)
     _ = ma; _ = mb; _ = f
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -343,7 +343,7 @@ fn bytesGen() (stream[u8, 4] out) {
     out.close()
 }
 
-fn main() i32 {
+fn main() {
     AllFields af = AllFields{}
     _ = af.b; _ = af.i; _ = af.bs; _ = af.c; _ = af.arr
     _ = af.opt; _ = af.sub; _ = af.inst; _ = af.dur; _ = af.sys
@@ -353,7 +353,7 @@ fn main() i32 {
     _ = io.write(buf)
     _ = io.ewrite(buf)
     _ = io.readStream[4]()
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -392,8 +392,8 @@ service fn worker() {
     }
 }
 
-fn main() i32 {
-    return 0
+fn main() {
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)

@@ -31,8 +31,8 @@ func TestR6CallContextAtPosEscapedBackslash(t *testing.T) {
 func TestR6CheckInMemoryAcceptsSingleMode(t *testing.T) {
 	s := newServer()
 	src := `package main
-fn main() i32 {
-    return 0
+fn main() {
+    return
 }
 `
 	prog, _, diags := s.checkInMemory("/tmp/standalone.krs", src, "main", "main", "single")

@@ -1,6 +1,7 @@
 import std/io
 import std/conv
 import std/slice
+import std/os
 import chacha20
 import siphash
 
@@ -69,7 +70,7 @@ fn printFirstHex(immut view[char] label, immut view[u8] data, usize count) {
     _ = io.println("")
 }
 
-fn main() i32 {
+fn main() {
     _ = io.println("====================================================================")
     _ = io.println("  KARSIS CRYPTO SUITE  |  Pure Constant-Time .krs (Zero Heap)")
     _ = io.println("  Algorithms: RFC 8439 ChaCha20 + SipHash-2-4")
@@ -144,9 +145,9 @@ fn main() i32 {
     if allOk {
         _ = io.println("  OVERALL RESULT: ALL OFFICIAL CRYPTO VECTORS PASSED!")
         _ = io.println("====================================================================")
-        return 0
+        return
     }
     _ = io.println("  OVERALL RESULT: ONE OR MORE CHECKS FAILED")
     _ = io.println("====================================================================")
-    return 1
+    os.exit(1)
 }

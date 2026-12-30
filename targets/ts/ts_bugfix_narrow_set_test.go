@@ -9,7 +9,7 @@ import (
 
 func TestTSVecAndSlotSetNotMangled(t *testing.T) {
 	src := `package main
-fn main() i32 {
+fn main() {
 	vec[i32] v = vec[i32]{1, 2, 3}
 	v.set(1, 99)
 	slot[i32] s = slot[i32]{}
@@ -17,7 +17,7 @@ fn main() i32 {
 	s.set(h, 20)
 	_ = v[1]
 	_ = s[h]
-	return 0
+	return
 }
 `
 	out, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -31,6 +31,7 @@ fn main() i32 {
 
 func TestTSNarrowedNullableUnwrap(t *testing.T) {
 	src := `package main
+import std/os
 struct P {
 	i32 x
 }
@@ -52,10 +53,10 @@ fn useOpt(i32? x, P? p) i32 {
 	}
 	return 0
 }
-fn main() i32 {
+fn main() {
 	i32? x = 41
 	P? p = P{7}
-	return useOpt(x, p)
+	os.exit(useOpt(x, p))
 }
 `
 	out, _, _ := testkit.EmitTS(t, src, testkit.Karex())

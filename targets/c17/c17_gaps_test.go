@@ -15,16 +15,16 @@ func TestBuildWithMaxStackPassAndFail(t *testing.T) {
 	src := `package main
 import std/os
 
-fn main() i32 {
+fn main() {
     [256]usize buf = [256]usize{}
     usize n = os.argc()
     if n < 256 {
         buf[n] = n
         if buf[0] == 999 {
-            return 1
+            os.exit(1)
         }
     }
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -74,7 +74,7 @@ fn makeMask(secret u64 m) secret bitset[64] {
     return ct.maskToBitset[64, u64](m)
 }
 
-fn main() i32 {
+fn main() {
     [3]i32 a = [3]i32{1, 2, 3}
     view[i32] v = a[0:3]
     i32 total = sumAll(v...)
@@ -85,7 +85,7 @@ fn main() i32 {
         time.sleep(time.from[time.NS](1))
         os.exit(total)
     }
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src)
@@ -128,7 +128,7 @@ fn readWideBitset(bitset[128] b128, i32 i) bool {
     return b128[i]
 }
 
-fn main() i32 {
+fn main() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     pm := &arr
     i32 b = pm[2]
@@ -144,7 +144,7 @@ fn main() i32 {
     _ = w
     _ = sb1
     _ = sb2
-    return 0
+    return
 }
 `
 	resH := testkit.CheckOK(t, src, testkit.Hardened())
@@ -178,6 +178,7 @@ fn main() i32 {
 
 func TestEmitStmtMultiReturnVarDeclWithTry(t *testing.T) {
 	src := `package main
+import std/os
 
 enum Err {
     OK = 0
@@ -199,12 +200,12 @@ fn run(i32 x) (i32, Err) {
     return {1, Err.OK}
 }
 
-fn main() i32 {
+fn main() {
     v, err := run(10)
     if err != Err.OK || v != 0 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	_, stderr, code, sig := testkit.CompileAndRunC(t, src)
@@ -248,13 +249,14 @@ pub fn checkModes([3]Mode ms) i32 {
 
 func TestTiledPointerAndHardenedFieldAccess(t *testing.T) {
 	src := `package main
+import std/os
 
 struct Pt {
     i32 x
     cold i32 tag
 }
 
-fn main() i32 {
+fn main() {
     tiled [16]Pt arr = tiled [16]Pt{}
     arr[0] = Pt{3, 4}
     pa := &arr
@@ -265,9 +267,9 @@ fn main() i32 {
     i32 c = v[0].x
     i32 d = v[0].tag
     if a != 3 || b != 4 || c != 5 || d != 6 {
-        return 1
+        os.exit(1)
     }
-    return 0
+    return
 }
 `
 	res := testkit.CheckOK(t, src, testkit.Karex(), testkit.Hardened())

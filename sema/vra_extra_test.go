@@ -32,10 +32,10 @@ struct Counter {
         }
     }
 }
-fn main() i32 {
+fn main() {
     c := Counter(0)
     c.bump()
-    return 0
+    return
 }`,
 		},
 		{
@@ -51,7 +51,7 @@ struct Counter {
         this.val = -1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "invariant",
 		},
 		{
@@ -67,7 +67,7 @@ struct Weights {
         this.arr[i] = v
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "array_elem_inv_invalid_write",
@@ -82,7 +82,7 @@ struct Weights {
         this.arr[i] = -5
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "invariant",
 		},
 		{
@@ -96,10 +96,10 @@ struct Bounded[i32 N] {
     }
     pub fn get() usize immut { return this.x }
 }
-fn main() i32 {
+fn main() {
     b := Bounded[10](5)
     _ = b.get()
-    return 0
+    return
 }`,
 		},
 		{
@@ -111,9 +111,9 @@ struct Bounded[i32 N] {
         this.x = v
     }
 }
-fn main() i32 {
+fn main() {
     b := Bounded[10]{5}
-    return b.get()
+    _ = b.get()
 }`,
 			err: "invariant",
 		},
@@ -134,7 +134,7 @@ struct S {
         return 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "havoc_invalidates_tight_bound",
@@ -150,7 +150,7 @@ struct S {
         return i8(this.x)
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lossless",
 		},
 	})
@@ -173,7 +173,7 @@ fn use(Holder? x) usize {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "unguarded_or_fail",
@@ -182,7 +182,7 @@ fn f(i32 a, i32 b) i32 {
     require a > 0 || b > 0
     return 100 / a
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "div",
 		},
 		{
@@ -195,7 +195,7 @@ fn f(i32? x, i32 a) i32 {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "||",
 		},
 		{
@@ -208,7 +208,7 @@ fn use(Holder? x) usize {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		{
@@ -218,8 +218,8 @@ fn f(i32 x) i32 {
     require 0 <= x <= 100, x % 4 == 0
     return x
 }
-fn main() i32 {
-    return f(8)
+fn main() {
+    _ = f(8)
 }`,
 		},
 		{
@@ -229,8 +229,8 @@ fn f(i32 x) i32 {
     require 0 <= x <= 100, x % 4 == 0
     return x
 }
-fn main() i32 {
-    return f(7)
+fn main() {
+    _ = f(7)
 }`,
 			err: "require",
 		},
@@ -241,8 +241,8 @@ fn f(i32 x) i32 {
     require 0 <= x <= 100, x % 4 != 0
     return x
 }
-fn main() i32 {
-    return f(5)
+fn main() {
+    _ = f(5)
 }`,
 		},
 		{
@@ -252,8 +252,8 @@ fn f(i32 x) i32 {
     require -10 <= x <= 10, x % 4 == 1
     return x
 }
-fn main() i32 {
-    return f(-3)
+fn main() {
+    _ = f(-3)
 }`,
 			err: "require",
 		},
@@ -268,7 +268,7 @@ fn sum(i32 i) i32 {
     }
     return arr[i]
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }
@@ -287,7 +287,7 @@ fn pick(i32 i) i8 {
     require 0 <= i < 4
     return i8(TBL[i])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "const_1d_table_oob_for_i8_fail",
@@ -297,7 +297,7 @@ fn pick(i32 i) i8 {
     require 0 <= i < 4
     return i8(TBL[i])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lossless",
 		},
 		{
@@ -308,7 +308,7 @@ fn pick2(i32 r, i32 c) i8 {
     require 0 <= r < 2, 0 <= c < 2
     return i8(MAT[r][c])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "lit_array_inline_tight_ok",
@@ -317,7 +317,7 @@ fn dir(i32 i) i8 {
     require 0 <= i < 4
     return i8([4]i32{1, -1, 0, 0}[i])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "lit_array_inline_overflow_fail",
@@ -326,7 +326,7 @@ fn dir(i32 i) i8 {
     require 0 <= i < 4
     return i8([4]i32{1, -200, 0, 0}[i])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lossless",
 		},
 	})
@@ -352,7 +352,7 @@ fn usePos(i32 a) i8 {
     i32 y = makePos(a)
     return i8(100 / y)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ensure_propagated_renamed_arg_fail",
@@ -368,7 +368,7 @@ fn useBound(i32 a) i8 {
     i32 y = bound(a)
     return i8(y)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lossless",
 		},
 		{
@@ -386,7 +386,7 @@ fn caller(i32 q) i8 {
     i32 r = clampUpper(q, top)
     return i8(r)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }
@@ -407,7 +407,7 @@ fn safeDiv(i32 a, i32 b) i32 {
     }
     return a / b
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "narrowing_cast_outside_interval_fail",
@@ -416,7 +416,7 @@ fn badCast(i32 x) i8 {
     require 0 <= x <= 128
     return i8(x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "lossless",
 		},
 		{
@@ -426,7 +426,7 @@ fn goodCast(i32 x) i8 {
     require -128 <= x <= 127
     return i8(x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 	})
 }
@@ -445,7 +445,7 @@ fn f(i8 x) i8 {
     require x > -128
     return math.abs[i8](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "math_absInt_fail",
@@ -454,7 +454,7 @@ import std/math
 fn f(i8 x) i8 {
     return math.abs[i8](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "abs",
 		},
 		{
@@ -464,7 +464,7 @@ import std/math
 fn f(i32 x) i32 {
     return math.clamp[i32](x, 0, 10)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "math_clamp_fail",
@@ -473,7 +473,7 @@ import std/math
 fn f(i32 x) i32 {
     return math.clamp[i32](x, 10, 0)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "clamp",
 		},
 		{
@@ -483,7 +483,7 @@ import std/math
 fn f(f32 x) f32 {
     return math.clamp[f32](x, 0.0f, 1.0f)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "math_fclamp_fail",
@@ -492,7 +492,7 @@ import std/math
 fn f(f32 x) f32 {
     return math.clamp[f32](x, 2.0f, 1.0f)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "clamp",
 		},
 		{
@@ -504,7 +504,7 @@ fn f() {
     [4]i32 src = [4]i32{1,2,3,4}
     slice.copy[i32](dst[0:4], src[0:4])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "slice_copy_short_dst_fail",
@@ -515,7 +515,7 @@ fn f() {
     [4]i32 src = [4]i32{1,2,3,4}
     slice.copy[i32](dst[0:2], src[0:4])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "slice.copy",
 		},
 		{
@@ -526,7 +526,7 @@ fn f() {
     [4]i32 buf = [4]i32{1,2,3,4}
     slice.shiftLeft[i32](buf[0:4], 2)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "slice_shiftLeft_fail",
@@ -536,7 +536,7 @@ fn f() {
     [4]i32 buf = [4]i32{1,2,3,4}
     slice.shiftLeft[i32](buf[0:4], 5)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "shiftLeft",
 		},
 		{
@@ -548,7 +548,7 @@ fn f() u32 {
     binary.toBytes[binary.Endian.LE, u32](b[0:4], 42)
     return binary.fromBytes[u32, binary.Endian.LE](b[0:4])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "slice_toBytes_short_fail",
@@ -558,7 +558,7 @@ fn f() {
     [2]u8 b = [2]u8{0,0}
     binary.toBytes[binary.Endian.LE, u32](b[0:2], 42)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "toBytes",
 		},
 		{
@@ -569,7 +569,7 @@ fn f() u32 {
     [2]u8 b = [2]u8{0,0}
     return binary.fromBytes[u32, binary.Endian.LE](b[0:2])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "fromBytes",
 		},
 		{
@@ -579,7 +579,7 @@ import std/ct
 fn f(secret u32 x) secret u16 {
     return ct.trunc[u16, u32](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ct_trunc_widening_fail",
@@ -588,7 +588,7 @@ import std/ct
 fn f(secret u32 x) secret u64 {
     return ct.trunc[u64, u32](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "ct.trunc",
 		},
 		{
@@ -598,7 +598,7 @@ import std/ct
 fn f(secret u8 x) secret bitset[8] {
     return ct.maskToBitset[8, u8](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "ct_maskToBitset_oob_fail",
@@ -607,7 +607,7 @@ import std/ct
 fn f(secret u8 x) secret bitset[16] {
     return ct.maskToBitset[16, u8](x)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "maskToBitset",
 		},
 		{
@@ -618,7 +618,7 @@ fn f(view[u8] dst, immut view[secret u8] src) {
     require dst.len == 2, src.len == 4
     ct.declassifySlice[u8](dst, src)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "declassifySlice",
 		},
 		{
@@ -629,7 +629,7 @@ fn f(view[secret u8] dst, immut view[secret u8] a, immut view[secret u8] b) {
     require dst.len == 4, a.len == 4, b.len == 2
     ct.xorSlice[u8](dst, a, b)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "xorSlice",
 		},
 		{
@@ -640,7 +640,7 @@ fn f(secret bool c, view[secret u8] dst, immut view[secret u8] a, immut view[sec
     require dst.len == 4, a.len == 4, b.len == 2
     ct.selectSlice[u8](c, dst, a, b)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "selectSlice",
 		},
 		{
@@ -651,7 +651,7 @@ fn f() {
     [2]char s = [2]char{'F', 'F'}
     _, _ = conv.parseRadix(s[0:2], 16)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "conv_parseRadix_bad_base_fail",
@@ -661,7 +661,7 @@ fn f() {
     [2]char s = [2]char{'1', '0'}
     _, _ = conv.parseRadix(s[0:2], 1)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "2 <= base <= 36",
 		},
 		{
@@ -672,7 +672,7 @@ fn f() {
     [16]char buf = [16]char{'0','0','0','0','0','0','0','0','0','0','0','0','0','0','0','0'}
     _, _ = conv.fmtRadix(42, 37, buf[0:16])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "2 <= base <= 36",
 		},
 		{
@@ -683,7 +683,7 @@ fn f(f32 x) {
     [32]char buf = [32]char{}
     _, _ = conv.fmtFloat[f32](x, 9, buf[0:32])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "conv_fmtFloat_float_fail",
@@ -693,7 +693,7 @@ fn f(f32 x) {
     [32]char buf = [32]char{}
     _, _ = conv.fmtFloat[f32](x, 10, buf[0:32])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "precision <= 9",
 		},
 		{
@@ -704,7 +704,7 @@ fn f(f64 x) {
     [32]char buf = [32]char{}
     _, _ = conv.fmtFloat[f64](x, 18, buf[0:32])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "precision <= 17",
 		},
 		{
@@ -714,7 +714,7 @@ import std/time
 fn f() {
     _ = time.from[1000](5)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "time_from_zero_unit_fail",
@@ -723,7 +723,7 @@ import std/time
 fn f() {
     _ = time.from[0](5)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "Unit > 0",
 		},
 		{
@@ -733,7 +733,7 @@ import std/time
 fn f(u64 n) {
     _ = time.from[1000](n)
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "time.from",
 		},
 	})
@@ -753,7 +753,7 @@ fn f() {
         metal.irqEnable()
     }
 }
-fn main() i32 { return 0 }`, []testkit.Opt{testkit.Metal()}, "with")
+fn main() { return}`, []testkit.Opt{testkit.Metal()}, "with")
 	})
 
 	t.Run("metal_waitForInterrupt_in_tryWith_banned", func(t *testing.T) {
@@ -765,7 +765,7 @@ fn f() {
         metal.waitForInterrupt()
     }
 }
-fn main() i32 { return 0 }`, []testkit.Opt{testkit.Metal()}, "with")
+fn main() { return}`, []testkit.Opt{testkit.Metal()}, "with")
 	})
 
 	t.Run("metal_switchContext_in_with_banned", func(t *testing.T) {
@@ -777,7 +777,7 @@ fn f(metal.Context a, immut metal.Context b) {
         metal.switchContext(a, b)
     }
 }
-fn main() i32 { return 0 }`, []testkit.Opt{testkit.Metal()}, "with")
+fn main() { return}`, []testkit.Opt{testkit.Metal()}, "with")
 	})
 
 	t.Run("io_readStream_ok", func(t *testing.T) {
@@ -788,7 +788,7 @@ fn f() {
     _ = s.isClosed()
     s.close()
 }
-fn main() i32 { return 0 }`)
+fn main() { return}`)
 	})
 
 	t.Run("io_readStream_zero_fail", func(t *testing.T) {
@@ -797,7 +797,7 @@ import std/io
 fn f() {
     _ = io.readStream[0]()
 }
-fn main() i32 { return 0 }`, "N > 0")
+fn main() { return}`, "N > 0")
 	})
 
 	t.Run("stream_wrong_arity_fail", func(t *testing.T) {
@@ -807,7 +807,7 @@ fn f() {
     s := io.readStream[64]()
     s.close(1)
 }
-fn main() i32 { return 0 }`, "expects 0 argument")
+fn main() { return}`, "expects 0 argument")
 	})
 
 	t.Run("stream_unknown_method_fail", func(t *testing.T) {
@@ -817,7 +817,7 @@ fn f() {
     s := io.readStream[64]()
     s.bogus()
 }
-fn main() i32 { return 0 }`, "no method")
+fn main() { return}`, "no method")
 	})
 }
 
@@ -831,19 +831,19 @@ func TestExtraGenericsDeduction(t *testing.T) {
 			name: "deduce_func_type_args_ok",
 			src: `package main
 fn id[type T](T x) T { return x }
-fn main() i32 {
-    return id(42)
+fn main() {
+    _ = id(42)
 }`,
 		},
 		{
 			name: "deduce_conflicting_args_fail",
 			src: `package main
 fn same[type T](T a, T b) T { return a }
-fn main() i32 {
+fn main() {
     i32 x = 1
     i64 y = 2
     _ = same(x, y)
-    return 0
+    return
 }`,
 			err: "deduc",
 		},
@@ -854,9 +854,9 @@ fn zero[type T]() T {
     T v = T{}
     return v
 }
-fn main() i32 {
+fn main() {
     _ = zero()
-    return 0
+    return
 }`,
 			err: "deduc",
 		},
@@ -867,7 +867,7 @@ fn main() i32 {
 fn f(immut vec[i32]* v) {
     v.push(1)
 }
-fn main() i32 { return 0 }`, []testkit.Opt{testkit.Karex()}, "immut")
+fn main() { return}`, []testkit.Opt{testkit.Karex()}, "immut")
 	})
 }
 
@@ -878,53 +878,53 @@ fn main() i32 { return 0 }`, []testkit.Opt{testkit.Karex()}, "immut")
 func TestExtraWithAndTryWith(t *testing.T) {
 	t.Run("slot_with_handle_ok", func(t *testing.T) {
 		testkit.CheckOK(t, `package main
-fn main() i32 {
+fn main() {
     slot[i32] s = slot[i32]{}
     h := s.insert(7)
     s.with(h, p) {
         i32 q = p
         _ = q
     }
-    return 0
+    return
 }`, testkit.Karex())
 	})
 
 	t.Run("slot_tryWith_fail", func(t *testing.T) {
 		testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     slot[i32] s = slot[i32]{}
     s.try with(p) {
         p = 8
     }
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "try with")
 	})
 
 	t.Run("slot_with_missing_handle_fail", func(t *testing.T) {
 		testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     slot[i32] s = slot[i32]{}
     s.with(p) {
         p = 8
     }
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "slotHandle")
 	})
 
 	t.Run("with_invalid_receiver_fail", func(t *testing.T) {
 		testkit.CheckErr(t, `package main
-fn main() i32 {
+fn main() {
     i32 x = 1
     x.with(p) {
         _ = p
     }
-    return 0
+    return
 }`, "receiver")
 	})
 
 	t.Run("with_shadowing_fail", func(t *testing.T) {
 		testkit.CheckErrOpts(t, `package main
-fn main() i32 {
+fn main() {
     slot[i32] s = slot[i32]{}
     h := s.insert(1)
     p := 0
@@ -932,7 +932,7 @@ fn main() i32 {
     s.with(h, p) {
         p = 2
     }
-    return 0
+    return
 }`, []testkit.Opt{testkit.Karex()}, "shadow")
 	})
 
@@ -949,7 +949,7 @@ fn f() i8 {
     }
     return i8(out)
 }
-fn main() i32 { return 0 }`, testkit.Metal())
+fn main() { return}`, testkit.Metal())
 	})
 }
 
@@ -968,7 +968,7 @@ fn f() i32 {
     defer { x = 3 }
     return x
 }
-fn main() i32 { return f() }`,
+fn main() { _ = f()}`,
 		},
 		{
 			name: "defer_vra_error_at_return_fail",
@@ -979,7 +979,7 @@ fn f(i32 d) i32 {
     }
     return 0
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "div",
 		},
 		{
@@ -993,9 +993,9 @@ fn f() (i32 r) {
     r = 1
     return
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{}
-    return a[f()]
+    _ = a[f()]
 }`,
 			err: "ensure",
 		},
@@ -1009,8 +1009,8 @@ fn f() (i32 r) {
     }
     return 1
 }
-fn main() i32 {
-    return f()
+fn main() {
+    _ = f()
 }`,
 			err: "ensure",
 		},
@@ -1025,9 +1025,9 @@ fn f() (i32 r) {
     r = 100
     return
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{}
-    return a[f()]
+    _ = a[f()]
 }`,
 		},
 		{
@@ -1038,7 +1038,7 @@ fn f() {
         defer { break }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "break",
 		},
 		{
@@ -1049,7 +1049,7 @@ fn f() {
         defer { continue }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "continue",
 		},
 	})
@@ -1069,7 +1069,7 @@ fn f(i32 n) {
     for i := 0; i < n; i++ {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "count_down_ok",
@@ -1079,7 +1079,7 @@ fn f(i32 n) {
     for i := n; i > 0; i-- {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "flipped_cond_ok",
@@ -1089,7 +1089,7 @@ fn f(i32 n) {
     for i := 0; n > i; i++ {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "constant_cond_fail",
@@ -1098,7 +1098,7 @@ fn f() {
     for true {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "terminat",
 		},
 		{
@@ -1109,7 +1109,7 @@ fn f(i32 n) {
     for i := 0; i < n; i += 0 {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "step",
 		},
 		{
@@ -1120,7 +1120,7 @@ fn f(i32 n) {
     for i := 0; i < n; i-- {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "terminat",
 		},
 		{
@@ -1131,7 +1131,7 @@ fn f(i32 n) {
     for i := n; i > 0; i++ {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "terminat",
 		},
 		{
@@ -1142,7 +1142,7 @@ fn f(i32 n) {
     for i := 0; i != n; i += 2 {
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "overflow",
 		},
 		{
@@ -1154,7 +1154,7 @@ fn f(i32 n) {
         i = 0
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "loop variable",
 		},
 		{
@@ -1166,7 +1166,7 @@ fn f(i32 n) {
         n += 1
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "bound",
 		},
 		{
@@ -1179,7 +1179,7 @@ fn f(i32 n) {
         touch(&i)
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "address",
 		},
 	})
@@ -1208,7 +1208,7 @@ fn code(Color c) i32 {
     }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "non_exhaustive_enum_switch_fail",
@@ -1224,7 +1224,7 @@ fn code(Color c) i32 {
     }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "exhaustive",
 		},
 		{
@@ -1243,7 +1243,7 @@ fn f(i32 x) i32 {
     }
     }
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "duplicate",
 		},
 		{
@@ -1255,7 +1255,7 @@ fn f(bool b) (i32 r) {
     }
     return
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "not assigned",
 		},
 	})
@@ -1274,10 +1274,10 @@ fn touch(i32* a, i32* b) {
     _ = a
     _ = b
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1,2,3,4}
     touch(&a[0], &a[1])
-    return 0
+    return
 }`,
 		},
 		{
@@ -1292,7 +1292,7 @@ fn f(i32 i, i32 j) {
     [4]i32 a = [4]i32{1,2,3,4}
     touch(&a[i], &a[j])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 		},
 		{
 			name: "unproved_array_indices_fail",
@@ -1306,7 +1306,7 @@ fn f(i32 i, i32 j) {
     [4]i32 a = [4]i32{1,2,3,4}
     touch(&a[i], &a[j])
 }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "alias",
 		},
 		{
@@ -1316,10 +1316,10 @@ fn copyPair(view[i32] a, view[i32] b) {
     _ = a
     _ = b
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1,2,3,4}
     copyPair(a[0:2], a[2:4])
-    return 0
+    return
 }`,
 		},
 		{
@@ -1329,10 +1329,10 @@ fn copyPair(view[i32] a, view[i32] b) {
     _ = a
     _ = b
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1,2,3,4}
     copyPair(a[0:3], a[2:4])
-    return 0
+    return
 }`,
 			err: "alias",
 		},
@@ -1343,10 +1343,10 @@ fn bump(i32* a) i32 {
     _ = a
     return 1
 }
-fn main() i32 {
+fn main() {
     i32 x = 1
     x = bump(&x)
-    return x
+    _ = x
 }`,
 			err: "conflict",
 		},
@@ -1379,9 +1379,9 @@ struct MyAdd {
     }
 }
 fn run(Adder a) i32 { return a.add(5) }
-fn main() i32 {
+fn main() {
     m := MyAdd(1)
-    return run(m)
+    _ = run(m)
 }`,
 		},
 		{
@@ -1391,8 +1391,8 @@ interface Adder {
     fn add(i32 x) i32 immut
 }
 fn run(Adder a) i32 { return a.add(5) }
-fn main() i32 {
-    return run(123)
+fn main() {
+    _ = run(123)
 }`,
 			err: "interface",
 		},
@@ -1400,7 +1400,7 @@ fn main() i32 {
 			name: "global_secret_fail",
 			src: `package main
 secret i32 G = 1
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "secret",
 		},
 		{
@@ -1408,7 +1408,7 @@ fn main() i32 { return 0 }`,
 			src: `package main
 fn helper() i32 { return 1 }
 const i32 G = helper()
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "const",
 		},
 		{
@@ -1416,7 +1416,7 @@ fn main() i32 { return 0 }`,
 			src: `package main
 const i32 A = B + 1
 const i32 B = A + 1
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "cycl",
 		},
 		{
@@ -1424,18 +1424,18 @@ fn main() i32 { return 0 }`,
 			src: `package main
 service fn srv() { return }
 fn helper() { srv() }
-fn main() i32 { return 0 }`,
+fn main() { return}`,
 			err: "service",
 		},
 		{
 			name: "service_from_main_with_secret_local_fail",
 			src: `package main
 service fn srv() { return }
-fn main() i32 {
+fn main() {
     secret i32 key = 42
     _ = key
     srv()
-    return 0
+    return
 }`,
 			err: "secret",
 		},
@@ -1464,9 +1464,9 @@ struct Mem {
     }
 }
 fn pull(lib.Reader r) i32 { return r.read(1) }
-fn main() i32 {
+fn main() {
     m := Mem(10)
-    return pull(m)
+    _ = pull(m)
 }
 `,
 		})
@@ -1478,10 +1478,10 @@ func TestVRAStrengthUpgrades(t *testing.T) {
 		{
 			name: "untyped_int_cast_overflow_rejected",
 			src: `package main
-fn main() i32 {
+fn main() {
     i32 x = i32(10000000000)
     _ = x
-    return 0
+    return
 }`,
 			err: "cannot be proved lossless",
 		},
@@ -1497,8 +1497,8 @@ fn f(i32 x) i32 {
     }
     return 0
 }
-fn main() i32 {
-    return f(2)
+fn main() {
+    _ = f(2)
 }`,
 		},
 		{
@@ -1511,20 +1511,20 @@ fn safeDiv(u32 x) u32 {
         return 100 / x
     }
 }
-fn main() i32 {
+fn main() {
     _ = safeDiv(5)
-    return 0
+    return
 }`,
 		},
 		{
 			name: "defer_oob_rejected",
 			src: `package main
-fn main() i32 {
+fn main() {
     [4]i32 arr = [4]i32{}
     defer {
         _ = arr[10]
     }
-    return 0
+    return
 }`,
 			err: "out of bounds",
 		},
@@ -1540,8 +1540,8 @@ fn count() i32 {
     }
     return n - 4
 }
-fn main() i32 {
-    return count() % 2
+fn main() {
+    _ = count() % 2
 }`,
 		},
 	})
@@ -1578,10 +1578,10 @@ fn g(i32 x) i32 {
     }
     }
 }
-fn main() i32 {
+fn main() {
     _ = f(1)
     _ = g(2)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1598,7 +1598,7 @@ fn g(i32 x) i32 {
     }
     }
 }
-fn main() i32 { return g(0) }`,
+fn main() { _ = g(0)}`,
 			err: "non-zero divisor",
 		},
 		// 2. recordCallBounds DBM edges for math.min / math.max (positive & negative)
@@ -1620,11 +1620,11 @@ fn maxBound(i32 a, i32 b) i32 {
 fn ensure_helper(i32 m, i32 a, i32 b) {
     require m >= a, m >= b
 }
-fn main() i32 {
+fn main() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     _ = clampIdx(arr[:], 2)
     _ = maxBound(1, 2)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1632,12 +1632,12 @@ fn main() i32 {
 			src: `package main
 import std/math
 fn needGe(i32 m, i32 a) { require m >= a }
-fn main() i32 {
+fn main() {
     i32 a = 5
     i32 b = 1
     m := math.min(a, b)
     needGe(m, a)
-    return 0
+    return
 }`,
 			err: "require precondition",
 		},
@@ -1658,10 +1658,10 @@ fn test(immut view[i32] src, usize n) {
     suf := src[n:]
     needLe(suf, src)
 }
-fn main() i32 {
+fn main() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     test(arr[:], 2)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1673,10 +1673,10 @@ fn test(immut view[i32] src, i32 n) {
     pre := src[:n]
     needSame(pre, src)
 }
-fn main() i32 {
+fn main() {
     [4]i32 arr = [4]i32{1, 2, 3, 4}
     test(arr[:], 2)
-    return 0
+    return
 }`,
 			err: "require precondition",
 		},
@@ -1702,10 +1702,10 @@ fn test(immut view[u8] buf, usize off, i32 x, i32 y) {
 fn checkEqDiff(i32 x, i32 y) {
     require 0 <= x <= 100, 0 <= y <= 100, x + 2 == y + 5
 }
-fn main() i32 {
+fn main() {
     [16]u8 b = [16]u8{}
     test(b[:], 0, 5, 2)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1720,10 +1720,10 @@ fn test(immut view[u8] buf, usize off) {
         needOff9(buf, off)
     }
 }
-fn main() i32 {
+fn main() {
     [16]u8 b = [16]u8{}
     test(b[:], 0)
-    return 0
+    return
 }`,
 			err: "require precondition",
 		},
@@ -1746,10 +1746,10 @@ fn testCompound(i32 i, i32 n) {
     i -= 2
     needLe(i, n)
 }
-fn main() i32 {
+fn main() {
     test(0, 10)
     testCompound(0, 10)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1761,9 +1761,9 @@ fn test(i32 i, i32 n) {
     i++
     needLt(i, n)
 }
-fn main() i32 {
+fn main() {
     test(0, 10)
-    return 0
+    return
 }`,
 			err: "require precondition",
 		},
@@ -1779,10 +1779,10 @@ fn sum(immut view[i32] arr) {
     }
     _ = last
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1, 2, 3, 4}
     sum(a[:])
-    return 0
+    return
 }`,
 		},
 		{
@@ -1794,10 +1794,10 @@ fn bad(immut view[i32] arr) {
         _ = arr[i]
     }
 }
-fn main() i32 {
+fn main() {
     [4]i32 a = [4]i32{1, 2, 3, 4}
     bad(a[:])
-    return 0
+    return
 }`,
 			err: "out of bounds",
 		},
@@ -1811,9 +1811,9 @@ fn test(i32 x) {
     y := -x
     needMod4Zero(y)
 }
-fn main() i32 {
+fn main() {
     test(8)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1825,9 +1825,9 @@ fn test(i32 x) {
     y := -x
     needMod4One(y)
 }
-fn main() i32 {
+fn main() {
     test(5)
-    return 0
+    return
 }`,
 			err: "congruence",
 		},
@@ -1841,9 +1841,9 @@ fn test(i32 x) {
     y := x / 2
     needLe(y, x)
 }
-fn main() i32 {
+fn main() {
     test(10)
-    return 0
+    return
 }`,
 		},
 		{
@@ -1855,9 +1855,9 @@ fn test(i32 x) {
     y := x / 2
     needLe(y, x)
 }
-fn main() i32 {
+fn main() {
     test(-3)
-    return 0
+    return
 }`,
 			err: "require precondition",
 		},
@@ -1872,8 +1872,8 @@ fn f(i32 x) i32 {
     }
     return 100 / x
 }
-fn main() i32 {
-    return f(12)
+fn main() {
+    _ = f(12)
 }`,
 		},
 		{
@@ -1886,8 +1886,8 @@ fn f(i32 x) i32 {
     }
     return 100 / x
 }
-fn main() i32 {
-    return f(12)
+fn main() {
+    _ = f(12)
 }`,
 			err: "non-zero divisor",
 		},

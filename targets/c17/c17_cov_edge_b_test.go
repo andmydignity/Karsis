@@ -354,10 +354,10 @@ func TestC17CovEdgeB_EmitStmtHelpers(t *testing.T) {
 fn consume(i32 x) i32 {
     return x + 1
 }
-fn main() i32 {
+fn main() {
     i32 y = 0
     y = consume(5)
-    return y
+    _ = y
 }
 `, sema.Options{Mode: "single"})
 		irProg := ir.Lower(prog)
@@ -428,8 +428,8 @@ func TestC17CovEdgeB_BackendEmitSingleAndBuild(t *testing.T) {
 pub fn add(i32 a, i32 b) i32 {
     return a + b
 }
-fn main() i32 {
-    return add(1, 2)
+fn main() {
+    _ = add(1, 2)
 }
 `, sema.Options{Mode: "single"})
 	irProg := ir.Lower(prog)
@@ -484,9 +484,9 @@ fn main() i32 {
 fn mix(secret u32 k) u32 {
     return declassify(k)
 }
-fn main() i32 {
+fn main() {
     secret u32 s = 7
-    return i32(mix(s))
+    _ = i32(mix(s))
 }
 `, sema.Options{Mode: "single"})
 	asSec, err := b.EmitSingle(ir.Lower(secProg), target.EmitOptions{Mode: "single"})

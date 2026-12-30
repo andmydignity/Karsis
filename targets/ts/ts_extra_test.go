@@ -24,7 +24,7 @@ func TestStdCallMath(t *testing.T) {
 	src := `package main
 import std/math
 
-fn main() i32 {
+fn main() {
     i32 a = 3
     i32 b = 7
     i32 mn = math.min[i32](a, b)
@@ -67,7 +67,7 @@ fn main() i32 {
     _ = ca; _ = ok1; _ = cs; _ = ok2; _ = cm; _ = ok3; _ = ca64; _ = ok4
     _ = sq; _ = fa; _ = fmn; _ = fmx; _ = fcl
     _ = inf; _ = nan; _ = fin; _ = ti; _ = ok5
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -97,7 +97,7 @@ func TestStdCallSlice(t *testing.T) {
 	src := `package main
 import std/slice
 
-fn main() i32 {
+fn main() {
     i32 a = 1
     i32 b = 2
     slice.swap[i32](&a, &b)
@@ -115,7 +115,7 @@ fn main() i32 {
     usize cl = slice.cstrLen("hello")
 
     _ = same; _ = sw; _ = ew; _ = f1; _ = f2; _ = cl
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -171,8 +171,8 @@ fn useCT(secret bool cond, secret u32 a, secret u32 b, secret u64 x, secret u64 
     return wm64
 }
 
-fn main() i32 {
-    return 0
+fn main() {
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -207,7 +207,7 @@ import std/conv
 import std/io
 import std/time
 
-fn main() i32 {
+fn main() {
     v, e1 := conv.parse[i32]("42")
     v64, e2 := conv.parse[i64]("42")
     vb, e3 := conv.parse[bool]("true")
@@ -246,7 +246,7 @@ fn main() i32 {
     _ = v64; _ = vb; _ = e1; _ = e2; _ = e3; _ = e4; _ = e5
     _ = n1; _ = e6; _ = n2; _ = e7; _ = n3; _ = e8
     _ = dns; _ = dus; _ = dms; _ = dsec; _ = dz; _ = secs; _ = sn
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -305,7 +305,7 @@ fn checked(i32 x) (i32 res) {
     res = x + 1
 }
 
-fn main() i32 {
+fn main() {
     i32 acc = 0
     for i32 i = 0; i < 5; i++ {
         if acc < 1000 {
@@ -402,7 +402,7 @@ fn main() i32 {
     }
 
     _ = checked(1)
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -450,7 +450,7 @@ struct Counter {
     }
 }
 
-fn main() i32 {
+fn main() {
     Point pt = Point{1, 2}
     Point* pp = &pt
     pp.x = 10
@@ -504,7 +504,7 @@ fn main() i32 {
     }
 
     _ = a8; _ = v8; _ = a32; _ = v32; _ = a64; _ = v64
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src, testkit.Karex())
@@ -558,12 +558,12 @@ fn multiNamed(i32 x) (i32 a, i32 b) {
     b = x + 1
 }
 
-fn main() i32 {
+fn main() {
     i32 s = singleNamed(1)
     a, b := multiNamed(2)
     Reserved r = Reserved.function
     _ = s; _ = a; _ = b; _ = r
-    return 0
+    return
 }
 `
 	mainTS, _, _ := testkit.EmitTS(t, src)
@@ -589,10 +589,11 @@ pub fn addOne(i32 x) i32 {
 }
 `,
 			"main.krs": `package main
+import std/os
 import util
 
-fn main() i32 {
-    return util.addOne(41)
+fn main() {
+    os.exit(util.addOne(41))
 }
 `,
 		}

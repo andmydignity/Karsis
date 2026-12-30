@@ -12,8 +12,8 @@ func TestR7CheckInMemoryIncludesSiblingFilesAndOpenBuffers(t *testing.T) {
 	helperPath := filepath.Join(dir, "helper.krs")
 
 	mainSrc := `package main
-fn main() i32 {
-    return helper()
+fn main() {
+    _ = helper()
 }
 `
 	helperDisk := `package main

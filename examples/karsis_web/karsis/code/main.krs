@@ -681,7 +681,7 @@ fn parseLinkNum(immut view[char] s) usize {
     return val
 }
 
-fn main() i32 {
+fn main() {
     bool dumpMode = false
     [512]char urlBuf = [512]char{}
     usize urlLen = 0
@@ -762,7 +762,7 @@ fn main() i32 {
                     activeConn = nil
                 }
                 _ = io.println("karsis_web: failed to fetch URL")
-                if dumpMode || histDepth == 0 || histDepth > 8 { return 1 }
+                if dumpMode || histDepth == 0 || histDepth > 8 { os.exit(1) }
                 // Restore previous page from history
                 histDepth = histDepth - 1
                 usize hl = histLens[histDepth]
@@ -899,7 +899,7 @@ fn main() i32 {
             }
             _ = io.println("──────────────────────────────────────────────────────────────────────────────")
             _ = io.println(textBuf[0:tLen])
-            return 0
+            return
         }
 
         // Lazy-load next buffer chunk when scrolling near the end of the loaded content
@@ -1093,5 +1093,4 @@ fn main() i32 {
         _ = old.close()
         activeConn = nil
     }
-    return 0
 }

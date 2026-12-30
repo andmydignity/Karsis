@@ -45,8 +45,8 @@ pub fn add(i32 a, i32 b) i32 {
 pub fn sumPoint(Point p) i32 {
     return p.x + p.y
 }
-fn main() i32 {
-    return add(1, 2)
+fn main() {
+    _ = add(1, 2)
 }
 `
 	prog := checkSnippetC17Cov(t, src, sema.Options{Mode: "single"}, "Point")
@@ -87,8 +87,8 @@ func TestC17CovCodegenStack_GeneratePackage(t *testing.T) {
 pub fn doubleIt(i32 x) i32 {
     return x * 2
 }
-fn main() i32 {
-    return doubleIt(21)
+fn main() {
+    _ = doubleIt(21)
 }
 `
 	prog := checkSnippetC17Cov(t, src, sema.Options{Mode: "app", PkgName: "main"})

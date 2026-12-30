@@ -273,6 +273,7 @@ func initStdlib() {
 	mathMod.addMany([]string{"isNan", "isInf", "isFinite"}, func() *StdFunc { return sfn(ts(tpT), ts(TBool), "T") })
 	mathMod.addMany([]string{"checkedAdd", "checkedSub", "checkedMul"}, func() *StdFunc { return sfn(ts(tpT, tpT), ts(tpT, TBool), "T") })
 	mathMod.addFunc("tryToI64", sfn(ts(tpT), ts(TI64, TBool), "T"))
+	mathMod.addFunc("clampToI32", sfn(ts(tpT, TI32, TI32), ts(TI32), "T"))
 
 	// <binary>
 	binaryMod := reg(newStdMod("binary", false))
