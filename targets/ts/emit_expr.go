@@ -169,6 +169,13 @@ func (e *emitter) emitExpr(ex ir.Expr) string {
 		if rIsNull && (!isEqNe || !lIsNull) {
 			rVal, rt = "(("+rVal+").value)", rt.Elem
 		}
+		if (x.Op == syntax.EQ || x.Op == syntax.NE) && lt != nil && lt.Kind == sema.SlotHandle && rt != nil && rt.Kind == sema.SlotHandle {
+			eq := fmt.Sprintf("(((_l, _r) => _l.idx === _r.idx && _l.gen === _r.gen && _l.instanceId === _r.instanceId)(%s, %s))", lVal, rVal)
+			if x.Op == syntax.NE {
+				return fmt.Sprintf("(!%s)", eq)
+			}
+			return eq
+		}
 		leftStr, rightStr, bigExpr := promoteBigInt(lVal, rVal, lt, rt)
 		resT := x.Type()
 		if (x.Op == syntax.SLASH || x.Op == syntax.PERCENT) && ((lt != nil && lt.IsInteger()) || (rt != nil && rt.IsInteger())) {

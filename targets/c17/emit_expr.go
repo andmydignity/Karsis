@@ -978,6 +978,16 @@ func (g *generator) emitBinaryExprC(b *strings.Builder, ex *ir.BinaryExpr, hint 
 			return fmt.Sprintf("((%s).valid != 0)", r)
 		}
 	}
+	if (ex.Op == syntax.EQ || ex.Op == syntax.NE) && lt != nil && lt.Kind == sema.SlotHandle && rt != nil && rt.Kind == sema.SlotHandle {
+		lTmp := g.nextTmp("SHL")
+		rTmp := g.nextTmp("SHR")
+		g.line(b, "KARSIS_SLOT_HANDLE %s = %s; KARSIS_SLOT_HANDLE %s = %s;", lTmp, l, rTmp, r)
+		eq := fmt.Sprintf("((%s.idx == %s.idx && %s.gen == %s.gen && %s.instance_id == %s.instance_id) ? 1u : 0u)", lTmp, rTmp, lTmp, rTmp, lTmp, rTmp)
+		if ex.Op == syntax.NE {
+			return fmt.Sprintf("((uint8_t)(%s ^ 1u))", eq)
+		}
+		return eq
+	}
 	// Narrowed nullable used in binary operations (non-NIL comparisons, arithmetic, bitwise, etc.)
 	isEqNe := ex.Op == syntax.EQ || ex.Op == syntax.NE
 	lIsNull := lt != nil && lt.Kind == sema.Nullable
